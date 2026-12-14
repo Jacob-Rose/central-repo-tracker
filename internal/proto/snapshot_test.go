@@ -11,7 +11,7 @@ func sample() Snapshot {
 		CheckoutKey: "c_1",
 		Kind:        KindMain,
 		Privacy:     PrivacyPaths,
-		RepoHints:   RepoHints{RootCommits: []string{"b", "a"}, Remotes: []string{"github.com/x/y", "git.home/x/y"}},
+		RepoHints:   RepoHints{RootCommits: []string{"b", "a"}, Remotes: []Remote{{"origin", "github.com/x/y"}, {"home", "git.home/x/y"}}},
 		Head:        Head{Branch: "main", OID: "abc"},
 		Counts:      Counts{Unstaged: 2},
 		Files:       []FileEntry{{Path: "z.go", XY: ".M"}, {Path: "a.go", XY: ".M"}},

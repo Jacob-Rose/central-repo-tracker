@@ -1,0 +1,9 @@
+{{define "content"}}
+<form class="login card" method="post" action="/login">
+  <h1>repo-tracker</h1>
+  {{if .Data.Error}}<p class="error">Wrong password.</p>{{end}}
+  <label>Password <input type="password" name="password" autofocus required autocomplete="current-password"></label>
+  <input type="hidden" name="next" value="{{.Data.Next}}">
+  <button>Sign in</button>
+</form>
+{{end}}

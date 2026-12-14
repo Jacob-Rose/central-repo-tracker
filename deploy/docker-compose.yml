@@ -1,39 +1,35 @@
-# Self-hosted server stack. From the repo root:
-#   cp deploy/.env.example deploy/.env   # then set a real password
+# repo-tracker server: one small container, one data volume (SQLite).
+#
 #   docker compose -f deploy/docker-compose.yml up -d --build
 #
-# Put this behind Tailscale or a reverse proxy with TLS. Agents only ever make
-# outbound requests to it.
+# Synology: Container Manager → Project → Create, point it at this file
+# (see docs/synology.md). Put it behind Tailscale or the DSM reverse proxy
+# with HTTPS. Agents only ever make outbound requests to it.
 services:
-  db:
-    image: postgres:18-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: rt
-      POSTGRES_DB: rt
-      POSTGRES_PASSWORD: ${RT_DB_PASSWORD:?set RT_DB_PASSWORD in deploy/.env}
-    volumes:
-      # Postgres 18 images keep data under /var/lib/postgresql/<major>/…
-      - rt-db:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rt -d rt"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   rtd:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+    image: repo-tracker:latest
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     environment:
-      RT_DATABASE_URL: postgres://rt:${RT_DB_PASSWORD}@db:5432/rt?sslmode=disable
-      RT_LISTEN: ":8080"
+      RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}   # empty: generated, see logs / data/admin-password
+      # RT_WEBHOOK_SECRET: change-me              # for GitHub/Gitea webhooks
+      # RT_NTFY_URL: https://ntfy.sh/your-topic   # push notifications
+    volumes:
+      # Named volume: Docker creates it with the right owner (the container
+      # runs as uid 65532). To use a shared folder instead, e.g.
+      # /volume1/docker/repo-tracker, chown it to 65532 or add: user: "0:0"
+      - rt-data:/data
     ports:
       - "${RT_PORT:-8080}:8080"
+    mem_limit: 128m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "/rtd", "healthcheck"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
 
 volumes:
-  rt-db:
+  rt-data:

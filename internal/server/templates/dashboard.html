@@ -1,0 +1,46 @@
+{{define "content"}}
+{{with .Data}}
+<div class="toolbar">
+  <div class="filters">
+    <a href="/" {{if eq .Filter ""}}class="on"{{end}}>All <span class="n">{{index .Counts "all"}}</span></a>
+    <a href="/?show=attention" {{if eq .Filter "attention"}}class="on"{{end}}>Needs attention <span class="n">{{index .Counts "attention"}}</span></a>
+    <a href="/?show=local" {{if eq .Filter "local"}}class="on"{{end}}>On a device <span class="n">{{index .Counts "local"}}</span></a>
+    <a href="/?show=remote" {{if eq .Filter "remote"}}class="on"{{end}}>Forge only <span class="n">{{index .Counts "remote"}}</span></a>
+  </div>
+  <form class="search" method="get" action="/">
+    {{if .Filter}}<input type="hidden" name="show" value="{{.Filter}}">{{end}}
+    <input type="search" name="q" value="{{.Query}}" placeholder="Filter repos" aria-label="Filter repos">
+  </form>
+</div>
+{{if .Attention}}<p class="notice"><a href="/attention">{{.Attention}} open attention item{{if ne .Attention 1}}s{{end}} →</a></p>{{end}}
+
+{{if not .Devices}}
+<div class="card empty">
+  <h2>No devices yet</h2>
+  <p>Install <code>rt</code> on a computer, then enroll it from <a href="/devices">Devices</a>.</p>
+</div>
+{{end}}
+
+{{if .Repos}}
+<div class="matrix-wrap">
+<table class="matrix">
+  <thead><tr><th class="rn">Repo</th>{{range .Devices}}<th title="{{.OS}}/{{.Arch}} · seen {{age .LastSeen}} ago">{{.Name}}{{if .Stale}} <span class="muted">·{{age .LastSeen}}</span>{{end}}</th>{{end}}</tr></thead>
+  <tbody>
+  {{$devs := .Devices}}
+  {{range .Repos}}
+  <tr class="sev-{{.Severity.Class}}">
+    <td class="rn"><a href="/repos/{{.ID}}">{{.Name}}</a>
+      {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
+    </td>
+    {{$r := .}}
+    {{range $devs}}<td>{{template "cell" ($r.Cell .ID)}}</td>{{end}}
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else if .Devices}}
+<p class="muted">No repos match.</p>
+{{end}}
+{{end}}
+{{end}}

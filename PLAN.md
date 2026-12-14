@@ -41,9 +41,9 @@ webhooks can reach it (see §4).
 | Agent | **Go**, one static binary | Cross-compiles to Linux, macOS and Windows; `fsnotify`; `kardianos/service` for systemd/launchd/Windows services; tiny footprint |
 | Git access | **Shell out to the `git` CLI**, not go-git/libgit2 | Status output that is exactly right, respects your config (`safe.directory`, fsmonitor, untracked cache), handles worktrees, LFS and sparse checkouts. `git status --porcelain=v2 --branch --show-stash` gives almost everything in one call |
 | Server | Go (shares protocol types with the agent) | Alternatively TypeScript/Bun if you'd rather; the protocol is the contract |
-| DB | Postgres (SQLite is fine for a single user) | |
+| DB | SQLite (WAL) on server and agent | One container on a NAS; ~20–40 MB RAM |
 | Protocol | JSON over HTTPS, versioned schema (or Connect-RPC/protobuf) | |
-| UI | SPA (SvelteKit or React) embedded in the server binary, with live updates over SSE | Later: Tauri tray app that wraps the same UI and adds desktop notifications |
+| UI | Server-rendered HTML templates + vanilla JS, embedded in `rtd`, live updates over SSE | No build step; cheap on a NAS |
 | Packaging | goreleaser → AUR, Homebrew, .deb/.rpm, scoop/winget | "Installable on every computer" |
 
 ---
@@ -298,8 +298,7 @@ your machines.
 
 Each phase can be shipped and used on its own.
 
-**Phase 0: Skeleton** (small) ✅ done 2026-12-14 (Go 1.27, pgx, Postgres 18; web UI is a
-placeholder until Phase 1)
+**Phase 0: Skeleton** (small) ✅ done 2026-12-14
 Monorepo (`/agent`, `/server`, `/web`, `/proto`), versioned snapshot schema,
 `docker-compose.yml` (server + Postgres), CI, goreleaser config.
 
@@ -340,9 +339,10 @@ support, "open in editor" deep links, other forges, and maybe encrypted content 
 
 ## 8. Open decisions
 
-1. ~~**Language**~~: decided in Phase 0. Go for agent and server, Postgres on the server,
-   pure-Go SQLite (`modernc.org/sqlite`) in the agent. The UI framework gets picked in
-   Phase 1 (leaning Svelte 5 + Vite, embedded in `rtd`).
+1. ~~**Language**~~: decided. Go for agent and server. **SQLite on both sides**
+   (pure-Go `modernc.org/sqlite`): the server runs as one small container on a
+   Synology NAS, so there's no separate Postgres. The UI is **server-rendered
+   HTML + a little vanilla JS** (SSE for live updates), with no Node build step.
 2. **Where the server lives**: the same box as Gitea? Is Tailscale already in use?
 3. **Default privacy level**: is `meta` (counts only) the right default, or do you want
    file paths on by default for your own machines?

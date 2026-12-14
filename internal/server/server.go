@@ -3,69 +3,130 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"sync"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"repotracker/internal/proto"
 	"repotracker/internal/version"
 )
 
-//go:embed webui
-var webuiFS embed.FS
+//go:embed static
+var staticFS embed.FS
+
+// StaleAfter: a device not heard from for this long is shown as stale.
+var StaleAfter = 30 * time.Minute
 
 type Server struct {
-	DB  *pgxpool.Pool
-	Log *slog.Logger
+	DB            *sql.DB
+	Log           *slog.Logger
+	Hub           *Hub
+	AdminPassword string
+	SecretKey     []byte // encrypts forge tokens at rest
+
+	kick     chan struct{}
+	pages    *pages
+	initOnce sync.Once
+}
+
+func (s *Server) init() {
+	s.initOnce.Do(func() {
+		if s.Hub == nil {
+			s.Hub = NewHub()
+		}
+		s.kick = make(chan struct{}, 1)
+		s.pages = mustParsePages()
+	})
+}
+
+// Changed signals that checkout or forge data changed: open UI pages refresh
+// and background jobs (rules, compare) run soon.
+func (s *Server) Changed() {
+	s.Hub.NotifyUI()
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
 }
 
 func (s *Server) Handler() http.Handler {
+	s.init()
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"version": version.Version, "commit": version.Commit, "schema": proto.SchemaVersion,
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"version": version.Version, "commit": version.Commit, "schema": proto.SchemaVersion})
 	})
 
-	// Agent protocol: wired up in Phase 2 (see PLAN.md §7).
-	for _, p := range []string{proto.PathEnroll, proto.PathIngest, proto.PathReconcile, proto.PathHeartbeat} {
-		mux.HandleFunc("POST "+p, notImplemented)
-	}
-	mux.HandleFunc("GET "+proto.PathEvents, notImplemented)
+	// Agent protocol (bearer device token).
+	mux.HandleFunc("POST "+proto.PathEnroll, s.handleEnroll)
+	mux.HandleFunc("POST "+proto.PathIngest, s.deviceAuth(s.handleIngest))
+	mux.HandleFunc("POST "+proto.PathReconcile, s.deviceAuth(s.handleReconcile))
+	mux.HandleFunc("POST "+proto.PathHeartbeat, s.deviceAuth(s.handleHeartbeat))
+	mux.HandleFunc("GET "+proto.PathEvents, s.deviceAuth(s.handleEvents))
 
-	ui, _ := fs.Sub(webuiFS, "webui")
-	mux.Handle("GET /", http.FileServerFS(ui))
+	// Web UI (session cookie).
+	static, _ := fs.Sub(staticFS, "static")
+	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(http.FileServerFS(static), time.Hour)))
+	mux.HandleFunc("GET /login", s.loginPage)
+	mux.HandleFunc("POST /login", s.loginSubmit)
+	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /ui/events", s.requireLogin(s.uiEvents))
+	mux.HandleFunc("GET /{$}", s.requireLogin(s.dashboard))
+	mux.HandleFunc("GET /repos/{id}", s.requireLogin(s.repoPage))
+	mux.HandleFunc("GET /devices", s.requireLogin(s.devicesPage))
+	mux.HandleFunc("POST /devices/enroll-code", s.requireLogin(s.newEnrollCode))
+	mux.HandleFunc("POST /devices/{id}/revoke", s.requireLogin(s.revokeDevice))
+	mux.HandleFunc("POST /devices/{id}/rename", s.requireLogin(s.renameDevice))
+	mux.HandleFunc("POST /devices/{id}/rescan", s.requireLogin(s.rescanDevice))
+	s.extraRoutes(mux)
 
-	return logRequests(s.Log, mux)
+	return logRequests(s.Log, securityHeaders(mux))
 }
 
-// healthz reports 200 only when the database answers, so container
-// orchestration restarts a server that has lost its DB.
+// Run starts background jobs; returns when ctx ends.
+func (s *Server) Run(ctx context.Context) {
+	s.init()
+	s.background(ctx)
+}
+
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if err := s.DB.Ping(ctx); err != nil {
+	if err := s.DB.PingContext(ctx); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "db unavailable"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func notImplemented(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "not implemented yet"})
-}
-
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func cacheFor(h http.Handler, d time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age="+itoa(int64(d/time.Second)))
+		h.ServeHTTP(w, r)
+	})
+}
+
+func securityHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:")
+		h.ServeHTTP(w, r)
+	})
 }
 
 type statusRecorder struct {
@@ -78,12 +139,23 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+func (r *statusRecorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
 func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		log.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.code,
-			"dur_ms", time.Since(start).Milliseconds())
+		if r.URL.Path == "/healthz" || r.URL.Path == "/ui/events" || r.URL.Path == proto.PathEvents ||
+			(rec.code < 400 && len(r.URL.Path) > 7 && r.URL.Path[:8] == "/static/") {
+			return
+		}
+		log.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.code, "dur_ms", time.Since(start).Milliseconds())
 	})
 }
+
+func urlQueryEscape(s string) string { return url.QueryEscape(s) }

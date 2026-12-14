@@ -3,3 +3,5 @@
 deploy/.env
 *.test
 *.out
+/data/
+deploy/data/

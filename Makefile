@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 LDFLAGS := -s -w -X repotracker/internal/version.Version=$(VERSION) -X repotracker/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test vet fmt cross clean docker up down
+.PHONY: all build test vet fmt cross clean docker up down run-server
 
 all: fmt vet test build
 
@@ -27,8 +27,11 @@ cross:
 		GOOS=$${t%/*} GOARCH=$${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/rtd || exit 1; \
 	done
 
+run-server: build
+	RT_DATA=./data RT_ADMIN_PASSWORD=dev ./bin/rtd
+
 docker:
-	docker build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t repo-tracker/rtd .
+	docker build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t repo-tracker .
 
 up:
 	docker compose -f deploy/docker-compose.yml up -d --build

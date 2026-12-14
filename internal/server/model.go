@@ -1,0 +1,412 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"repotracker/internal/proto"
+)
+
+// Severity orders how much a checkout needs attention.
+type Severity int
+
+const (
+	SevClean Severity = iota
+	SevInfo
+	SevWarn
+	SevAlert
+)
+
+func (s Severity) Class() string {
+	return [...]string{"clean", "info", "warn", "alert"}[s]
+}
+
+type Badge struct {
+	Text  string
+	Class string // clean|info|warn|alert|muted
+	Title string
+}
+
+type Device struct {
+	ID, Name, OS, Arch, AgentVersion string
+	LastSeen, CreatedAt              int64
+	QueueDepth                       int
+	Revoked                          bool
+}
+
+func (d Device) Stale() bool { return time.Since(time.Unix(d.LastSeen, 0)) > StaleAfter }
+
+type Checkout struct {
+	ID         int64
+	DeviceID   string
+	DeviceName string
+	DeviceLast int64
+	Key        string
+	RepoID     int64
+	Kind       string
+	ParentKey  string
+	Name       string
+	Path       string
+	Branch     string
+	Status     string
+	ObservedAt int64
+	DirtySince int64
+	LastAct    int64
+	AgentTool  string
+	Snap       proto.Snapshot
+	Refs       []proto.Branch
+	Forge      *ForgeCompare // set when the forge has this branch (Phase 1)
+
+	Children []*Checkout // linked worktrees (main checkouts only)
+}
+
+// ForgeCompare is the forge-side view of the checkout's current branch.
+type ForgeCompare struct {
+	Forge       string // e.g. "github.com/me/repo"
+	Branch      string
+	OID         string
+	InSync      bool
+	LocalAhead  int // commits only on this machine
+	LocalBehind int // commits on the forge this machine lacks
+	Known       bool
+	Missing     bool // branch does not exist on the forge
+}
+
+func (c *Checkout) DeviceStale() bool { return time.Since(time.Unix(c.DeviceLast, 0)) > StaleAfter }
+
+func (c *Checkout) LocalOnlyBranches() []string {
+	var out []string
+	for _, b := range c.Refs {
+		if b.Upstream == "" || b.UpstreamGone {
+			out = append(out, b.Name)
+		}
+	}
+	return out
+}
+
+// Badges summarize a checkout's state, worst first.
+func (c *Checkout) Badges() []Badge {
+	s := &c.Snap
+	var b []Badge
+	add := func(class, text, title string) { b = append(b, Badge{Text: text, Class: class, Title: title}) }
+	switch c.Status {
+	case "deleted":
+		add("muted", "deleted", "no longer on this device")
+	case "offline":
+		add("muted", "offline", "its drive is not plugged in")
+	}
+	if s.Error != "" {
+		add("alert", "⚠ error", s.Error)
+	}
+	if s.Worktree != nil && s.Worktree.Missing {
+		add("alert", "⌀ dir missing", "worktree directory is gone")
+	}
+	if s.Op != "" {
+		add("alert", "⚠ "+s.Op, s.Op+" in progress")
+	}
+	if s.Counts.Conflicted > 0 {
+		add("alert", fmt.Sprintf("%d conflicted", s.Counts.Conflicted), "")
+	}
+	if d := dirtyText(s.Counts); d != "" {
+		cls := "warn"
+		if c.DirtySince > 0 && time.Since(time.Unix(c.DirtySince, 0)) > 72*time.Hour {
+			cls = "alert"
+		}
+		title := ""
+		if c.DirtySince > 0 {
+			title = "uncommitted since " + time.Unix(c.DirtySince, 0).Format("2006-01-02 15:04")
+		}
+		text := "● " + d
+		if c.DirtySince > 0 {
+			text += " · " + Age(c.DirtySince)
+		}
+		add(cls, text, title)
+	}
+	if u := s.Upstream; u != nil {
+		if u.Ahead > 0 {
+			add("warn", fmt.Sprintf("↑%d unpushed", u.Ahead), "commits not pushed to "+u.Ref)
+		}
+		if u.Gone {
+			add("warn", "upstream gone", u.Ref+" was deleted on the remote")
+		}
+	} else if !s.Head.Detached && len(s.RepoHints.Remotes) > 0 && s.Head.Branch != "" {
+		add("warn", "branch never pushed", "")
+	}
+	if f := c.Forge; f != nil && f.Known && !f.InSync {
+		if f.LocalBehind > 0 {
+			add("info", fmt.Sprintf("↓%d behind %s", f.LocalBehind, hostOf(f.Forge)), "the forge has commits this machine lacks")
+		}
+	}
+	if lo := c.LocalOnlyBranches(); len(lo) > 0 {
+		add("info", fmt.Sprintf("%d local-only branch%s", len(lo), plural(len(lo), "", "es")), strings.Join(lo, ", "))
+	}
+	if s.Stash != nil {
+		add("info", fmt.Sprintf("≡ %d stash", s.Stash.Count), "")
+	}
+	if c.Status == "live" && c.DeviceStale() {
+		add("muted", "last seen "+Age(c.DeviceLast)+" ago", "device has not reported recently")
+	}
+	if len(b) == 0 {
+		add("clean", "✓ clean", "")
+	}
+	return b
+}
+
+func (c *Checkout) Severity() Severity {
+	if c.Status == "deleted" {
+		return SevClean
+	}
+	sev := SevClean
+	for _, b := range c.Badges() {
+		switch b.Class {
+		case "alert":
+			return SevAlert
+		case "warn":
+			sev = max(sev, SevWarn)
+		case "info":
+			sev = max(sev, SevInfo)
+		}
+	}
+	return sev
+}
+
+func dirtyText(c proto.Counts) string {
+	var p []string
+	if c.Staged > 0 {
+		p = append(p, fmt.Sprintf("%d staged", c.Staged))
+	}
+	if c.Unstaged > 0 {
+		p = append(p, fmt.Sprintf("%d modified", c.Unstaged))
+	}
+	if c.Untracked > 0 {
+		p = append(p, fmt.Sprintf("%d untracked", c.Untracked))
+	}
+	if c.Redacted > 0 {
+		p = append(p, fmt.Sprintf("%d hidden", c.Redacted))
+	}
+	return strings.Join(p, ", ")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func hostOf(u string) string {
+	h, _, _ := strings.Cut(u, "/")
+	return h
+}
+
+// Age renders "5m", "3h", "4d" since a unix time.
+func Age(unix int64) string {
+	if unix == 0 {
+		return "never"
+	}
+	d := time.Since(time.Unix(unix, 0))
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	case d < 60*24*time.Hour:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	default:
+		return fmt.Sprintf("%dmo", int(d.Hours()/24/30))
+	}
+}
+
+// --- loading ---
+
+func (s *Server) loadDevices(ctx context.Context, includeRevoked bool) ([]Device, error) {
+	q := `SELECT id, name, os, arch, agent_version, last_seen, created_at, queue_depth, revoked_at IS NOT NULL FROM devices`
+	if !includeRevoked {
+		q += ` WHERE revoked_at IS NULL`
+	}
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ds []Device
+	for rows.Next() {
+		var d Device
+		if err := rows.Scan(&d.ID, &d.Name, &d.OS, &d.Arch, &d.AgentVersion, &d.LastSeen, &d.CreatedAt, &d.QueueDepth, &d.Revoked); err != nil {
+			return nil, err
+		}
+		ds = append(ds, d)
+	}
+	return ds, rows.Err()
+}
+
+// loadCheckouts returns checkouts (optionally for one repo), with refs and
+// linked worktrees nested under their main checkout.
+func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted bool) ([]*Checkout, error) {
+	q := `SELECT c.id, c.device_id, d.name, d.last_seen, c.key, COALESCE(c.repo_id, 0), c.kind, c.parent_key, c.name,
+			c.display_path, c.branch, c.status, c.observed_at, c.dirty_since, c.last_activity, c.agent_tool, c.state,
+			COALESCE(r.branches, '')
+		FROM checkouts c
+		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
+		LEFT JOIN repo_refs r ON r.device_id = c.device_id AND r.checkout_key = c.key
+		WHERE 1=1`
+	var args []any
+	if repoID != 0 {
+		q += ` AND c.repo_id = ?`
+		args = append(args, repoID)
+	}
+	if !includeDeleted {
+		q += ` AND c.status != 'deleted'`
+	}
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY d.name, c.display_path`, args...)
+	if err != nil {
+		return nil, err
+	}
+	var all []*Checkout
+	for rows.Next() {
+		c := &Checkout{}
+		var state, refs string
+		if err := rows.Scan(&c.ID, &c.DeviceID, &c.DeviceName, &c.DeviceLast, &c.Key, &c.RepoID, &c.Kind, &c.ParentKey,
+			&c.Name, &c.Path, &c.Branch, &c.Status, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(state), &c.Snap)
+		if refs != "" {
+			_ = json.Unmarshal([]byte(refs), &c.Refs)
+		}
+		all = append(all, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.attachForge(ctx, all); err != nil {
+		return nil, err
+	}
+	return all, nil
+}
+
+// nest moves linked worktrees under their main checkout; returns top level.
+func nest(all []*Checkout) []*Checkout {
+	byKey := map[string]*Checkout{}
+	for _, c := range all {
+		byKey[c.DeviceID+"/"+c.Key] = c
+	}
+	var top []*Checkout
+	for _, c := range all {
+		if c.Kind == string(proto.KindLinkedWorktree) {
+			if p := byKey[c.DeviceID+"/"+c.ParentKey]; p != nil {
+				p.Children = append(p.Children, c)
+				continue
+			}
+		}
+		top = append(top, c)
+	}
+	return top
+}
+
+type Repo struct {
+	ID    int64
+	Name  string
+	Forge []ForgeRepo // Phase 1
+	// Cells maps device ID → checkouts of this repo on that device.
+	Cells    map[string][]*Checkout
+	Severity Severity
+	Count    int
+}
+
+func (r *Repo) Cell(deviceID string) []*Checkout { return r.Cells[deviceID] }
+
+func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name FROM repos ORDER BY name COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[int64]*Repo{}
+	var repos []*Repo
+	for rows.Next() {
+		r := &Repo{Cells: map[string][]*Checkout{}}
+		if err := rows.Scan(&r.ID, &r.Name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		byID[r.ID] = r
+		repos = append(repos, r)
+	}
+	rows.Close()
+
+	cos, err := s.loadCheckouts(ctx, 0, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cos {
+		if r := byID[c.RepoID]; r != nil {
+			r.Cells[c.DeviceID] = append(r.Cells[c.DeviceID], c)
+			r.Severity = max(r.Severity, c.Severity())
+			r.Count++
+		}
+	}
+	if err := s.attachForgeRepos(ctx, byID); err != nil {
+		return nil, err
+	}
+	// Hide repos with nothing to show (e.g. all checkouts deleted, no forge).
+	out := repos[:0]
+	for _, r := range repos {
+		if r.Count > 0 || len(r.Forge) > 0 {
+			out = append(out, r)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
+	return out, nil
+}
+
+func (s *Server) repoByID(ctx context.Context, id int64) (*Repo, error) {
+	r := &Repo{ID: id, Cells: map[string][]*Checkout{}}
+	err := s.DB.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, id).Scan(&r.Name)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachForgeRepos(ctx, map[int64]*Repo{id: r}); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+type Event struct {
+	At      int64
+	Device  string
+	Name    string
+	Summary string
+}
+
+func (s *Server) repoEvents(ctx context.Context, repoID int64, limit int) ([]Event, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.at, d.name, c.name, e.summary FROM checkout_events e
+		JOIN checkouts c ON c.id = e.checkout_id JOIN devices d ON d.id = c.device_id
+		WHERE c.repo_id = ? ORDER BY e.at DESC, e.id DESC LIMIT ?`, repoID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ev []Event
+	for rows.Next() {
+		var e Event
+		if err := rows.Scan(&e.At, &e.Device, &e.Name, &e.Summary); err != nil {
+			return nil, err
+		}
+		ev = append(ev, e)
+	}
+	return ev, rows.Err()
+}
+
+func itoa(n int64) string { return fmt.Sprintf("%d", n) }

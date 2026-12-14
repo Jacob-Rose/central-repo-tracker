@@ -2,40 +2,105 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"runtime"
+	"syscall"
 
+	"repotracker/internal/agent"
 	"repotracker/internal/proto"
 	"repotracker/internal/version"
 )
 
 const usage = `rt - repo-tracker agent
 
-Usage:
-  rt version            print version information
-  rt help               show this help
+Setup:
+  rt roots add <path> [--privacy meta|paths|stats]   scan a folder for repos
+  rt roots list | rt roots remove <path>
+  rt ignore <path>                    never report this repo/folder (privacy off)
+  rt privacy <path> <level>           per-repo privacy override
+  rt config [key [value]]             show/set: hide_paths, deny_extra, path_hash_key
+  rt enroll <server-url> <code>       connect this device to a server
 
-Coming next (see PLAN.md §7):
-  rt status             local view of every tracked checkout (Phase 2)
-  rt roots add <path>   add a folder to scan for repos       (Phase 2)
-  rt enroll <code>      connect this device to a server      (Phase 2)
-  rt preview            show exactly what would be sent      (Phase 3)
-  rt hooks install      optional git hooks fast path         (Phase 4)
+Use:
+  rt status [--all]                   every tracked checkout (scans now)
+  rt preview [<name>]                 exactly what would be sent to the server
+  rt sync                             scan once and upload, then exit
+  rt daemon                           run the watcher + sync loop (foreground)
+  rt service install|uninstall        run the daemon at login
+  rt hooks install|uninstall          optional git hooks fast path
+  rt version
 `
 
 func main() {
-	if len(os.Args) < 2 {
+	args := os.Args[1:]
+	if len(args) == 0 {
 		fmt.Print(usage)
 		return
 	}
-	switch os.Args[1] {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var err error
+	switch args[0] {
 	case "version", "--version", "-v":
 		fmt.Printf("rt %s\nschema v%d, %s/%s\n", version.String(), proto.SchemaVersion, runtime.GOOS, runtime.GOARCH)
 	case "help", "--help", "-h":
 		fmt.Print(usage)
+	case "hook":
+		// Called by git; must be fast, silent and always succeed.
+		runHook(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "rt: unknown command %q\n\n%s", os.Args[1], usage)
-		os.Exit(2)
+		err = withStore(func(st *agent.Store) error { return dispatch(ctx, st, args) })
 	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "rt:", err)
+		os.Exit(1)
+	}
+}
+
+func withStore(fn func(*agent.Store) error) error {
+	home, err := agent.HomeDir()
+	if err != nil {
+		return err
+	}
+	st, err := agent.OpenStore(home)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	return fn(st)
+}
+
+func dispatch(ctx context.Context, st *agent.Store, args []string) error {
+	switch args[0] {
+	case "roots":
+		return cmdRoots(st, args[1:])
+	case "ignore":
+		if len(args) != 2 {
+			return fmt.Errorf("usage: rt ignore <path>")
+		}
+		return cmdPrivacy(st, []string{args[1], "off"})
+	case "privacy":
+		return cmdPrivacy(st, args[1:])
+	case "config":
+		return cmdConfig(st, args[1:])
+	case "status":
+		return cmdStatus(ctx, st, args[1:])
+	case "preview":
+		return cmdPreview(ctx, st, args[1:])
+	case "enroll":
+		return cmdEnroll(ctx, st, args[1:])
+	case "sync":
+		return cmdSync(ctx, st)
+	case "daemon":
+		return cmdDaemon(ctx, st)
+	case "service":
+		return cmdService(args[1:])
+	case "hooks":
+		return cmdHooks(args[1:])
+	}
+	return fmt.Errorf("unknown command %q (see rt help)", args[0])
 }

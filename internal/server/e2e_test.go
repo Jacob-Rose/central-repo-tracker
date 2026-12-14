@@ -1,0 +1,272 @@
+package server
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"repotracker/internal/agent"
+	"repotracker/internal/fixtures"
+	"repotracker/internal/proto"
+)
+
+type harness struct {
+	t    *testing.T
+	srv  *Server
+	http *httptest.Server
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	fixtures.Isolate(t)
+	db, err := OpenDB(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{DB: db, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), AdminPassword: "pw", SecretKey: []byte("k")}
+	hs := httptest.NewServer(s.Handler())
+	t.Cleanup(hs.Close)
+	return &harness{t: t, srv: s, http: hs}
+}
+
+func (h *harness) code() string {
+	h.t.Helper()
+	c := enrollCode()
+	if _, err := h.srv.DB.Exec(`INSERT INTO enroll_codes (code_hash, expires_at) VALUES (?, ?)`,
+		hashToken(normalizeCode(c)), time.Now().Add(time.Minute).Unix()); err != nil {
+		h.t.Fatal(err)
+	}
+	return c
+}
+
+type device struct {
+	st   *agent.Store
+	c    *agent.Collector
+	cl   *agent.Client
+	root string
+}
+
+func (h *harness) device(name string, level proto.PrivacyLevel) *device {
+	t := h.t
+	t.Helper()
+	st, err := agent.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if _, err := agent.Enroll(context.Background(), st, h.http.URL, strings.ToLower(h.code())); err != nil {
+		t.Fatal(err)
+	}
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	if err := st.AddRoot(agent.Root{Path: root, Privacy: level}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := agent.NewCollector(st)
+	c.Resolve = nil
+	cl, err := agent.ClientFromStore(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &device{st: st, c: c, cl: cl, root: root}
+}
+
+func (d *device) sync(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := agent.FullScan(ctx, d.st, d.c, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cl.Reconcile(ctx, d.st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cl.Flush(ctx, d.st); err != nil {
+		t.Fatal(err)
+	}
+	if d.st.QueueDepth() != 0 {
+		t.Fatalf("outbox not drained: %d", d.st.QueueDepth())
+	}
+}
+
+func (h *harness) count(q string, args ...any) int {
+	h.t.Helper()
+	var n int
+	if err := h.srv.DB.QueryRow(q, args...).Scan(&n); err != nil {
+		h.t.Fatal(err)
+	}
+	return n
+}
+
+func (h *harness) login() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	resp, err := c.PostForm(h.http.URL+"/login", url.Values{"password": {"pw"}})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	resp.Body.Close()
+	return c
+}
+
+func (h *harness) get(c *http.Client, path string) string {
+	h.t.Helper()
+	resp, err := c.Get(h.http.URL + path)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		h.t.Fatalf("GET %s: %d\n%s", path, resp.StatusCode, b)
+	}
+	return string(b)
+}
+
+func TestEndToEnd(t *testing.T) {
+	h := newHarness(t)
+	laptop := h.device("laptop", proto.PrivacyPaths)
+	desk := h.device("desk", proto.PrivacyMeta)
+
+	// Same project on both machines (same remote), plus a GitHub+Gitea pair
+	// that must merge, plus a local-only repo.
+	a := fixtures.Clean(t, laptop.root, "shared")
+	fixtures.Git(t, a, "remote", "add", "origin", "git@github.com:me/shared.git")
+	fixtures.Write(t, filepath.Join(a, "wip.txt"), "uncommitted")
+	b := fixtures.Clean(t, desk.root, "shared-copy")
+	fixtures.Git(t, b, "remote", "add", "origin", "https://github.com/me/shared")
+
+	gh := fixtures.Clean(t, laptop.root, "mirror-gh")
+	fixtures.Git(t, gh, "remote", "add", "origin", "git@github.com:me/mirror.git")
+	gt := fixtures.Clean(t, desk.root, "mirror-gitea")
+	fixtures.Git(t, gt, "remote", "add", "origin", "https://git.home.lan/me/mirror.git")
+
+	fixtures.Clean(t, laptop.root, "local-only")
+	fixtures.Worktrees(t, laptop.root, "agentic")
+
+	laptop.sync(t)
+	desk.sync(t)
+
+	if n := h.count(`SELECT COUNT(*) FROM devices`); n != 2 {
+		t.Fatalf("devices %d", n)
+	}
+	// shared(2 checkouts) + mirror-gh + mirror-gitea + local-only + agentic(main + 3 wt)
+	if n := h.count(`SELECT COUNT(*) FROM checkouts WHERE status = 'live'`); n != 9 {
+		t.Fatalf("checkouts %d", n)
+	}
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM checkouts WHERE name IN ('shared', 'shared-copy')`); n != 1 {
+		t.Fatalf("same remote should be one repo, got %d", n)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM checkouts WHERE name = 'shared' AND is_dirty = 1`); n != 1 {
+		t.Fatal("dirty flag not set")
+	}
+	if n := h.count(`SELECT COUNT(*) FROM repo_refs`); n != 6 {
+		t.Fatalf("repo_refs %d", n)
+	}
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM checkouts WHERE name LIKE 'agentic%'`); n != 1 {
+		t.Fatalf("worktrees should share the main repo: %d", n)
+	}
+
+	// A checkout that has both remotes merges the GitHub and Gitea repos.
+	fixtures.Git(t, gh, "remote", "add", "home", "https://git.home.lan/me/mirror")
+	laptop.sync(t)
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM checkouts WHERE name LIKE 'mirror-%'`); n != 1 {
+		t.Fatalf("mirrors not merged: %d repos", n)
+	}
+
+	// Retrying an already-applied batch is harmless (seq check).
+	items := []proto.IngestItem{{Seq: 1, Type: proto.ItemTombstone, Tombstone: &proto.Tombstone{CheckoutKey: "x", Reason: proto.TombDeleted}}}
+	req := proto.IngestRequest{DeviceID: laptop.cl.DeviceID, Items: items}
+	var resp proto.IngestResponse
+	if err := postJSON(laptop.cl, proto.PathIngest, req, &resp); err != nil || resp.AckSeq != 1 {
+		t.Fatalf("replay: %v %+v", err, resp)
+	}
+
+	// Server loses a checkout (simulated): reconcile asks for it again.
+	if _, err := h.srv.DB.Exec(`DELETE FROM checkouts WHERE name = 'local-only'`); err != nil {
+		t.Fatal(err)
+	}
+	laptop.sync(t)
+	if n := h.count(`SELECT COUNT(*) FROM checkouts WHERE name = 'local-only' AND status = 'live'`); n != 1 {
+		t.Fatal("reconcile did not restore the checkout")
+	}
+
+	// History records the change when work is committed.
+	fixtures.Git(t, a, "add", ".")
+	fixtures.Git(t, a, "commit", "-qm", "wip")
+	laptop.sync(t)
+	if n := h.count(`SELECT COUNT(*) FROM checkout_events WHERE summary LIKE '%untracked 1 → 0%'`); n != 1 {
+		t.Fatal("history event missing")
+	}
+
+	// Revoked devices are rejected.
+	if _, err := h.srv.DB.Exec(`UPDATE devices SET revoked_at = 1 WHERE id = ?`, desk.cl.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := desk.cl.Heartbeat(context.Background(), desk.st, nil); err == nil {
+		t.Fatal("revoked device accepted")
+	}
+
+	// Enrollment codes are single use.
+	c := h.code()
+	st2, _ := agent.OpenStore(t.TempDir())
+	defer st2.Close()
+	if _, err := agent.Enroll(context.Background(), st2, h.http.URL, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.Enroll(context.Background(), st2, h.http.URL, c); err == nil {
+		t.Fatal("code reused")
+	}
+
+	// Pages render.
+	web := h.login()
+	dash := h.get(web, "/")
+	for _, want := range []string{"shared", "mirror", "agentic", "local-only"} {
+		if !strings.Contains(dash, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	var repoID int64
+	h.srv.DB.QueryRow(`SELECT repo_id FROM checkouts WHERE name = 'agentic'`).Scan(&repoID)
+	page := h.get(web, "/repos/"+itoa(repoID))
+	for _, want := range []string{"claude/fix-login", "worktree", "dir missing"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("repo page missing %q", want)
+		}
+	}
+	h.get(web, "/devices")
+
+	// Not logged in: redirected to login.
+	noJar := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r, _ := noJar.Get(h.http.URL + "/")
+	if r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("unauthenticated dashboard: %d", r.StatusCode)
+	}
+}
+
+func TestHintLongPoll(t *testing.T) {
+	h := newHarness(t)
+	d := h.device("x", proto.PrivacyMeta)
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		h.srv.Hub.Hint(d.cl.DeviceID, proto.Hint{All: true})
+	}()
+	hint, err := d.cl.WaitHint(context.Background())
+	if err != nil || hint == nil || !hint.All {
+		t.Fatalf("hint: %+v %v", hint, err)
+	}
+}
+
+func postJSON(c *agent.Client, path string, in, out any) error {
+	return agent.PostForTest(c, path, in, out)
+}

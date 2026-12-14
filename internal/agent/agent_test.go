@@ -1,0 +1,305 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"repotracker/internal/fixtures"
+	"repotracker/internal/proto"
+)
+
+var ctx = context.Background()
+
+type env struct {
+	st   *Store
+	c    *Collector
+	root string
+}
+
+func setup(t *testing.T, level proto.PrivacyLevel) *env {
+	t.Helper()
+	fixtures.Isolate(t)
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	root := realPath(t.TempDir())
+	if err := st.AddRoot(Root{Path: root, Privacy: level}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewCollector(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Resolve = nil // don't shell out to ssh in tests
+	return &env{st: st, c: c, root: root}
+}
+
+func (e *env) scan(t *testing.T) *ScanReport {
+	t.Helper()
+	rep, err := FullScan(ctx, e.st, e.c, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range rep.Errors {
+		t.Errorf("collect error: %v", err)
+	}
+	return rep
+}
+
+func byName(rep *ScanReport) map[string]*proto.Snapshot {
+	m := map[string]*proto.Snapshot{}
+	for _, r := range rep.Results {
+		if r.Snapshot != nil {
+			m[r.Snapshot.Name] = r.Snapshot
+		}
+	}
+	return m
+}
+
+func TestScanSnapshotsAndChangeDetection(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	fixtures.Clean(t, e.root, "clean")
+	mixed := fixtures.Mixed(t, e.root, "mixed")
+	fixtures.Write(t, filepath.Join(mixed, ".env"), "SECRET=1\n")
+	fixtures.Stashed(t, e.root, "stashed")
+
+	rep := e.scan(t)
+	s := byName(rep)
+	if len(s) != 3 {
+		t.Fatalf("want 3 checkouts, got %v", s)
+	}
+	if c := s["clean"]; c.Counts.Dirty() || c.DirtySince != 0 || c.Head.Branch != "main" || len(c.RepoHints.RootCommits) != 1 {
+		t.Errorf("clean: %+v", c)
+	}
+	m := s["mixed"]
+	// staged-new, both, renamed = 3 staged; README, both, to-delete = 3 unstaged;
+	// 4 untracked + .env redacted.
+	want := proto.Counts{Staged: 3, Unstaged: 3, Untracked: 4, Redacted: 1}
+	if m.Counts != want {
+		t.Errorf("mixed counts %+v want %+v", m.Counts, want)
+	}
+	if len(m.Files) != 0 {
+		t.Errorf("meta level must not send files: %+v", m.Files)
+	}
+	if m.DirtySince == 0 || m.DirtySince > time.Now().Unix() {
+		t.Errorf("dirty_since %d", m.DirtySince)
+	}
+	if st := s["stashed"].Stash; st == nil || st.Count != 2 || st.OldestAt == 0 {
+		t.Errorf("stash %+v", st)
+	}
+	if rep.Queued != 6 { // 3 snapshots + 3 refs
+		t.Errorf("queued %d, want 6", rep.Queued)
+	}
+
+	// Nothing changed: nothing queued.
+	if rep := e.scan(t); rep.Queued != 0 {
+		t.Errorf("unchanged rescan queued %d", rep.Queued)
+	}
+	if d := e.st.QueueDepth(); d != 6 {
+		t.Errorf("queue depth %d", d)
+	}
+
+	// dirty_since is stable, and a new change queues exactly one snapshot,
+	// replacing the unsent one (coalescing).
+	since := m.DirtySince
+	fixtures.Write(t, filepath.Join(mixed, "another.txt"), "x")
+	rep = e.scan(t)
+	if rep.Queued != 1 {
+		t.Errorf("one change queued %d", rep.Queued)
+	}
+	if got := byName(rep)["mixed"].DirtySince; got != since {
+		t.Errorf("dirty_since moved %d -> %d", since, got)
+	}
+	if d := e.st.QueueDepth(); d != 6 {
+		t.Errorf("coalescing failed, depth %d", d)
+	}
+	items, _ := e.st.Pending(100)
+	for i := 1; i < len(items); i++ {
+		if items[i].Seq <= items[i-1].Seq {
+			t.Fatal("outbox not in seq order")
+		}
+	}
+	if err := e.st.Ack(items[len(items)-1].Seq); err != nil || e.st.QueueDepth() != 0 {
+		t.Fatalf("ack: %v depth %d", err, e.st.QueueDepth())
+	}
+}
+
+func TestPathsAndStatsLevels(t *testing.T) {
+	e := setup(t, proto.PrivacyStats)
+	mixed := fixtures.Mixed(t, e.root, "mixed")
+	fixtures.Write(t, filepath.Join(mixed, "id_ed25519"), "key")
+	s := byName(e.scan(t))["mixed"]
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]proto.FileEntry{}
+	for _, f := range s.Files {
+		paths[f.Path] = f
+	}
+	if _, ok := paths["id_ed25519"]; ok {
+		t.Error("denied path leaked")
+	}
+	if f := paths["README.md"]; f.Added == nil || *f.Added != 1 {
+		t.Errorf("README diffstat: %+v", f)
+	}
+	if s.Counts.Redacted != 1 {
+		t.Errorf("redacted %d", s.Counts.Redacted)
+	}
+
+	// Path hashing.
+	e.c.Privacy.HashKey = []byte("k")
+	s = byName(e.scan(t))["mixed"]
+	for _, f := range s.Files {
+		if f.Path[:2] != "h:" {
+			t.Fatalf("path not hashed: %q", f.Path)
+		}
+	}
+}
+
+func TestPrivacyOffOverride(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	fixtures.Clean(t, e.root, "visible")
+	secret := fixtures.Clean(t, e.root, "secret")
+	if err := e.st.SetOverride(secret, proto.PrivacyOff); err != nil {
+		t.Fatal(err)
+	}
+	e.c, _ = NewCollector(e.st)
+	e.c.Resolve = nil
+	s := byName(e.scan(t))
+	if _, ok := s["secret"]; ok || s["visible"] == nil {
+		t.Fatalf("override off not applied: %v", s)
+	}
+}
+
+func TestWorktreesAndMissing(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	// Worktrees are created next to the main repo, inside the root here, but
+	// discovery must also find them via `git worktree list`.
+	main, normal, _, _ := fixtures.Worktrees(t, e.root, "app")
+	_ = main
+	rep := e.scan(t)
+	s := byName(rep)
+	m := s["app"]
+	if m == nil || m.Kind != proto.KindMain {
+		t.Fatalf("main: %+v", s)
+	}
+	agentWt := s["app-wt-agent"]
+	if agentWt == nil || agentWt.Kind != proto.KindLinkedWorktree || agentWt.ParentKey != m.CheckoutKey {
+		t.Fatalf("agent worktree: %+v (main key %s)", agentWt, m.CheckoutKey)
+	}
+	if agentWt.Head.Branch != "claude/fix-login" || agentWt.Counts.Unstaged != 1 || agentWt.Worktree.Name == "" {
+		t.Errorf("agent worktree state: %+v %+v", agentWt, agentWt.Worktree)
+	}
+	if l := s["app-wt-locked"]; l == nil || !l.Worktree.Locked {
+		t.Errorf("locked: %+v", l)
+	}
+	if g := s["app-wt-gone"]; g == nil || !g.Worktree.Missing {
+		t.Errorf("gone: %+v", g)
+	}
+
+	// Agent deletes its worktree directory with work in it: the last known
+	// dirty state is reported with Missing set.
+	if err := os.RemoveAll(normal); err != nil {
+		t.Fatal(err)
+	}
+	s = byName(e.scan(t))
+	if w := s["app-wt-agent"]; w == nil || !w.Worktree.Missing || w.Counts.Unstaged != 1 {
+		t.Fatalf("missing dirty worktree: %+v", w)
+	}
+}
+
+func TestWorktreeOutsideRoots(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	main := fixtures.Clean(t, e.root, "proj")
+	elsewhere := filepath.Join(t.TempDir(), "agent-sandbox", "wt")
+	fixtures.Git(t, main, "worktree", "add", "-q", "-b", "codex/task", elsewhere)
+	s := byName(e.scan(t))
+	if w := s["wt"]; w == nil || w.Head.Branch != "codex/task" || !w.Worktree.Ephemeral {
+		t.Fatalf("worktree outside roots not found: %v", s)
+	}
+}
+
+func TestDeletedAndOfflineTombstones(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	gone := fixtures.Clean(t, e.root, "gone")
+	e.scan(t)
+	_ = e.st.Ack(1 << 40)
+	os.RemoveAll(gone)
+	if rep := e.scan(t); rep.Queued != 1 {
+		t.Fatalf("deleted: queued %d", rep.Queued)
+	}
+	items, _ := e.st.Pending(10)
+	if len(items) != 1 || items[0].Item.Tombstone == nil || items[0].Item.Tombstone.Reason != proto.TombDeleted {
+		t.Fatalf("tombstone: %+v", items)
+	}
+	_ = e.st.Ack(1 << 40)
+
+	// A root on a removable volume that is unplugged → offline, not deleted.
+	vol := realPath(t.TempDir())
+	vroot := filepath.Join(vol, "code")
+	fixtures.Clean(t, vroot, "usb-repo")
+	e.st.AddRoot(Root{Path: vroot, Privacy: proto.PrivacyMeta, VolumeUUID: "u1", VolumeRoot: vol})
+	e.scan(t)
+	_ = e.st.Ack(1 << 40)
+	os.Rename(vol, vol+"-unplugged")
+	e.scan(t)
+	items, _ = e.st.Pending(10)
+	if len(items) != 1 || items[0].Item.Tombstone == nil || items[0].Item.Tombstone.Reason != proto.TombVolumeOffline {
+		t.Fatalf("offline tombstone: %+v", items)
+	}
+	_ = e.st.Ack(1 << 40)
+	if rep := e.scan(t); rep.Queued != 0 {
+		t.Errorf("offline reported twice")
+	}
+	// Plugged back in: same key (volume locator), snapshot re-sent.
+	os.Rename(vol+"-unplugged", vol)
+	rep := e.scan(t)
+	if rep.Queued < 1 {
+		t.Fatalf("volume back: queued %d", rep.Queued)
+	}
+}
+
+func TestVolumeLocatorIsPathIndependent(t *testing.T) {
+	r1 := Root{VolumeUUID: "abc", VolumeRoot: "/run/media/me/BRIDGE"}
+	r2 := Root{VolumeUUID: "abc", VolumeRoot: "/media/other/BRIDGE"}
+	a := Locator("/run/media/me/BRIDGE/_REPOS_/x", r1)
+	b := Locator("/media/other/BRIDGE/_REPOS_/x", r2)
+	if a != b || a != "vol:abc:_REPOS_/x" {
+		t.Fatalf("%q vs %q", a, b)
+	}
+}
+
+func TestDenyPatterns(t *testing.T) {
+	p := Privacy{Deny: DefaultDeny}
+	for _, path := range []string{".env", "app/.env.local", "certs/server.pem", "id_ed25519.pub", "config/secrets.yaml", "x.tfstate"} {
+		if !p.Denied(path) {
+			t.Errorf("%s should be denied", path)
+		}
+	}
+	for _, path := range []string{"main.go", "environment.md", "keys.go", "README.md"} {
+		if p.Denied(path) {
+			t.Errorf("%s should not be denied", path)
+		}
+	}
+}
+
+func TestForeignPath(t *testing.T) {
+	if runtimeGOOS() == "windows" {
+		t.Skip()
+	}
+	for p, want := range map[string]bool{
+		"/mnt/x/.git/worktrees/dmx/C:/Users/me/Temp/wt": true,
+		"C:/Users/me/wt":   true,
+		"/home/me/code/wt": false,
+		"/home/me/a:b/wt":  false,
+	} {
+		if got := foreignPath(p); got != want {
+			t.Errorf("foreignPath(%q) = %v", p, got)
+		}
+	}
+}

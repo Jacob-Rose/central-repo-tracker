@@ -1,0 +1,42 @@
+{{define "badges"}}{{range .Badges}}<span class="badge {{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}{{end}}
+
+{{define "cell"}}{{/* a list of checkouts of one repo on one device */}}
+{{- if . -}}
+{{- range . -}}
+<div class="cell sev-{{.Severity.Class}}" title="{{.Path}}">
+  <span class="br">{{if .Snap.Head.Detached}}@{{short .Snap.Head.OID}}{{else}}{{.Branch}}{{end}}</span>
+  {{if eq .Kind "linked-worktree"}}<span class="tag">wt</span>{{end}}
+  {{- with index .Badges 0}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}
+</div>
+{{- end -}}
+{{- else -}}<span class="none" title="not on this device">·</span>{{- end -}}
+{{end}}
+
+{{define "checkout"}}
+<div class="co sev-{{.Severity.Class}}">
+  <div class="co-head">
+    <strong>{{.DeviceName}}</strong>
+    <code class="path">{{.Path}}</code>
+    {{if .AgentTool}}<span class="tag agent">{{.AgentTool}}</span>{{end}}
+    {{if eq .Kind "linked-worktree"}}<span class="tag">worktree{{with .Snap.Worktree}}{{if .Name}} {{.Name}}{{end}}{{end}}</span>{{end}}
+  </div>
+  <div class="co-line">
+    <span class="br">{{if .Snap.Head.Detached}}detached @ {{short .Snap.Head.OID}}{{else if .Snap.Head.Unborn}}{{.Branch}} (no commits){{else}}{{.Branch}} @ {{short .Snap.Head.OID}}{{end}}</span>
+    {{with .Snap.Upstream}}<span class="muted">→ {{.Ref}}</span>{{end}}
+    {{template "badges" .}}
+  </div>
+  {{with .Forge}}{{if .Known}}
+  <div class="co-line muted">
+    {{if .InSync}}in sync with {{.Forge}}{{else if .Missing}}branch {{.Branch}} not on {{.Forge}}{{else}}{{.Forge}}: {{if .LocalAhead}}{{.LocalAhead}} only here{{end}}{{if and .LocalAhead .LocalBehind}}, {{end}}{{if .LocalBehind}}{{.LocalBehind}} on forge not here{{end}}{{end}}
+  </div>
+  {{end}}{{end}}
+  {{if .Snap.Files}}
+  <details class="files"><summary>{{len .Snap.Files}} file{{if ne (len .Snap.Files) 1}}s{{end}}{{if .Snap.Truncated}} (truncated){{end}}</summary>
+    <table>{{range .Snap.Files}}<tr><td><code>{{.XY}}</code></td><td>{{.Path}}</td><td class="num">{{if .Added}}+{{.Added}}{{end}}</td><td class="num">{{if .Deleted}}−{{.Deleted}}{{end}}</td></tr>{{end}}</table>
+  </details>
+  {{end}}
+  {{with .LocalOnlyBranches}}<div class="co-line muted">local-only: {{join . ", "}}</div>{{end}}
+  <div class="co-line muted small">reported {{age .ObservedAt}} ago{{if .LastAct}} · last activity {{age .LastAct}} ago{{end}}{{if ne .Status "live"}} · {{.Status}}{{end}}</div>
+  {{range .Children}}<div class="child">{{template "checkout" .}}</div>{{end}}
+</div>
+{{end}}

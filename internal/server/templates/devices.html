@@ -1,0 +1,43 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Devices</h1>
+
+<div class="card">
+  <h2>Add a device</h2>
+  {{if .Code}}
+  <p>On the new computer, run (code valid until {{.Expires}}, single use):</p>
+  <pre class="copy">rt enroll {{.Server}} {{.Code}}</pre>
+  <p class="muted small">Then <code>rt roots add ~/code</code> and <code>rt service install</code>.</p>
+  {{else}}
+  <form method="post" action="/devices/enroll-code"><button>Create enrollment code</button></form>
+  {{end}}
+</div>
+
+<table class="list">
+  <thead><tr><th>Name</th><th>OS</th><th>Agent</th><th>Last seen</th><th>Queue</th><th></th></tr></thead>
+  <tbody>
+  {{range .Devices}}
+  <tr{{if .Revoked}} class="revoked"{{end}}>
+    <td>
+      <form class="inline" method="post" action="/devices/{{.ID}}/rename">
+        <input name="name" value="{{.Name}}" aria-label="Device name" {{if .Revoked}}disabled{{end}}>
+      </form>
+    </td>
+    <td>{{.OS}}/{{.Arch}}</td>
+    <td>{{.AgentVersion}}</td>
+    <td>{{if .Revoked}}revoked{{else}}<span class="{{if .Stale}}warn-text{{end}}">{{age .LastSeen}} ago</span>{{end}}</td>
+    <td>{{.QueueDepth}}</td>
+    <td class="actions">
+      {{if not .Revoked}}
+      <form class="inline" method="post" action="/devices/{{.ID}}/rescan"><button class="small">Rescan</button></form>
+      <form class="inline" method="post" action="/devices/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Its agent stops being accepted."><button class="small danger">Revoke</button></form>
+      {{end}}
+    </td>
+  </tr>
+  {{else}}
+  <tr><td colspan="6" class="muted">No devices enrolled yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}

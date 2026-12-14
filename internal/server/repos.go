@@ -1,0 +1,301 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"repotracker/internal/proto"
+)
+
+// applySnapshot upserts one checkout. Returns whether anything changed.
+func applySnapshot(ctx context.Context, tx *sql.Tx, dev string, seq, skew int64, hash string, snap *proto.Snapshot) (bool, error) {
+	var (
+		id       int64
+		lastSeq  int64
+		oldHash  string
+		oldState string
+		oldStat  string
+	)
+	err := tx.QueryRowContext(ctx, `SELECT id, last_seq, state_hash, state, status FROM checkouts WHERE device_id = ? AND key = ?`,
+		dev, snap.CheckoutKey).Scan(&id, &lastSeq, &oldHash, &oldState, &oldStat)
+	exists := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if exists && lastSeq >= seq {
+		return false, nil // stale or duplicate
+	}
+	if hash == "" {
+		hash, _ = snap.StateHash()
+	}
+
+	repoID, err := resolveRepo(ctx, tx, dev, snap)
+	if err != nil {
+		return false, err
+	}
+
+	adj := func(t int64) int64 {
+		if t == 0 {
+			return 0
+		}
+		return t + skew
+	}
+	ahead := 0
+	if snap.Upstream != nil {
+		ahead = snap.Upstream.Ahead
+	}
+	tool := ""
+	if snap.Agent != nil {
+		tool = snap.Agent.Tool
+	}
+	state, _ := json.Marshal(snap)
+	now := time.Now().Unix()
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO checkouts (device_id, key, repo_id, kind, parent_key, name, display_path,
+			branch, head_oid, state, state_hash, last_seq, observed_at, dirty_since, last_activity, is_dirty, ahead,
+			agent_tool, status, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live', ?)
+		ON CONFLICT(device_id, key) DO UPDATE SET repo_id = excluded.repo_id, kind = excluded.kind,
+			parent_key = excluded.parent_key, name = excluded.name, display_path = excluded.display_path,
+			branch = excluded.branch, head_oid = excluded.head_oid, state = excluded.state,
+			state_hash = excluded.state_hash, last_seq = excluded.last_seq, observed_at = excluded.observed_at,
+			dirty_since = excluded.dirty_since, last_activity = excluded.last_activity, is_dirty = excluded.is_dirty,
+			ahead = excluded.ahead, agent_tool = excluded.agent_tool, status = 'live', updated_at = excluded.updated_at`,
+		dev, snap.CheckoutKey, repoID, string(snap.Kind), snap.ParentKey, snap.Name, snap.DisplayPath,
+		snap.Head.Branch, snap.Head.OID, string(state), hash, seq, adj(snap.ObservedAt), adj(snap.DirtySince),
+		adj(snap.LastActivity), boolInt(snap.Counts.Dirty()), ahead, tool, now)
+	if err != nil {
+		return false, err
+	}
+
+	if !exists {
+		return true, addEvent(ctx, tx, dev, snap.CheckoutKey, "first reported")
+	}
+	if oldHash == hash && oldStat == "live" {
+		return false, nil
+	}
+	var old proto.Snapshot
+	_ = json.Unmarshal([]byte(oldState), &old)
+	summary := diffSummary(&old, snap)
+	if oldStat != "live" {
+		summary = strings.TrimPrefix(summary+"; status "+oldStat+" → live", "; ")
+	}
+	if summary != "" {
+		if err := addEvent(ctx, tx, dev, snap.CheckoutKey, summary); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func addEvent(ctx context.Context, tx *sql.Tx, dev, key, summary string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO checkout_events (checkout_id, at, summary)
+		SELECT id, ?, ? FROM checkouts WHERE device_id = ? AND key = ?`, time.Now().Unix(), summary, dev, key)
+	return err
+}
+
+// diffSummary describes what changed between two snapshots, for the history.
+func diffSummary(a, b *proto.Snapshot) string {
+	var parts []string
+	add := func(format string, args ...any) { parts = append(parts, fmt.Sprintf(format, args...)) }
+	if a.Head.Branch != b.Head.Branch {
+		add("branch %s → %s", orDash(a.Head.Branch), orDash(b.Head.Branch))
+	} else if a.Head.OID != b.Head.OID && b.Head.OID != "" {
+		add("HEAD → %s", shortOID(b.Head.OID))
+	}
+	cnt := func(name string, x, y int) {
+		if x != y {
+			add("%s %d → %d", name, x, y)
+		}
+	}
+	cnt("staged", a.Counts.Staged, b.Counts.Staged)
+	cnt("modified", a.Counts.Unstaged, b.Counts.Unstaged)
+	cnt("untracked", a.Counts.Untracked, b.Counts.Untracked)
+	cnt("conflicted", a.Counts.Conflicted, b.Counts.Conflicted)
+	ua, ub := upAhead(a), upAhead(b)
+	cnt("unpushed", ua, ub)
+	if a.Op != b.Op {
+		if b.Op == "" {
+			add("%s finished", a.Op)
+		} else {
+			add("%s started", b.Op)
+		}
+	}
+	sa, sb := 0, 0
+	if a.Stash != nil {
+		sa = a.Stash.Count
+	}
+	if b.Stash != nil {
+		sb = b.Stash.Count
+	}
+	cnt("stash", sa, sb)
+	if b.Worktree != nil && b.Worktree.Missing && (a.Worktree == nil || !a.Worktree.Missing) {
+		add("worktree directory disappeared")
+	}
+	return strings.Join(parts, "; ")
+}
+
+func upAhead(s *proto.Snapshot) int {
+	if s.Upstream == nil {
+		return 0
+	}
+	return s.Upstream.Ahead
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+func shortOID(o string) string {
+	if len(o) > 8 {
+		return o[:8]
+	}
+	return o
+}
+
+// resolveRepo maps a snapshot onto a canonical repo. Remote URLs are strong
+// identities: any shared remote means the same repo, and a checkout whose
+// remotes point at two known repos (e.g. GitHub + Gitea mirrors) merges them.
+// Root commits are weak: used only for repos with no remotes, because forks
+// and template-based repos share root commits.
+func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapshot) (int64, error) {
+	// A worktree whose state couldn't be read (e.g. its directory is gone)
+	// carries no hints; it belongs to its parent's repo.
+	if snap.ParentKey != "" && len(snap.RepoHints.Remotes) == 0 && len(snap.RepoHints.RootCommits) == 0 {
+		var pid sql.NullInt64
+		_ = tx.QueryRowContext(ctx, `SELECT repo_id FROM checkouts WHERE device_id = ? AND key = ?`, dev, snap.ParentKey).Scan(&pid)
+		if pid.Valid {
+			return pid.Int64, nil
+		}
+	}
+	var urls []string
+	for _, r := range snap.RepoHints.Remotes {
+		urls = append(urls, r.URL)
+	}
+	slices.Sort(urls)
+	urls = slices.Compact(urls)
+
+	if len(urls) > 0 {
+		ids, err := lookupIdentities(ctx, tx, "remote_url", urls)
+		if err != nil {
+			return 0, err
+		}
+		var target int64
+		if len(ids) == 0 {
+			if target, err = createRepo(ctx, tx, repoName(urls[0], snap.Name)); err != nil {
+				return 0, err
+			}
+		} else {
+			target = ids[0]
+			if err := mergeRepos(ctx, tx, target, ids[1:]); err != nil {
+				return 0, err
+			}
+		}
+		for _, u := range urls {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO repo_identities (kind, value, repo_id) VALUES ('remote_url', ?, ?)
+				ON CONFLICT(kind, value) DO UPDATE SET repo_id = excluded.repo_id`, u, target); err != nil {
+				return 0, err
+			}
+		}
+		for _, rc := range snap.RepoHints.RootCommits {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO repo_identities (kind, value, repo_id) VALUES ('root_commit', ?, ?)`, rc, target); err != nil {
+				return 0, err
+			}
+		}
+		return target, nil
+	}
+
+	// No remotes: match by root commit, else by this checkout's previous repo.
+	ids, err := lookupIdentities(ctx, tx, "root_commit", snap.RepoHints.RootCommits)
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) > 0 {
+		return ids[0], nil
+	}
+	var prev sql.NullInt64
+	_ = tx.QueryRowContext(ctx, `SELECT repo_id FROM checkouts WHERE device_id = ? AND key = ?`, dev, snap.CheckoutKey).Scan(&prev)
+	target := prev.Int64
+	if !prev.Valid {
+		if target, err = createRepo(ctx, tx, snap.Name); err != nil {
+			return 0, err
+		}
+	}
+	for _, rc := range snap.RepoHints.RootCommits {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO repo_identities (kind, value, repo_id) VALUES ('root_commit', ?, ?)`, rc, target); err != nil {
+			return 0, err
+		}
+	}
+	return target, nil
+}
+
+func lookupIdentities(ctx context.Context, tx *sql.Tx, kind string, values []string) ([]int64, error) {
+	seen := map[int64]bool{}
+	var ids []int64
+	for _, v := range values {
+		var id int64
+		err := tx.QueryRowContext(ctx, `SELECT repo_id FROM repo_identities WHERE kind = ? AND value = ?`, kind, v).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func createRepo(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
+	res, err := tx.ExecContext(ctx, `INSERT INTO repos (name, created_at) VALUES (?, ?)`, name, time.Now().Unix())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// repoTables lists every table with a repo_id column that a merge must repoint.
+var repoTables = []string{"repo_identities", "checkouts"}
+
+func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []int64) error {
+	for _, o := range others {
+		for _, t := range repoTables {
+			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+t+` SET repo_id = ? WHERE repo_id = ?`, target, o); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE id = ?`, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// repoName is the last path segment of a normalized remote URL.
+func repoName(url, fallback string) string {
+	if url == "" {
+		return fallback
+	}
+	return path.Base(url)
+}

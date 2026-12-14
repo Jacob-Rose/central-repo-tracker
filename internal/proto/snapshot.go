@@ -35,6 +35,10 @@ type Snapshot struct {
 	Kind        CheckoutKind `json:"kind"`
 	ParentKey   string       `json:"parent_key,omitempty"`
 	Privacy     PrivacyLevel `json:"privacy"`
+	// Name is the checkout directory's base name. DisplayPath is the path with
+	// the home directory shown as "~" (or just Name when the user hides paths).
+	Name        string `json:"name"`
+	DisplayPath string `json:"display_path,omitempty"`
 
 	RepoHints RepoHints `json:"repo_hints"`
 	Head      Head      `json:"head"`
@@ -59,7 +63,13 @@ type Snapshot struct {
 
 type RepoHints struct {
 	RootCommits []string `json:"root_commits,omitempty"` // sorted
-	Remotes     []string `json:"remotes,omitempty"`      // normalized host/owner/name, sorted
+	Remotes     []Remote `json:"remotes,omitempty"`      // sorted by name
+}
+
+// Remote is a configured git remote with its URL normalized to host/owner/name.
+type Remote struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 type Head struct {
@@ -70,7 +80,10 @@ type Head struct {
 }
 
 type Upstream struct {
-	Ref    string `json:"ref"`
+	Ref    string `json:"ref"`              // short, e.g. "origin/main"
+	Remote string `json:"remote,omitempty"` // remote name, e.g. "origin"
+	Branch string `json:"branch,omitempty"` // branch on the remote, e.g. "main"
+	OID    string `json:"oid,omitempty"`    // remote-tracking ref OID as last fetched
 	Ahead  int    `json:"ahead"`
 	Behind int    `json:"behind"`
 	Gone   bool   `json:"gone,omitempty"`
@@ -123,8 +136,7 @@ type FileEntry struct {
 func (s *Snapshot) Normalize() {
 	slices.Sort(s.RepoHints.RootCommits)
 	s.RepoHints.RootCommits = slices.Compact(s.RepoHints.RootCommits)
-	slices.Sort(s.RepoHints.Remotes)
-	s.RepoHints.Remotes = slices.Compact(s.RepoHints.Remotes)
+	slices.SortFunc(s.RepoHints.Remotes, func(a, b Remote) int { return strings.Compare(a.Name, b.Name) })
 	slices.SortFunc(s.Files, func(a, b FileEntry) int { return strings.Compare(a.Path, b.Path) })
 }
 

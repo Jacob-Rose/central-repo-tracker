@@ -1,0 +1,35 @@
+{{define "content"}}
+{{with .Data}}
+<h1>{{.Repo.Name}}</h1>
+{{if .Repo.Forge}}
+<div class="card">
+  <h2>On forges</h2>
+  <ul class="plain">
+  {{range .Repo.Forge}}
+    <li><a href="{{.URL}}" rel="noreferrer">{{.Host}}/{{.FullName}}</a>
+      {{if .Private}}<span class="tag">private</span>{{end}}{{if .Archived}}<span class="tag">archived</span>{{end}}{{if .Fork}}<span class="tag">fork</span>{{end}}
+      <span class="muted">default {{.DefaultBranch}} · pushed {{age .PushedAt}} ago</span></li>
+  {{end}}
+  </ul>
+</div>
+{{end}}
+
+{{if .CI}}
+<div class="card">
+  <h2>CI</h2>
+  <ul class="plain">{{range .CI}}<li><span class="badge {{if eq .Status "success"}}clean{{else if eq .Status "failure"}}alert{{else}}info{{end}}">{{.Status}}</span> {{.Branch}} @ {{short .SHA}} {{if .URL}}<a href="{{.URL}}" rel="noreferrer">run</a>{{end}} <span class="muted">{{age .At}} ago</span></li>{{end}}</ul>
+</div>
+{{end}}
+
+<h2>Checkouts</h2>
+{{range .Checkouts}}{{template "checkout" .}}{{else}}<p class="muted">Not checked out on any enrolled device.</p>{{end}}
+<p class="small"><a href="?deleted=1">Include deleted checkouts</a></p>
+
+{{if .Events}}
+<h2>History</h2>
+<table class="history">
+{{range .Events}}<tr><td class="muted nowrap">{{time .At}}</td><td>{{.Device}}</td><td>{{.Name}}</td><td>{{.Summary}}</td></tr>{{end}}
+</table>
+{{end}}
+{{end}}
+{{end}}

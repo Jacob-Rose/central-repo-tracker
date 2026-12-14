@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · repo-tracker</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%233b82f6'/%3E%3C/svg%3E">
+<script src="/static/app.js" defer></script>
+</head>
+<body{{if .Authed}} data-live="1"{{end}}>
+{{if .Authed}}
+<header class="top">
+  <a class="brand" href="/">repo-tracker</a>
+  <nav>
+    <a href="/" {{if eq .Nav "dashboard"}}class="on"{{end}}>Repos</a>
+    <a href="/attention" {{if eq .Nav "attention"}}class="on"{{end}}>Attention</a>
+    <a href="/agents" {{if eq .Nav "agents"}}class="on"{{end}}>Agent work</a>
+    <a href="/devices" {{if eq .Nav "devices"}}class="on"{{end}}>Devices</a>
+    <a href="/forges" {{if eq .Nav "forges"}}class="on"{{end}}>Forges</a>
+    <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Settings</a>
+  </nav>
+  <span class="live" id="live" title="live updates">●</span>
+  <form method="post" action="/logout"><button class="link">Sign out</button></form>
+</header>
+{{end}}
+<main id="main">
+{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>

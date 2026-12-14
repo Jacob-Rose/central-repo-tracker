@@ -1,0 +1,263 @@
+package server
+
+import (
+	"compress/gzip"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strconv"
+	"time"
+
+	"repotracker/internal/proto"
+)
+
+const maxBody = 8 << 20 // 8 MiB decompressed
+
+func decodeBody(r *http.Request, v any) error {
+	var rd io.Reader = r.Body
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		zr, err := gzip.NewReader(r.Body)
+		if err != nil {
+			return err
+		}
+		defer zr.Close()
+		rd = zr
+	}
+	return json.NewDecoder(io.LimitReader(rd, maxBody)).Decode(v)
+}
+
+func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
+	var req proto.EnrollRequest
+	if err := decodeBody(r, &req); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	ctx := r.Context()
+	now := time.Now().Unix()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE enroll_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,
+		now, hashToken(normalizeCode(req.Code)), now)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		httpError(w, http.StatusForbidden, "invalid or expired enrollment code")
+		return
+	}
+	id, tok := "d_"+randomToken(8), "rtd_"+randomToken(32)
+	name := req.DeviceName
+	if name == "" {
+		name = id
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, os, arch, token_hash, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, name, req.OS, req.Arch, hashToken(tok), now, now); err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.Log.Info("device enrolled", "device", id, "name", name, "os", req.OS)
+	s.Hub.NotifyUI()
+	writeJSON(w, http.StatusOK, proto.EnrollResponse{DeviceID: id, DeviceToken: tok})
+}
+
+func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
+	var req proto.IngestRequest
+	if err := decodeBody(r, &req); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return
+	}
+	dev := deviceID(r)
+	now := time.Now().Unix()
+	skew := int64(0)
+	if req.SentAt > 0 {
+		skew = now - req.SentAt
+	}
+	sort.Slice(req.Items, func(i, j int) bool { return req.Items[i].Seq < req.Items[j].Seq })
+
+	ack, changed, err := s.ingest(r, dev, skew, req.Items)
+	if err != nil {
+		s.Log.Error("ingest", "device", dev, "err", err)
+		httpError(w, http.StatusInternalServerError, "ingest failed")
+		return
+	}
+	_, _ = s.DB.ExecContext(r.Context(), `UPDATE devices SET last_seen = ?, skew_s = ? WHERE id = ?`, now, skew, dev)
+	if changed {
+		s.Changed()
+	}
+	writeJSON(w, http.StatusOK, proto.IngestResponse{AckSeq: ack})
+}
+
+// ingest applies items in seq order inside one transaction. Items older than
+// what the server has (by seq) are acknowledged but ignored, so retries and
+// duplicates are harmless.
+func (s *Server) ingest(r *http.Request, dev string, skew int64, items []proto.IngestItem) (int64, bool, error) {
+	ctx := r.Context()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback()
+	var ack int64
+	changed := false
+	for _, it := range items {
+		ack = max(ack, it.Seq)
+		switch it.Type {
+		case proto.ItemCheckout:
+			if it.Snapshot == nil {
+				continue
+			}
+			if err := it.Snapshot.Validate(); err != nil {
+				s.Log.Warn("rejected snapshot", "device", dev, "err", err)
+				continue // ack it anyway: resending the same invalid data won't help
+			}
+			c, err := applySnapshot(ctx, tx, dev, it.Seq, skew, it.StateHash, it.Snapshot)
+			if err != nil {
+				return 0, false, fmt.Errorf("snapshot %s: %w", it.Snapshot.CheckoutKey, err)
+			}
+			changed = changed || c
+		case proto.ItemRepoRefs:
+			if it.RepoRefs == nil {
+				continue
+			}
+			b, _ := json.Marshal(it.RepoRefs.Branches)
+			res, err := tx.ExecContext(ctx, `INSERT INTO repo_refs (device_id, checkout_key, branches, last_seq, observed_at)
+				VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT(device_id, checkout_key) DO UPDATE SET branches = excluded.branches,
+					last_seq = excluded.last_seq, observed_at = excluded.observed_at
+				WHERE excluded.last_seq > repo_refs.last_seq`,
+				dev, it.RepoRefs.CheckoutKey, string(b), it.Seq, it.RepoRefs.ObservedAt+skew)
+			if err != nil {
+				return 0, false, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				changed = true
+			}
+		case proto.ItemTombstone:
+			if it.Tombstone == nil {
+				continue
+			}
+			status := "deleted"
+			if it.Tombstone.Reason == proto.TombVolumeOffline {
+				status = "offline"
+			}
+			res, err := tx.ExecContext(ctx, `UPDATE checkouts SET status = ?, last_seq = ?, updated_at = ?
+				WHERE device_id = ? AND key = ? AND last_seq < ?`,
+				status, it.Seq, time.Now().Unix(), dev, it.Tombstone.CheckoutKey, it.Seq)
+			if err != nil {
+				return 0, false, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				changed = true
+				_ = addEvent(ctx, tx, dev, it.Tombstone.CheckoutKey, "status → "+status)
+			}
+		}
+	}
+	return ack, changed, tx.Commit()
+}
+
+func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
+	var req proto.ReconcileRequest
+	if err := decodeBody(r, &req); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	dev := deviceID(r)
+	ctx := r.Context()
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, state_hash, status FROM checkouts WHERE device_id = ?`, dev)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	server := map[string][2]string{}
+	for rows.Next() {
+		var k, h, st string
+		if err := rows.Scan(&k, &h, &st); err != nil {
+			rows.Close()
+			httpError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		server[k] = [2]string{h, st}
+	}
+	rows.Close()
+
+	resp := proto.ReconcileResponse{Want: []string{}, UnknownToDevice: []string{}}
+	agentHas := map[string]bool{}
+	for _, c := range req.Checkouts {
+		agentHas[c.Key] = true
+		sv, ok := server[c.Key]
+		if !ok || sv[0] != c.StateHash || sv[1] == "deleted" {
+			resp.Want = append(resp.Want, c.Key)
+		}
+	}
+	for k, sv := range server {
+		if !agentHas[k] && sv[1] == "live" {
+			resp.UnknownToDevice = append(resp.UnknownToDevice, k)
+		}
+	}
+	if len(resp.UnknownToDevice) > 0 {
+		tx, err := s.DB.BeginTx(ctx, nil)
+		if err == nil {
+			for _, k := range resp.UnknownToDevice {
+				_, _ = tx.ExecContext(ctx, `UPDATE checkouts SET status = 'deleted', updated_at = ? WHERE device_id = ? AND key = ?`,
+					time.Now().Unix(), dev, k)
+				_ = addEvent(ctx, tx, dev, k, "no longer reported by device")
+			}
+			_ = tx.Commit()
+			s.Changed()
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	var req proto.HeartbeatRequest
+	if err := decodeBody(r, &req); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	now := time.Now().Unix()
+	skew := int64(0)
+	if req.SentAt > 0 {
+		skew = now - req.SentAt
+	}
+	var prev int64
+	_ = s.DB.QueryRowContext(r.Context(), `SELECT last_seen FROM devices WHERE id = ?`, deviceID(r)).Scan(&prev)
+	if _, err := s.DB.ExecContext(r.Context(), `UPDATE devices SET last_seen = ?, skew_s = ?, agent_version = ?, queue_depth = ? WHERE id = ?`,
+		now, skew, req.AgentVersion, req.QueueDepth, deviceID(r)); err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if now-prev > int64(StaleAfter/time.Second) {
+		s.Changed() // device came back from stale
+	}
+	writeJSON(w, http.StatusOK, proto.HeartbeatResponse{ServerTime: now, MinSchema: proto.SchemaVersion - 1})
+}
+
+// handleEvents long-polls for rescan hints. Doubles as a liveness signal.
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+	wait = min(max(wait, 1), 120)
+	dev := deviceID(r)
+	_, _ = s.DB.ExecContext(r.Context(), `UPDATE devices SET last_seen = ? WHERE id = ?`, time.Now().Unix(), dev)
+	h := s.Hub.WaitHint(r.Context(), dev, time.Duration(wait)*time.Second)
+	if h == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
+}
+
+func httpError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}

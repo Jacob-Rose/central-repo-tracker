@@ -2,76 +2,116 @@
 //
 // Configuration (environment):
 //
-//	RT_DATABASE_URL  Postgres URL (required), e.g. postgres://rt:rt@db:5432/rt
-//	RT_LISTEN        listen address (default :8080)
+//	RT_DATA            data directory (default ./data; /data in the container)
+//	RT_LISTEN          listen address (default :8080)
+//	RT_ADMIN_PASSWORD  web UI password (if unset, one is generated and logged)
+//	RT_SECRET_KEY      key for encrypting forge tokens (if unset, generated
+//	                   into $RT_DATA/secret.key)
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"repotracker/internal/server"
 	"repotracker/internal/version"
 )
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
-		fmt.Println("rtd", version.String())
-		return
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "version", "--version":
+			fmt.Println("rtd", version.String())
+			return
+		case "healthcheck": // for container HEALTHCHECK (no curl in the image)
+			addr := env("RT_LISTEN", ":8080")
+			if strings.HasPrefix(addr, ":") {
+				addr = "127.0.0.1" + addr
+			}
+			c := &http.Client{Timeout: 4 * time.Second}
+			resp, err := c.Get("http://" + addr + "/healthz")
+			if err != nil || resp.StatusCode != 200 {
+				os.Exit(1)
+			}
+			return
+		}
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
 func run(log *slog.Logger) error {
-	dbURL := os.Getenv("RT_DATABASE_URL")
-	if dbURL == "" {
-		return errors.New("RT_DATABASE_URL is required")
-	}
-	listen := os.Getenv("RT_LISTEN")
-	if listen == "" {
-		listen = ":8080"
-	}
+	dataDir := env("RT_DATA", "data")
+	listen := env("RT_LISTEN", ":8080")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := connectWithRetry(ctx, log, dbURL)
+	db, err := server.OpenDB(dataDir)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-
 	applied, err := server.Migrate(ctx, db)
 	if err != nil {
 		return err
 	}
-	log.Info("migrations", "applied", applied)
+	if len(applied) > 0 {
+		log.Info("migrations applied", "files", applied)
+	}
 
+	pw := os.Getenv("RT_ADMIN_PASSWORD")
+	if pw == "" {
+		pw, err = generatedPassword(dataDir)
+		if err != nil {
+			return err
+		}
+		log.Warn("RT_ADMIN_PASSWORD not set; using generated password from " + filepath.Join(dataDir, "admin-password") + ": " + pw)
+	}
+	key, err := secretKey(dataDir)
+	if err != nil {
+		return err
+	}
+
+	s := &server.Server{DB: db, Log: log, AdminPassword: pw, SecretKey: key}
 	srv := &http.Server{
 		Addr:              listen,
-		Handler:           (&server.Server{DB: db, Log: log}).Handler(),
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
+	go s.Run(ctx)
+
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("listening", "addr", listen, "version", version.Version)
+	log.Info("listening", "addr", listen, "data", dataDir, "version", version.Version)
 
 	select {
 	case err := <-errc:
-		return err
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
 	case <-ctx.Done():
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -79,29 +119,37 @@ func run(log *slog.Logger) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
-// connectWithRetry waits for Postgres, which often starts after us in compose.
-func connectWithRetry(ctx context.Context, log *slog.Logger, url string) (*pgxpool.Pool, error) {
-	db, err := pgxpool.New(ctx, url)
-	if err != nil {
-		return nil, err
+func readOrCreate(path string, gen func() string) (string, error) {
+	if b, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(b)) != "" {
+		return strings.TrimSpace(string(b)), nil
 	}
-	for attempt := 1; ; attempt++ {
-		pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		err = db.Ping(pingCtx)
-		cancel()
-		if err == nil {
-			return db, nil
-		}
-		if attempt == 30 {
-			db.Close()
-			return nil, fmt.Errorf("database unreachable after %d attempts: %w", attempt, err)
-		}
-		log.Warn("waiting for database", "attempt", attempt, "err", err)
-		select {
-		case <-ctx.Done():
-			db.Close()
-			return nil, ctx.Err()
-		case <-time.After(2 * time.Second):
+	v := gen()
+	if err := os.WriteFile(path, []byte(v+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return v, nil
+}
+
+func generatedPassword(dataDir string) (string, error) {
+	return readOrCreate(filepath.Join(dataDir, "admin-password"), func() string {
+		b := make([]byte, 12)
+		_, _ = rand.Read(b)
+		return hex.EncodeToString(b)
+	})
+}
+
+func secretKey(dataDir string) ([]byte, error) {
+	v := os.Getenv("RT_SECRET_KEY")
+	if v == "" {
+		var err error
+		v, err = readOrCreate(filepath.Join(dataDir, "secret.key"), func() string {
+			b := make([]byte, 32)
+			_, _ = rand.Read(b)
+			return hex.EncodeToString(b)
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
+	return []byte(v), nil
 }
