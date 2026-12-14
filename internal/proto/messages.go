@@ -1,0 +1,127 @@
+package proto
+
+// Endpoints (all under the server base URL, bearer device token, JSON, gzip ok).
+const (
+	PathEnroll    = "/v1/enroll"
+	PathIngest    = "/v1/ingest"
+	PathReconcile = "/v1/reconcile"
+	PathHeartbeat = "/v1/heartbeat"
+	PathEvents    = "/v1/agent/events" // long-poll/SSE: server → agent "rescan" hints only
+)
+
+// --- enroll ---
+
+type EnrollRequest struct {
+	Code       string `json:"code"` // short-lived code shown in the UI
+	DeviceName string `json:"device_name"`
+	OS         string `json:"os"`
+	Arch       string `json:"arch"`
+}
+
+type EnrollResponse struct {
+	DeviceID    string `json:"device_id"`
+	DeviceToken string `json:"device_token"` // shown once; stored only in the agent DB
+}
+
+// --- ingest ---
+
+type ItemType string
+
+const (
+	ItemCheckout  ItemType = "checkout"
+	ItemRepoRefs  ItemType = "repo_refs"
+	ItemTombstone ItemType = "tombstone"
+)
+
+type IngestRequest struct {
+	DeviceID string       `json:"device_id"`
+	SentAt   int64        `json:"sent_at"`
+	Items    []IngestItem `json:"items"`
+}
+
+// IngestItem carries exactly one of Snapshot, RepoRefs or Tombstone, matching Type.
+// Seq is strictly increasing per device; the server applies an item only if it is
+// newer than what it already has for that checkout, so retries are harmless.
+type IngestItem struct {
+	Seq       int64      `json:"seq"`
+	Type      ItemType   `json:"type"`
+	StateHash string     `json:"state_hash,omitempty"`
+	Snapshot  *Snapshot  `json:"snapshot,omitempty"`
+	RepoRefs  *RepoRefs  `json:"repo_refs,omitempty"`
+	Tombstone *Tombstone `json:"tombstone,omitempty"`
+}
+
+type IngestResponse struct {
+	AckSeq int64 `json:"ack_seq"` // agent deletes outbox rows with seq <= AckSeq
+}
+
+// RepoRefs is sent once per repo (from its main checkout), not per worktree.
+type RepoRefs struct {
+	CheckoutKey string   `json:"checkout_key"` // the main checkout
+	Branches    []Branch `json:"branches"`
+	ObservedAt  int64    `json:"observed_at"`
+}
+
+type Branch struct {
+	Name         string `json:"name"`
+	OID          string `json:"oid"`
+	Upstream     string `json:"upstream,omitempty"`
+	Ahead        int    `json:"ahead,omitempty"`
+	Behind       int    `json:"behind,omitempty"`
+	UpstreamGone bool   `json:"upstream_gone,omitempty"`
+	CommittedAt  int64  `json:"committed_at,omitempty"`
+}
+
+type TombstoneReason string
+
+const (
+	TombDeleted       TombstoneReason = "deleted"
+	TombMissing       TombstoneReason = "missing"        // worktree registered but dir gone
+	TombVolumeOffline TombstoneReason = "volume_offline" // removable drive unplugged
+)
+
+type Tombstone struct {
+	CheckoutKey string          `json:"checkout_key"`
+	Reason      TombstoneReason `json:"reason"`
+}
+
+// --- reconcile (anti-entropy) ---
+
+type ReconcileRequest struct {
+	DeviceID  string           `json:"device_id"`
+	Checkouts []CheckoutDigest `json:"checkouts"`
+}
+
+type CheckoutDigest struct {
+	Key       string `json:"key"`
+	StateHash string `json:"state_hash"`
+}
+
+type ReconcileResponse struct {
+	Want            []string `json:"want"`              // resend full snapshots for these
+	UnknownToDevice []string `json:"unknown_to_device"` // server will tombstone these
+}
+
+// --- heartbeat ---
+
+type HeartbeatRequest struct {
+	DeviceID     string   `json:"device_id"`
+	SentAt       int64    `json:"sent_at"`
+	AgentVersion string   `json:"agent_version"`
+	RootsMounted []string `json:"roots_mounted,omitempty"` // root ids, not paths
+	QueueDepth   int      `json:"queue_depth"`
+}
+
+type HeartbeatResponse struct {
+	ServerTime      int64  `json:"server_time"`
+	UpgradeRequired bool   `json:"upgrade_required,omitempty"`
+	MinSchema       int    `json:"min_schema"`
+	Message         string `json:"message,omitempty"`
+}
+
+// --- server → agent hint ---
+
+type Hint struct {
+	Rescan []string `json:"rescan,omitempty"` // checkout keys; empty + All = everything
+	All    bool     `json:"all,omitempty"`
+}

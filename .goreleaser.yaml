@@ -1,0 +1,57 @@
+# goreleaser v2. Packages for AUR, Homebrew, scoop/winget get added in Phase 6.
+version: 2
+project_name: repo-tracker
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: rt
+    main: ./cmd/rt
+    binary: rt
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X repotracker/internal/version.Version={{.Version}}
+      - -X repotracker/internal/version.Commit={{.ShortCommit}}
+      - -X repotracker/internal/version.Date={{.Date}}
+  - id: rtd
+    main: ./cmd/rtd
+    binary: rtd
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X repotracker/internal/version.Version={{.Version}}
+      - -X repotracker/internal/version.Commit={{.ShortCommit}}
+      - -X repotracker/internal/version.Date={{.Date}}
+
+archives:
+  - id: rt
+    ids: [rt]
+    name_template: "rt_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+  - id: rtd
+    ids: [rtd]
+    name_template: "rtd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+
+nfpms:
+  - id: rt
+    ids: [rt]
+    package_name: repo-tracker
+    description: Tracks git repos and uncommitted work across your machines.
+    formats: [deb, rpm, archlinux]
+    license: TBD
+
+checksum:
+  name_template: checksums.txt

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>repo-tracker</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 40rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; }
+    code { font-size: 0.95em; }
+  </style>
+</head>
+<body>
+  <h1>repo-tracker</h1>
+  <p>The server is running. The web UI replaces this page in Phase 1.</p>
+  <p>Health: <code id="h">checking…</code></p>
+  <script>
+    fetch('/healthz').then(r => r.json()).then(j => h.textContent = j.status)
+      .catch(() => h.textContent = 'unreachable');
+  </script>
+</body>
+</html>

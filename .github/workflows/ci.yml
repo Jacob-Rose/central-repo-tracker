@@ -1,0 +1,50 @@
+# Runs on GitHub Actions and on Gitea/Forgejo Actions.
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: rt
+          POSTGRES_PASSWORD: rt
+          POSTGRES_DB: rt_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rt -d rt_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      RT_TEST_DATABASE_URL: postgres://rt:rt@localhost:5432/rt_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  cross-build:
+    # The agent must build without cgo for every target we ship.
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build ${{ matrix.target }}
+        run: |
+          export GOOS=${TARGET%/*} GOARCH=${TARGET#*/} CGO_ENABLED=0
+          go build -o /dev/null ./cmd/rt
+          go build -o /dev/null ./cmd/rtd
+        env:
+          TARGET: ${{ matrix.target }}

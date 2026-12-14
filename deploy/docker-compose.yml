@@ -1,0 +1,39 @@
+# Self-hosted server stack. From the repo root:
+#   cp deploy/.env.example deploy/.env   # then set a real password
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Put this behind Tailscale or a reverse proxy with TLS. Agents only ever make
+# outbound requests to it.
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rt
+      POSTGRES_DB: rt
+      POSTGRES_PASSWORD: ${RT_DB_PASSWORD:?set RT_DB_PASSWORD in deploy/.env}
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/…
+      - rt-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rt -d rt"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rtd:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      RT_DATABASE_URL: postgres://rt:${RT_DB_PASSWORD}@db:5432/rt?sslmode=disable
+      RT_LISTEN: ":8080"
+    ports:
+      - "${RT_PORT:-8080}:8080"
+
+volumes:
+  rt-db:
