@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"repotracker/internal/proto"
@@ -23,23 +22,35 @@ type CIStatus struct {
 
 func (s *Server) attachForge(ctx context.Context, cos []*Checkout) error            { return nil }
 func (s *Server) attachForgeRepos(ctx context.Context, repos map[int64]*Repo) error { return nil }
-func (s *Server) openAttentionCount(ctx context.Context) int                        { return 0 }
 func (s *Server) repoCI(ctx context.Context, repoID int64) ([]CIStatus, error)      { return nil, nil }
-func (s *Server) extraRoutes(mux *http.ServeMux)                                    {}
+func (s *Server) notify(ctx context.Context, items []Item)                          {}
 
 func hintAll() proto.Hint { return proto.Hint{All: true} }
 
 func (s *Server) background(ctx context.Context) {
-	t := time.NewTicker(time.Hour)
+	s.runRules(ctx)
+	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			// Time-based rules (dirty for N days, idle worktrees) need a clock tick.
 			cutoff := time.Now().Add(-90 * 24 * time.Hour).Unix()
 			_, _ = s.DB.ExecContext(ctx, `DELETE FROM checkout_events WHERE at < ?`, cutoff)
 		case <-s.kick:
+			// Debounce bursts of ingests into one evaluation.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			select {
+			case <-s.kick:
+			default:
+			}
 		}
+		s.runRules(ctx)
 	}
 }

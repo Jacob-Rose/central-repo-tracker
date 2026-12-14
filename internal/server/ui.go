@@ -28,6 +28,7 @@ var funcs = template.FuncMap{
 		return time.Unix(u, 0).Format("2006-01-02 15:04")
 	},
 	"join":  strings.Join,
+	"list":  func(v ...any) []any { return v },
 	"lower": strings.ToLower,
 }
 

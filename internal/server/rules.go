@@ -1,0 +1,422 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"repotracker/internal/proto"
+)
+
+// Settings with defaults, editable on the Settings page.
+var settingDefaults = map[string]string{
+	"dirty_warn_days":     "3",  // uncommitted work older than this → warn
+	"dirty_alert_days":    "14", // … → alert
+	"worktree_idle_hours": "24", // idle linked worktree with work → abandoned
+	"stash_days":          "14",
+	"device_stale_days":   "7",
+	"worktree_sprawl":     "8", // worktrees per repo per device
+	"notify_min":          "alert",
+	"ntfy_url":            "",
+	"webhook_secret":      "",
+	"ci_token":            "",
+	"forge_poll_minutes":  "15",
+}
+
+func (s *Server) setting(ctx context.Context, k string) string {
+	if v := getSetting(ctx, s.DB, k); v != "" {
+		return v
+	}
+	return settingDefaults[k]
+}
+
+func (s *Server) settingInt(ctx context.Context, k string) int {
+	n, err := strconv.Atoi(s.setting(ctx, k))
+	if err != nil {
+		n, _ = strconv.Atoi(settingDefaults[k])
+	}
+	return n
+}
+
+// Item is one attention item as computed by the rules.
+type Item struct {
+	Rule        string
+	Subject     string
+	RepoID      int64
+	Severity    string // info|warn|alert
+	Title       string
+	Detail      string
+	Hint        string
+	Fingerprint string
+}
+
+type ruleCtx struct {
+	now         time.Time
+	dirtyWarn   time.Duration
+	dirtyAlert  time.Duration
+	idle        time.Duration
+	stashAge    time.Duration
+	deviceStale time.Duration
+	sprawl      int
+	repoNames   map[int64]string
+	devices     map[string]Device
+}
+
+func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
+
+// evaluate computes the current attention items from all checkouts.
+func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
+	rc := ruleCtx{
+		now:         time.Now(),
+		dirtyWarn:   days(s.settingInt(ctx, "dirty_warn_days")),
+		dirtyAlert:  days(s.settingInt(ctx, "dirty_alert_days")),
+		idle:        time.Duration(s.settingInt(ctx, "worktree_idle_hours")) * time.Hour,
+		stashAge:    days(s.settingInt(ctx, "stash_days")),
+		deviceStale: days(s.settingInt(ctx, "device_stale_days")),
+		sprawl:      s.settingInt(ctx, "worktree_sprawl"),
+		repoNames:   map[int64]string{},
+		devices:     map[string]Device{},
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name FROM repos`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var n string
+		_ = rows.Scan(&id, &n)
+		rc.repoNames[id] = n
+	}
+	rows.Close()
+	devs, err := s.loadDevices(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range devs {
+		rc.devices[d.ID] = d
+	}
+	cos, err := s.loadCheckouts(ctx, 0, true)
+	if err != nil {
+		return nil, err
+	}
+
+	var items []Item
+	wtCount := map[string]int{}
+	devDirty := map[string]int{}
+	for _, c := range cos {
+		items = append(items, rc.checkoutRules(c)...)
+		if c.Status == "live" && c.Kind == string(proto.KindLinkedWorktree) {
+			wtCount[fmt.Sprintf("%s|%d", c.DeviceID, c.RepoID)]++
+		}
+		if c.Status != "deleted" && (c.Snap.Counts.Dirty() || upAhead(&c.Snap) > 0) {
+			devDirty[c.DeviceID]++
+		}
+	}
+	for k, n := range wtCount {
+		if n < rc.sprawl {
+			continue
+		}
+		dev, repoS, _ := strings.Cut(k, "|")
+		repoID, _ := strconv.ParseInt(repoS, 10, 64)
+		items = append(items, Item{
+			Rule: "worktree_sprawl", Subject: "repo:" + repoS + ":" + dev, RepoID: repoID, Severity: "info",
+			Title:       fmt.Sprintf("%d worktrees of %s on %s", n, rc.repoNames[repoID], rc.devices[dev].Name),
+			Detail:      "Agents leave worktrees behind. Clean ones are marked safe to remove.",
+			Hint:        "git worktree prune",
+			Fingerprint: strconv.Itoa(n),
+		})
+	}
+	for id, d := range rc.devices {
+		if n := devDirty[id]; n > 0 && rc.now.Sub(time.Unix(d.LastSeen, 0)) > rc.deviceStale {
+			items = append(items, Item{
+				Rule: "device_stale_work", Subject: "device:" + id, Severity: "warn",
+				Title:  fmt.Sprintf("%s hasn't reported in %s and had unfinished work in %d checkout%s", d.Name, Age(d.LastSeen), n, plural(n, "", "s")),
+				Detail: "Last known state is shown. Turn the machine on to refresh it.",
+			})
+		}
+	}
+	return items, nil
+}
+
+func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
+	s := &c.Snap
+	subj := "checkout:" + itoa(c.ID)
+	where := fmt.Sprintf("%s on %s", c.Name, c.DeviceName)
+	if rn := rc.repoNames[c.RepoID]; rn != "" && rn != c.Name {
+		where = fmt.Sprintf("%s (%s) on %s", rn, c.Name, c.DeviceName)
+	}
+	var out []Item
+	add := func(rule, sev, title, detail, hint string) {
+		out = append(out, Item{Rule: rule, Subject: subj, RepoID: c.RepoID, Severity: sev, Title: title,
+			Detail: detail, Hint: hint, Fingerprint: stateFingerprint(s)})
+	}
+	dirty := s.Counts.Dirty()
+	ahead := upAhead(s)
+	isWT := c.Kind == string(proto.KindLinkedWorktree)
+	agentWT := isWT && c.AgentTool != ""
+
+	if c.Status == "deleted" {
+		// Gone from disk: only interesting if it had unsaved work, and only for a week.
+		if (dirty || ahead > 0) && rc.now.Sub(time.Unix(c.ObservedAt, 0)) < 7*24*time.Hour {
+			add("deleted_with_work", "alert", "Checkout disappeared with unfinished work: "+where,
+				workSummary(s)+". The last known state is all that's left.", "")
+		}
+		return out
+	}
+	if c.Status == "offline" {
+		if dirty || ahead > 0 {
+			add("offline_with_work", "info", "Unfinished work on an unplugged drive: "+where, workSummary(s), "")
+		}
+		return out
+	}
+
+	if s.Worktree != nil && s.Worktree.Missing {
+		if dirty || ahead > 0 {
+			add("worktree_missing_work", "alert", "Worktree directory is gone but had work: "+where,
+				workSummary(s)+" at last report. Unpushed commits may still be on branch "+s.Head.Branch+" in the main repo.",
+				"git branch --list "+s.Head.Branch)
+		} else {
+			add("worktree_missing", "info", "Stale worktree registration: "+where, "The directory no longer exists.", "git worktree prune")
+		}
+		return out
+	}
+
+	idleFor := rc.now.Sub(time.Unix(max(c.LastAct, c.ObservedAt-1), 0))
+	if c.LastAct > 0 {
+		idleFor = rc.now.Sub(time.Unix(c.LastAct, 0))
+	}
+	if isWT && (dirty || ahead > 0) && idleFor > rc.idle {
+		sev := "warn"
+		who := "Worktree"
+		if agentWT {
+			sev, who = "alert", c.AgentTool+" worktree"
+		}
+		add("worktree_abandoned", sev, fmt.Sprintf("%s idle for %s with unfinished work: %s", who, Age(c.LastAct), where),
+			workSummary(s)+".", "cd "+c.Path+" && git status")
+	} else if dirty && c.DirtySince > 0 {
+		age := rc.now.Sub(time.Unix(c.DirtySince, 0))
+		switch {
+		case age > rc.dirtyAlert:
+			add("dirty_long", "alert", fmt.Sprintf("Uncommitted for %s: %s", Age(c.DirtySince), where), dirtyText(s.Counts), "")
+		case age > rc.dirtyWarn:
+			add("dirty_long", "warn", fmt.Sprintf("Uncommitted for %s: %s", Age(c.DirtySince), where), dirtyText(s.Counts), "")
+		}
+	}
+
+	if ahead > 0 && idleFor > 24*time.Hour {
+		add("unpushed", "warn", fmt.Sprintf("%d unpushed commit%s on %s: %s", ahead, plural(ahead, "", "s"), s.Head.Branch, where), "", "git push")
+	}
+	if s.Upstream == nil && !s.Head.Detached && !s.Head.Unborn && len(s.RepoHints.Remotes) > 0 && idleFor > 24*time.Hour {
+		add("never_pushed", "warn", "Branch "+s.Head.Branch+" was never pushed: "+where, "", "git push -u origin "+s.Head.Branch)
+	}
+	if s.Upstream != nil && s.Upstream.Gone && (dirty || ahead > 0) {
+		add("upstream_gone", "warn", "Upstream branch deleted but local work remains: "+where, s.Upstream.Ref+" no longer exists on the remote.", "")
+	}
+	if s.Op != "" && idleFor > 24*time.Hour {
+		add("op_stuck", "warn", fmt.Sprintf("%s left in progress for %s: %s", s.Op, Age(c.LastAct), where), "", "git status")
+	}
+	if s.Stash != nil && s.Stash.OldestAt > 0 && rc.now.Sub(time.Unix(s.Stash.OldestAt, 0)) > rc.stashAge {
+		add("old_stash", "info", fmt.Sprintf("%d stash entr%s, oldest %s: %s", s.Stash.Count, plural(s.Stash.Count, "y", "ies"), Age(s.Stash.OldestAt), where), "", "git stash list")
+	}
+	if lo := localOnlyExcludingHead(c); len(lo) > 0 && len(s.RepoHints.Remotes) > 0 {
+		add("local_branches", "info", fmt.Sprintf("%d branch%s only on %s: %s", len(lo), plural(len(lo), "", "es"), c.DeviceName, rc.repoNames[c.RepoID]),
+			strings.Join(lo, ", "), "")
+	}
+	if isWT && !dirty && ahead == 0 && s.Op == "" && s.Upstream != nil && !s.Upstream.Gone && (s.Worktree == nil || !s.Worktree.Locked) {
+		add("worktree_clean", "info", "Safe to remove worktree: "+where, "Clean, and its branch is pushed.", "git worktree remove "+c.Path)
+	}
+	if f := c.Forge; f != nil && f.Known && f.LocalBehind > 0 && !dirty {
+		add("behind_forge", "info", fmt.Sprintf("%d commit%s on %s not pulled: %s", f.LocalBehind, plural(f.LocalBehind, "", "s"), hostOf(f.Forge), where), "", "git pull")
+	}
+	return out
+}
+
+func localOnlyExcludingHead(c *Checkout) []string {
+	var out []string
+	for _, b := range c.LocalOnlyBranches() {
+		if b != c.Snap.Head.Branch {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func workSummary(s *proto.Snapshot) string {
+	var p []string
+	if d := dirtyText(s.Counts); d != "" {
+		p = append(p, d)
+	}
+	if a := upAhead(s); a > 0 {
+		p = append(p, fmt.Sprintf("%d unpushed commit%s", a, plural(a, "", "s")))
+	}
+	if len(p) == 0 {
+		return "No changes"
+	}
+	return strings.Join(p, ", ")
+}
+
+func stateFingerprint(s *proto.Snapshot) string {
+	h, _ := s.StateHash()
+	if len(h) > 16 {
+		return h[:16]
+	}
+	return h
+}
+
+// syncAttention stores the evaluated items: opens new ones, refreshes existing
+// ones, and resolves ones that no longer apply. A dismissed item stays hidden
+// until its fingerprint (the checkout's state) changes. Returns newly opened
+// or re-surfaced items (for notifications).
+func (s *Server) syncAttention(ctx context.Context, items []Item) ([]Item, error) {
+	now := time.Now().Unix()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	type open struct {
+		id          int64
+		fingerprint string
+		dismissed   bool
+	}
+	existing := map[string]open{}
+	rows, err := tx.QueryContext(ctx, `SELECT id, rule, subject, fingerprint, dismissed FROM attention_items WHERE resolved_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var o open
+		var rule, subj string
+		var dis int
+		if err := rows.Scan(&o.id, &rule, &subj, &o.fingerprint, &dis); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		o.dismissed = dis == 1
+		existing[rule+"\x00"+subj] = o
+	}
+	rows.Close()
+
+	var fresh []Item
+	seen := map[string]bool{}
+	for _, it := range items {
+		k := it.Rule + "\x00" + it.Subject
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if o, ok := existing[k]; ok {
+			undismiss := o.dismissed && o.fingerprint != it.Fingerprint
+			if _, err := tx.ExecContext(ctx, `UPDATE attention_items SET severity = ?, title = ?, detail = ?, hint = ?,
+				repo_id = ?, fingerprint = ?, last_seen = ?, dismissed = CASE WHEN ? THEN 0 ELSE dismissed END WHERE id = ?`,
+				it.Severity, it.Title, it.Detail, it.Hint, nullInt(it.RepoID), it.Fingerprint, now, undismiss, o.id); err != nil {
+				return nil, err
+			}
+			if undismiss {
+				fresh = append(fresh, it)
+			}
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO attention_items (rule, subject, repo_id, severity, title, detail, hint,
+			fingerprint, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			it.Rule, it.Subject, nullInt(it.RepoID), it.Severity, it.Title, it.Detail, it.Hint, it.Fingerprint, now, now); err != nil {
+			return nil, err
+		}
+		fresh = append(fresh, it)
+	}
+	for k, o := range existing {
+		if !seen[k] {
+			if _, err := tx.ExecContext(ctx, `UPDATE attention_items SET resolved_at = ? WHERE id = ?`, now, o.id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	_, _ = tx.ExecContext(ctx, `DELETE FROM attention_items WHERE resolved_at < ?`, now-30*24*3600)
+	return fresh, tx.Commit()
+}
+
+func nullInt(v int64) any {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+
+// runRules evaluates and stores attention items, then notifies.
+func (s *Server) runRules(ctx context.Context) {
+	items, err := s.evaluate(ctx)
+	if err != nil {
+		s.Log.Error("rules", "err", err)
+		return
+	}
+	fresh, err := s.syncAttention(ctx, items)
+	if err != nil {
+		s.Log.Error("attention", "err", err)
+		return
+	}
+	if len(fresh) > 0 {
+		s.Hub.NotifyUI()
+		s.notify(ctx, fresh)
+	}
+}
+
+func (s *Server) openAttentionCount(ctx context.Context) int {
+	var n int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM attention_items WHERE resolved_at IS NULL AND dismissed = 0 AND severity != 'info'`).Scan(&n)
+	return n
+}
+
+// --- page ---
+
+type AttentionRow struct {
+	ID                    int64
+	Rule, Severity, Title string
+	Detail, Hint          string
+	RepoID                int64
+	FirstSeen             int64
+	Dismissed             bool
+}
+
+func (s *Server) attentionPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	showAll := r.URL.Query().Get("all") == "1"
+	q := `SELECT id, rule, severity, title, detail, hint, COALESCE(repo_id, 0), first_seen, dismissed
+		FROM attention_items WHERE resolved_at IS NULL`
+	if !showAll {
+		q += ` AND dismissed = 0`
+	}
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY CASE severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, first_seen`)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	defer rows.Close()
+	groups := map[string][]AttentionRow{}
+	for rows.Next() {
+		var a AttentionRow
+		var dis int
+		if err := rows.Scan(&a.ID, &a.Rule, &a.Severity, &a.Title, &a.Detail, &a.Hint, &a.RepoID, &a.FirstSeen, &dis); err != nil {
+			s.fail(w, err)
+			return
+		}
+		a.Dismissed = dis == 1
+		groups[a.Severity] = append(groups[a.Severity], a)
+	}
+	s.render(w, r, "attention", "Attention", map[string]any{
+		"Alert": groups["alert"], "Warn": groups["warn"], "Info": groups["info"], "All": showAll,
+	})
+}
+
+func (s *Server) dismissAttention(w http.ResponseWriter, r *http.Request) {
+	undo := r.FormValue("undo") == "1"
+	if _, err := s.DB.ExecContext(r.Context(), `UPDATE attention_items SET dismissed = ? WHERE id = ?`, boolInt(!undo), r.PathValue("id")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.Hub.NotifyUI()
+	redirectBack(w, r, "/attention")
+}

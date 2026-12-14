@@ -1,0 +1,33 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Settings</h1>
+<form class="card" method="post" action="/settings">
+  {{range .Fields}}
+  <label>{{.Label}}
+    {{if eq .Key "notify_min"}}
+    <select name="{{.Key}}">
+      <option value="alert" {{if eq .Value "alert"}}selected{{end}}>alerts only</option>
+      <option value="warn" {{if eq .Value "warn"}}selected{{end}}>alerts and warnings</option>
+      <option value="info" {{if eq .Value "info"}}selected{{end}}>everything</option>
+    </select>
+    {{else}}
+    <input name="{{.Key}}" type="{{if eq .Type "number"}}number{{else if eq .Type "url"}}url{{else}}text{{end}}" value="{{.Value}}" {{if eq .Type "number"}}min="1"{{end}} autocomplete="off">
+    {{end}}
+    {{if .Help}}<span class="small muted">{{.Help}}</span>{{end}}
+  </label>
+  {{end}}
+  <button>Save</button>
+  <button name="gen" value="webhook_secret" class="small">Generate webhook secret</button>
+  <button name="gen" value="ci_token" class="small">Generate CI token</button>
+</form>
+
+<div class="card">
+  <h2>Endpoints</h2>
+  <ul class="plain small">
+    <li>GitHub webhook: <code>{{.Server}}/hooks/github</code> (content type JSON, events: push, create, delete)</li>
+    <li>Gitea/Forgejo webhook: <code>{{.Server}}/hooks/gitea</code></li>
+    <li>CI status: <code>{{.Server}}/v1/ci</code> (see the repo-tracker action)</li>
+  </ul>
+</div>
+{{end}}
+{{end}}

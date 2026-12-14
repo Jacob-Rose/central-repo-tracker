@@ -1,0 +1,31 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Attention</h1>
+<p class="small muted">Rules run whenever a device reports and every 5 minutes. Thresholds are on <a href="/settings">Settings</a>.
+  {{if .All}}<a href="/attention">Hide dismissed</a>{{else}}<a href="/attention?all=1">Show dismissed</a>{{end}}</p>
+{{if not (or .Alert .Warn .Info)}}<div class="card empty"><h2>Nothing needs attention</h2><p class="muted">All work is committed and pushed.</p></div>{{end}}
+{{template "attgroup" (list "Needs action" .Alert)}}
+{{template "attgroup" (list "Worth a look" .Warn)}}
+{{template "attgroup" (list "FYI" .Info)}}
+{{end}}
+{{end}}
+
+{{define "attgroup"}}{{$title := index . 0}}{{$items := index . 1}}
+{{if $items}}
+<h2>{{$title}} <span class="muted">{{len $items}}</span></h2>
+{{range $items}}
+<div class="att {{.Severity}}">
+  <div class="what">
+    <div>{{if .RepoID}}<a href="/repos/{{.RepoID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</div>
+    {{if .Detail}}<div class="small muted">{{.Detail}}</div>{{end}}
+    {{if .Hint}}<code class="small">{{.Hint}}</code>{{end}}
+  </div>
+  <span class="small muted nowrap">since {{age .FirstSeen}}</span>
+  <form class="inline" method="post" action="/attention/{{.ID}}/dismiss">
+    {{if .Dismissed}}<input type="hidden" name="undo" value="1"><button class="small">Restore</button>
+    {{else}}<button class="small" title="Hide until this checkout's state changes">Dismiss</button>{{end}}
+  </form>
+</div>
+{{end}}
+{{end}}
+{{end}}
