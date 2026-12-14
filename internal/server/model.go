@@ -364,7 +364,13 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 			out = append(out, r)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
+	// Worst first, then repos that exist on a device, then forge-only ones.
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Severity != out[j].Severity {
+			return out[i].Severity > out[j].Severity
+		}
+		return (out[i].Count > 0) && (out[j].Count == 0)
+	})
 	return out, nil
 }
 

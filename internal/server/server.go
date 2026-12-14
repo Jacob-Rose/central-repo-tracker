@@ -31,6 +31,7 @@ type Server struct {
 	SecretKey     []byte // encrypts forge tokens at rest
 
 	kick     chan struct{}
+	forgeMu  sync.Mutex
 	pages    *pages
 	initOnce sync.Once
 }
@@ -87,6 +88,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /devices/{id}/rescan", s.requireLogin(s.rescanDevice))
 	mux.HandleFunc("GET /attention", s.requireLogin(s.attentionPage))
 	mux.HandleFunc("POST /attention/{id}/dismiss", s.requireLogin(s.dismissAttention))
+	mux.HandleFunc("GET /forges", s.requireLogin(s.forgesPage))
+	mux.HandleFunc("POST /forges", s.requireLogin(s.addForge))
+	mux.HandleFunc("POST /forges/{id}/delete", s.requireLogin(s.deleteForge))
+	mux.HandleFunc("POST /forges/{id}/sync", s.requireLogin(s.syncForgeNow))
 	mux.HandleFunc("GET /settings", s.requireLogin(s.settingsPage))
 	mux.HandleFunc("POST /settings", s.requireLogin(s.saveSettings))
 
