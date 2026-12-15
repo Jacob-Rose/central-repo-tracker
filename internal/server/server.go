@@ -87,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /devices/{id}/revoke", s.requireLogin(s.revokeDevice))
 	mux.HandleFunc("POST /devices/{id}/rename", s.requireLogin(s.renameDevice))
 	mux.HandleFunc("POST /devices/{id}/rescan", s.requireLogin(s.rescanDevice))
+	mux.HandleFunc("GET /agents", s.requireLogin(s.agentsPage))
 	mux.HandleFunc("GET /attention", s.requireLogin(s.attentionPage))
 	mux.HandleFunc("POST /attention/{id}/dismiss", s.requireLogin(s.dismissAttention))
 	mux.HandleFunc("GET /forges", s.requireLogin(s.forgesPage))

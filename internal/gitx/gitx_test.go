@@ -182,7 +182,7 @@ func TestUpstreamAheadBehindGone(t *testing.T) {
 		t.Fatalf("main ref: %+v", main)
 	}
 
-	msgs, err := gitx.CommitMessages(ctx, clone, "@{u}..HEAD", 10)
+	msgs, err := gitx.CommitMessages(ctx, clone, 10, "@{u}..HEAD")
 	if err != nil || len(msgs) != 2 || msgs[0] != "local 2" {
 		t.Fatalf("unpushed messages: %q %v", msgs, err)
 	}

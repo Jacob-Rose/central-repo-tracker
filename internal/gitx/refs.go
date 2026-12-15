@@ -113,8 +113,9 @@ func RootCommits(ctx context.Context, dir string) ([]string, error) {
 
 // CommitMessages returns full messages of commits in rangeSpec (e.g. "@{u}..HEAD"),
 // at most limit of them.
-func CommitMessages(ctx context.Context, dir, rangeSpec string, limit int) ([]string, error) {
-	out, err := Run(ctx, dir, "log", "-z", "--format=%B", fmt.Sprintf("--max-count=%d", limit), rangeSpec, "--")
+func CommitMessages(ctx context.Context, dir string, limit int, revs ...string) ([]string, error) {
+	args := append([]string{"log", "-z", "--format=%B", fmt.Sprintf("--max-count=%d", limit)}, revs...)
+	out, err := Run(ctx, dir, append(args, "--")...)
 	if err != nil {
 		return nil, err
 	}

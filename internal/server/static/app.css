@@ -108,3 +108,5 @@ ul.plain li { padding: 0.25rem 0; }
   main { padding: 0.6rem; }
   .matrix td.rn, .matrix th.rn { min-width: 8rem; }
 }
+.agent-row { margin: 0.8rem 0; }
+.agent-row > .small { margin-bottom: 0.2rem; }

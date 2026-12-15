@@ -299,6 +299,7 @@ func (c *Collector) fill(ctx context.Context, f Found, row *CheckoutRow, snap *p
 		}
 	}
 	snap.LastActivity = min(newest, now)
+	c.detectAgent(ctx, f, row.Key, dirs, snap)
 	return nil
 }
 

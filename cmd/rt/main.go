@@ -30,7 +30,8 @@ Use:
   rt sync                             scan once and upload, then exit
   rt daemon                           run the watcher + sync loop (foreground)
   rt service install|uninstall        run the daemon at login
-  rt hooks install|uninstall          optional git hooks fast path
+  rt hooks install|uninstall|status   global git hooks that tag agent work
+  rt mark <tool> [--session id] | rt mark --clear   tag this worktree as agent work
   rt version
 `
 
@@ -100,7 +101,9 @@ func dispatch(ctx context.Context, st *agent.Store, args []string) error {
 	case "service":
 		return cmdService(args[1:])
 	case "hooks":
-		return cmdHooks(args[1:])
+		return cmdHooks(ctx, args[1:])
+	case "mark":
+		return cmdMark(ctx, args[1:])
 	}
 	return fmt.Errorf("unknown command %q (see rt help)", args[0])
 }
