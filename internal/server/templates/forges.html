@@ -1,13 +1,14 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Forges</h1>
+<h1>Forges &amp; remotes</h1>
+<p class="small muted">Connecting a host is optional: devices already report every remote they have and whether it's pushed. A connected host adds repos you haven't cloned anywhere, branches pushed from elsewhere, and server-side comparisons.</p>
 {{if .Error}}<p class="flash error">{{.Error}}</p>{{end}}
 <table class="list">
   <thead><tr><th>Forge</th><th>Account</th><th>Repos</th><th>Last sync</th><th></th></tr></thead>
   <tbody>
   {{range .Accounts}}
   <tr>
-    <td>{{.Host}} <span class="muted small">{{.Kind}}</span></td>
+    <td>{{if eq .Kind "git"}}{{.BaseURL}}{{else}}{{.Host}}{{end}} <span class="muted small">{{.Kind}}</span></td>
     <td>{{.Username}}</td>
     <td>{{.Repos}}</td>
     <td>{{if .LastSync}}{{age .LastSync}} ago{{else}}pending{{end}}{{if .LastError}}<div class="small error">{{.LastError}}</div>{{end}}</td>
@@ -17,7 +18,7 @@
     </td>
   </tr>
   {{else}}
-  <tr><td colspan="5" class="muted">No forges connected. Add GitHub or your Gitea below.</td></tr>
+  <tr><td colspan="5" class="muted">Nothing connected yet. Add as many hosts as you like below: several GitHub accounts, any number of Gitea/Forgejo/GitLab servers, or single repos on any git server.</td></tr>
   {{end}}
   </tbody>
 </table>
@@ -44,6 +45,26 @@
     <span class="small muted">Settings → Applications → token with read access to <em>repository</em>, <em>user</em> and <em>organization</em>.</span>
   </label>
   <button>Connect</button>
+</form>
+<form class="card" method="post" action="/forges">
+  <h2>Add GitLab</h2>
+  <input type="hidden" name="kind" value="gitlab">
+  <label>Server URL <input name="base_url" type="url" placeholder="https://gitlab.com"></label>
+  <label>Access token
+    <input name="token" type="password" required autocomplete="off">
+    <span class="small muted">Personal access token with <code>read_api</code> (and <code>read_repository</code>).</span>
+  </label>
+  <button>Connect</button>
+</form>
+<form class="card" method="post" action="/forges">
+  <h2>Add a repo on any git server</h2>
+  <input type="hidden" name="kind" value="git">
+  <label>Repository URL <input name="base_url" type="url" placeholder="https://git.example.com/me/project.git" required></label>
+  <label>Credentials (optional)
+    <input name="token" type="password" autocomplete="off" placeholder="token, or user:token">
+    <span class="small muted">For cgit, Gogs, Bitbucket, sourcehut, a bare repo behind <code>git http-backend</code>… Reads branches over HTTPS like <code>git ls-remote</code>. SSH-only servers: no need to add them, devices report them.</span>
+  </label>
+  <button>Add</button>
 </form>
 </div>
 {{end}}

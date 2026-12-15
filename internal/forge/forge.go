@@ -1,4 +1,5 @@
-// Package forge talks to code hosts (GitHub, Gitea/Forgejo) with read-only
+// Package forge talks to code hosts (GitHub, Gitea/Forgejo, GitLab, any git
+// server over HTTPS) with read-only
 // API calls: list repos, list branches, compare commits.
 package forge
 
@@ -74,6 +75,15 @@ func New(kind, baseURL, token string) (Forge, error) {
 		c.api = baseURL + "/api/v1"
 		c.auth = "token " + token
 		return &Gitea{c}, nil
+	case "gitlab":
+		if baseURL == "" {
+			baseURL = "https://gitlab.com"
+		}
+		c.api = baseURL + "/api/v4"
+		c.auth = "Bearer " + token
+		return &GitLab{c}, nil
+	case "git":
+		return newGitHTTP(c, baseURL, token)
 	}
 	return nil, fmt.Errorf("unknown forge kind %q", kind)
 }

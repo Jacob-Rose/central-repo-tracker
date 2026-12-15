@@ -1,6 +1,7 @@
 # repo-tracker
 
-Tracks every repo you own across forges (GitHub, Gitea/Forgejo) and across
+Tracks every repo you own across any number of hosts (GitHub, Gitea/Forgejo,
+GitLab, or any git server over HTTPS) and across
 every machine you work on: uncommitted, staged, stashed and unpushed work,
 branches that exist only on one laptop, and the worktrees coding agents leave
 behind. So "did I forget to commit that on the other machine?" has an answer.

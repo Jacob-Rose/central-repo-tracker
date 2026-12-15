@@ -117,12 +117,16 @@ func (s *Server) addForge(w http.ResponseWriter, r *http.Request) {
 	kind := r.FormValue("kind")
 	base := strings.TrimSuffix(strings.TrimSpace(r.FormValue("base_url")), "/")
 	token := strings.TrimSpace(r.FormValue("token"))
-	if kind == "github" && base == "" {
+	switch {
+	case kind == "github" && base == "":
 		base = "https://github.com"
+	case kind == "gitlab" && base == "":
+		base = "https://gitlab.com"
 	}
 	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || token == "" {
-		http.Redirect(w, r, "/forges?error="+url.QueryEscape("Enter a valid base URL and token."), http.StatusSeeOther)
+	// A plain git remote may be public (no token); API forges need one.
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || (token == "" && kind != "git") {
+		http.Redirect(w, r, "/forges?error="+url.QueryEscape("Enter a valid URL and token."), http.StatusSeeOther)
 		return
 	}
 	f, err := forge.New(kind, base, token)
