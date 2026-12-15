@@ -21,6 +21,20 @@
 </div>
 {{end}}
 
+{{with .Remotes}}
+<div class="card">
+  <h2>Pushed to each remote</h2>
+  <p class="small muted">Current branch on each device vs. the same branch on each remote, as of that device's last fetch or push. Hover a cell for every branch.</p>
+  <table class="matrix remotes">
+    <thead><tr><th>Device</th>{{range .Cols}}<th title="named {{.Names}} on devices">{{.Label}}</th>{{end}}</tr></thead>
+    {{range .Rows}}<tr>
+      <td><strong>{{.C.DeviceName}}</strong> <span class="small muted">{{.C.Branch}}</span></td>
+      {{range .Cells}}<td>{{if .}}<span class="badge {{.HeadClass}}" title="{{.Title}}">{{if .Head}}{{.Head}}{{else}}—{{end}}</span>{{if .Unpushed}} <span class="small muted">+{{len .Unpushed}} branch{{if gt (len .Unpushed) 1}}es{{end}} unpushed</span>{{end}}{{else}}<span class="none" title="this device has no such remote">·</span>{{end}}</td>{{end}}
+    </tr>{{end}}
+  </table>
+</div>
+{{end}}
+
 <h2>Checkouts</h2>
 {{range .Checkouts}}{{template "checkout" .}}{{else}}<p class="muted">Not checked out on any enrolled device.</p>{{end}}
 <p class="small"><a href="?deleted=1">Include deleted checkouts</a></p>

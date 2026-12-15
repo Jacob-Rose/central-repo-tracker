@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -347,12 +348,49 @@ func splitUpstream(up string, remotes []gitx.Remote) (string, string) {
 	return best, strings.TrimPrefix(up, best+"/")
 }
 
+// maxRemotePairs bounds rev-list calls per repo for per-remote status.
+const maxRemotePairs = 60
+
 func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64) (*proto.RepoRefs, error) {
 	refs, err := gitx.ListRefs(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
 	rr := &proto.RepoRefs{CheckoutKey: key, ObservedAt: now}
+
+	remotes, _ := gitx.ListRemotes(ctx, dir)
+	sort.Slice(remotes, func(i, j int) bool { return remotes[i].Name < remotes[j].Name })
+	// Remote-tracking refs by remote, then branch.
+	tracking := map[string]map[string]string{}
+	for _, r := range remotes {
+		tracking[r.Name] = map[string]string{}
+	}
+	for _, r := range refs {
+		if !strings.HasPrefix(r.Name, "refs/remotes/") {
+			continue
+		}
+		short := r.Short()
+		for name, m := range tracking {
+			if strings.HasPrefix(short, name+"/") {
+				m[strings.TrimPrefix(short, name+"/")] = r.OID
+			}
+		}
+	}
+	dirs, _ := gitx.ResolveDirs(ctx, dir)
+	for _, r := range remotes {
+		ri := proto.RemoteInfo{Name: r.Name, URL: gitx.NormalizeRemote(r.URL, c.Resolve)}
+		if dirs.CommonDir != "" {
+			ri.UpdatedAt = newestMtime(filepath.Join(dirs.CommonDir, "logs", "refs", "remotes", r.Name))
+		}
+		rr.Remotes = append(rr.Remotes, ri)
+	}
+	if dirs.CommonDir != "" {
+		if fi, err := os.Stat(filepath.Join(dirs.CommonDir, "FETCH_HEAD")); err == nil {
+			rr.FetchedAt = fi.ModTime().Unix()
+		}
+	}
+
+	pairs := 0
 	for _, r := range refs {
 		if !strings.HasPrefix(r.Name, "refs/heads/") {
 			continue
@@ -364,9 +402,40 @@ func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64) (*
 		if r.Upstream != "" {
 			b.Upstream = strings.TrimPrefix(r.Upstream, "refs/remotes/")
 		}
+		for _, rem := range remotes {
+			oid, ok := tracking[rem.Name][b.Name]
+			if !ok {
+				continue
+			}
+			br := proto.BranchRemote{Remote: rem.Name}
+			if oid != b.OID {
+				if pairs >= maxRemotePairs {
+					continue
+				}
+				pairs++
+				br.Ahead, br.Behind, _ = gitx.AheadBehind(ctx, dir, b.OID, oid)
+			}
+			b.OnRemotes = append(b.OnRemotes, br)
+		}
 		rr.Branches = append(rr.Branches, b)
 	}
 	return rr, nil
+}
+
+// newestMtime is the newest modification time of any file under dir (reflogs
+// are appended on every fetch or push that moves a ref), or 0.
+func newestMtime(dir string) int64 {
+	var newest int64
+	_ = filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil && fi.ModTime().Unix() > newest {
+			newest = fi.ModTime().Unix()
+		}
+		return nil
+	})
+	return newest
 }
 
 func (c *Collector) displayPath(p string) string {

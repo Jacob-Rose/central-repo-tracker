@@ -110,3 +110,5 @@ ul.plain li { padding: 0.25rem 0; }
 }
 .agent-row { margin: 0.8rem 0; }
 .agent-row > .small { margin-bottom: 0.2rem; }
+.remote { margin-right: 0.8rem; white-space: nowrap; }
+.matrix.remotes td, .matrix.remotes th { padding: 0.3rem 0.6rem; text-align: left; }

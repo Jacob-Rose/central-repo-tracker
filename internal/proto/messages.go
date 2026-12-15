@@ -57,9 +57,27 @@ type IngestResponse struct {
 
 // RepoRefs is sent once per repo (from its main checkout), not per worktree.
 type RepoRefs struct {
-	CheckoutKey string   `json:"checkout_key"` // the main checkout
-	Branches    []Branch `json:"branches"`
-	ObservedAt  int64    `json:"observed_at"`
+	CheckoutKey string       `json:"checkout_key"` // the main checkout
+	Branches    []Branch     `json:"branches"`
+	Remotes     []RemoteInfo `json:"remotes,omitempty"`    // sorted by name
+	FetchedAt   int64        `json:"fetched_at,omitempty"` // last git fetch of any remote (FETCH_HEAD)
+	ObservedAt  int64        `json:"observed_at"`
+}
+
+// RemoteInfo is one configured remote as this device last saw it.
+type RemoteInfo struct {
+	Name      string `json:"name"`
+	URL       string `json:"url,omitempty"`        // normalized host/owner/name; empty if unparseable
+	UpdatedAt int64  `json:"updated_at,omitempty"` // last time any refs/remotes/<name>/* changed (fetch or push)
+}
+
+// BranchRemote is a local branch's position relative to the same-named branch
+// on one remote, from the device's remote-tracking refs. Pushing updates those
+// refs, so "ahead" means commits this device has not pushed to that remote.
+type BranchRemote struct {
+	Remote string `json:"remote"`
+	Ahead  int    `json:"ahead,omitempty"`
+	Behind int    `json:"behind,omitempty"`
 }
 
 type Branch struct {
@@ -70,6 +88,9 @@ type Branch struct {
 	Behind       int    `json:"behind,omitempty"`
 	UpstreamGone bool   `json:"upstream_gone,omitempty"`
 	CommittedAt  int64  `json:"committed_at,omitempty"`
+	// OnRemotes lists every remote that has a branch of the same name.
+	// A remote missing from the list doesn't have this branch at all.
+	OnRemotes []BranchRemote `json:"on_remotes,omitempty"`
 }
 
 type TombstoneReason string

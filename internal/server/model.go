@@ -60,6 +60,8 @@ type Checkout struct {
 	AgentTool  string
 	Snap       proto.Snapshot
 	Refs       []proto.Branch
+	Remotes    []proto.RemoteInfo // as this device sees them (main checkouts)
+	FetchedAt  int64
 	Forge      *ForgeCompare // set when the forge has this branch (Phase 1)
 
 	Children []*Checkout // linked worktrees (main checkouts only)
@@ -140,6 +142,16 @@ func (c *Checkout) Badges() []Badge {
 	if f := c.Forge; f != nil && f.Known && !f.InSync {
 		if f.LocalBehind > 0 {
 			add("info", fmt.Sprintf("↓%d behind %s", f.LocalBehind, hostOf(f.Forge)), "the forge has commits this machine lacks")
+		}
+	}
+	// Pushed to the upstream but not to another remote (e.g. a Gitea mirror).
+	// The upstream remote is already covered by the badges above.
+	for _, rs := range c.RemoteStatuses() {
+		if s.Upstream != nil && s.Upstream.Remote == rs.Name {
+			continue
+		}
+		if rs.Present > 0 && rs.HeadClass == "warn" {
+			add("info", rs.Head+" "+rs.Name, rs.Title())
 		}
 	}
 	if lo := c.LocalOnlyBranches(); len(lo) > 0 {
@@ -252,7 +264,7 @@ func (s *Server) loadDevices(ctx context.Context, includeRevoked bool) ([]Device
 func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted bool) ([]*Checkout, error) {
 	q := `SELECT c.id, c.device_id, d.name, d.last_seen, c.key, COALESCE(c.repo_id, 0), c.kind, c.parent_key, c.name,
 			c.display_path, c.branch, c.status, c.observed_at, c.dirty_since, c.last_activity, c.agent_tool, c.state,
-			COALESCE(r.branches, '')
+			COALESCE(r.branches, ''), COALESCE(r.remotes, '[]'), COALESCE(r.fetched_at, 0)
 		FROM checkouts c
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		LEFT JOIN repo_refs r ON r.device_id = c.device_id AND r.checkout_key = c.key
@@ -272,9 +284,10 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 	var all []*Checkout
 	for rows.Next() {
 		c := &Checkout{}
-		var state, refs string
+		var state, refs, remotes string
 		if err := rows.Scan(&c.ID, &c.DeviceID, &c.DeviceName, &c.DeviceLast, &c.Key, &c.RepoID, &c.Kind, &c.ParentKey,
-			&c.Name, &c.Path, &c.Branch, &c.Status, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs); err != nil {
+			&c.Name, &c.Path, &c.Branch, &c.Status, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs,
+			&remotes, &c.FetchedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -282,6 +295,7 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 		if refs != "" {
 			_ = json.Unmarshal([]byte(refs), &c.Refs)
 		}
+		_ = json.Unmarshal([]byte(remotes), &c.Remotes)
 		all = append(all, c)
 	}
 	rows.Close()

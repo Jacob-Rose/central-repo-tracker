@@ -210,6 +210,7 @@ type repoData struct {
 	Checkouts []*Checkout
 	Events    []Event
 	CI        []CIStatus
+	Remotes   *RemoteMatrix
 }
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
@@ -235,7 +236,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ci, _ := s.repoCI(ctx, id)
-	s.render(w, r, "repo", repo.Name, repoData{Repo: repo, Checkouts: nest(cos), Events: ev, CI: ci})
+	s.render(w, r, "repo", repo.Name, repoData{Repo: repo, Checkouts: nest(cos), Events: ev, CI: ci, Remotes: buildRemoteMatrix(cos)})
 }
 
 // --- devices ---

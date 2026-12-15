@@ -110,7 +110,11 @@ func QueueResult(st *Store, r *Result) (int, error) {
 		n++
 	}
 	if r.Refs != nil {
-		b, _ := json.Marshal(r.Refs.Branches)
+		b, _ := json.Marshal(struct {
+			B []proto.Branch
+			R []proto.RemoteInfo
+			F int64
+		}{r.Refs.Branches, r.Refs.Remotes, r.Refs.FetchedAt})
 		sum := sha256.Sum256(b)
 		h := hex.EncodeToString(sum[:])
 		if st.Get("refs:"+r.Key) != h {

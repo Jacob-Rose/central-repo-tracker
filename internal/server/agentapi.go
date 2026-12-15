@@ -131,12 +131,17 @@ func (s *Server) ingest(r *http.Request, dev string, skew int64, items []proto.I
 				continue
 			}
 			b, _ := json.Marshal(it.RepoRefs.Branches)
-			res, err := tx.ExecContext(ctx, `INSERT INTO repo_refs (device_id, checkout_key, branches, last_seq, observed_at)
-				VALUES (?, ?, ?, ?, ?)
-				ON CONFLICT(device_id, checkout_key) DO UPDATE SET branches = excluded.branches,
-					last_seq = excluded.last_seq, observed_at = excluded.observed_at
+			rm, _ := json.Marshal(it.RepoRefs.Remotes)
+			fetched := it.RepoRefs.FetchedAt
+			if fetched != 0 {
+				fetched += skew
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO repo_refs (device_id, checkout_key, branches, remotes, fetched_at, last_seq, observed_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT(device_id, checkout_key) DO UPDATE SET branches = excluded.branches, remotes = excluded.remotes,
+					fetched_at = excluded.fetched_at, last_seq = excluded.last_seq, observed_at = excluded.observed_at
 				WHERE excluded.last_seq > repo_refs.last_seq`,
-				dev, it.RepoRefs.CheckoutKey, string(b), it.Seq, it.RepoRefs.ObservedAt+skew)
+				dev, it.RepoRefs.CheckoutKey, string(b), string(rm), fetched, it.Seq, it.RepoRefs.ObservedAt+skew)
 			if err != nil {
 				return 0, false, err
 			}

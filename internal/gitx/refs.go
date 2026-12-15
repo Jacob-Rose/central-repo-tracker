@@ -127,3 +127,18 @@ func CommitMessages(ctx context.Context, dir string, limit int, revs ...string) 
 	}
 	return msgs, nil
 }
+
+// AheadBehind counts commits in a not in b, and in b not in a.
+func AheadBehind(ctx context.Context, dir, a, b string) (int, int, error) {
+	out, err := Run(ctx, dir, "rev-list", "--left-right", "--count", a+"..."+b, "--")
+	if err != nil {
+		return 0, 0, err
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 2 {
+		return 0, 0, fmt.Errorf("rev-list: unexpected %q", out)
+	}
+	ahead, _ := strconv.Atoi(f[0])
+	behind, _ := strconv.Atoi(f[1])
+	return ahead, behind, nil
+}

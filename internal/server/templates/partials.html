@@ -35,6 +35,7 @@
     <table>{{range .Snap.Files}}<tr><td><code>{{.XY}}</code></td><td>{{.Path}}</td><td class="num">{{if .Added}}+{{.Added}}{{end}}</td><td class="num">{{if .Deleted}}−{{.Deleted}}{{end}}</td></tr>{{end}}</table>
   </details>
   {{end}}
+  {{with .RemoteStatuses}}<div class="co-line small">{{range .}}<span class="remote" title="{{.Title}}">{{.Name}} <span class="badge {{.HeadClass}}">{{if .Head}}{{.Head}}{{else}}—{{end}}</span></span> {{end}}{{if $.FetchedAt}}<span class="muted">fetched {{age $.FetchedAt}} ago</span>{{end}}</div>{{end}}
   {{with .LocalOnlyBranches}}<div class="co-line muted">local-only: {{join . ", "}}</div>{{end}}
   <div class="co-line muted small">reported {{age .ObservedAt}} ago{{if .LastAct}} · last activity {{age .LastAct}} ago{{end}}{{if ne .Status "live"}} · {{.Status}}{{end}}</div>
   {{range .Children}}<div class="child">{{template "checkout" .}}</div>{{end}}
