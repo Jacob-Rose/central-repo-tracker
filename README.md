@@ -28,8 +28,8 @@ Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 RT_ADMIN_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-For auto-deploy, CI publishes an image on every push to `main` and the NAS
-pulls it on a schedule (`deploy/compose.nas.yml` + `deploy/nas-update.sh`).
+For auto-deploy, CI publishes an image on every push and the NAS pulls
+`:stable` on a schedule (`deploy/compose.nas.yml` + `deploy/nas-update.sh`).
 
 Open `http://<host>:8080`, log in, add forge tokens under **Forges**, and
 create an enrollment code under **Devices**.
@@ -65,7 +65,8 @@ rt mark <tool> | --clear    tag the current worktree as agent work
 rt update [--check]         install the latest release
 ```
 
-**Updates:** the daemon checks GitHub Releases daily and installs a newer
+**Updates:** the daemon checks GitHub Releases daily (releases are only
+ever cut from the `stable` branch, see [Releasing](#releasing)) and installs a newer
 version itself (checksum-verified, then restarts in place). `rt update`
 does it now, `rt update --check` only looks, and `rt config auto_update off`
 turns the automatic part off. Builds from `go install` are development
@@ -87,6 +88,22 @@ it can only lower privacy.
 | `internal/server` | HTTP API, SQLite migrations, rules, UI templates |
 | `deploy/` | Dockerfile + docker-compose |
 | `action.yml` | CI reporting action (GitHub + Gitea Actions) |
+
+## Releasing
+
+Work lands on `main`. `stable` is what everything installed runs:
+
+| | `main` | `stable` |
+|---|---|---|
+| Server image | `:main` (try it) | `:stable` (the NAS), plus `:<version>` + `:latest` per tag |
+| Agent (`rt`) | nothing | a `v*` tag publishes the GitHub release that `rt update`, the daemon and the installers fetch |
+
+```sh
+make release V=v1.2.3   # fast-forward stable to main, tag it, push both atomically
+```
+
+CI refuses any `v*` tag whose commit isn't on `stable` (no release, no
+image), so a stray tag can't reach machines.
 
 ## Develop
 

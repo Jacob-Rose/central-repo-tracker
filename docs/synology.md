@@ -8,16 +8,18 @@ is assumed (x86_64 or ARM64 models).
 ## 1. Publish the image from CI (once)
 
 Push this repo to GitHub or your Gitea/Forgejo. `.github/workflows/image.yml`
-then builds the image for amd64 and arm64 on every push to `main` (after the
-tests pass) and pushes it to a registry:
+then builds the image for amd64 and arm64 on every push to `main` or
+`stable` (after the tests pass) and pushes it to a registry:
 
 | Host | Image | Setup |
 |---|---|---|
-| GitHub | `ghcr.io/jacob-rose/repo-tracker:main` | none |
-| Gitea/Forgejo | `<gitea-host>/<you>/repo-tracker:main` | repo variable `REGISTRY=<gitea-host>`, secret `REGISTRY_TOKEN` (token with `write:package`), and an Actions runner with Docker |
+| GitHub | `ghcr.io/jacob-rose/repo-tracker:stable` | none |
+| Gitea/Forgejo | `<gitea-host>/<you>/repo-tracker:stable` | repo variable `REGISTRY=<gitea-host>`, secret `REGISTRY_TOKEN` (token with `write:package`), and an Actions runner with Docker |
 
-Tags: `:main` follows the main branch, `:sha-<commit>` pins one build,
-and a `v1.2.3` git tag also publishes `:1.2.3` and `:latest`.
+Tags: `:stable` follows the stable branch (run this one), `:main` follows
+main (for trying changes before promoting them), `:sha-<commit>` pins one
+build, and a `v1.2.3` tag on stable also publishes `:1.2.3` and `:latest`.
+See [Releasing](../README.md#releasing).
 
 If the package is private, log the NAS in once (SSH as an admin, `sudo -i`):
 
@@ -32,7 +34,7 @@ Create `/volume1/docker/repo-tracker` and put two files from `deploy/` in it,
 `compose.nas.yml` and `nas-update.sh`, plus a `.env`:
 
 ```
-RT_IMAGE=ghcr.io/jacob-rose/repo-tracker:main
+RT_IMAGE=ghcr.io/jacob-rose/repo-tracker:stable
 RT_ADMIN_PASSWORD=<a long password>
 ```
 
@@ -58,10 +60,11 @@ to, whatever Container Manager named it and whatever the compose file is called
 It pulls the image and recreates the container only when the image changed,
 then prunes the old one. Updates are logged to `update.log` next to the script.
 When nothing changed, the only cost is one small registry request. From
-`git push` to running on the NAS takes the CI build time plus up to one interval.
+a push to `stable` to running on the NAS takes the CI build time plus up to
+one interval.
 
-To pin a version instead of following `main`, set `RT_IMAGE=…:1.2.3` (or
-`:latest` for releases only).
+To pin a version instead of following `stable`, set `RT_IMAGE=…:1.2.3` (or
+`:latest` for tagged releases only). `:main` runs unreleased work.
 
 ### Without a registry (build on the NAS)
 

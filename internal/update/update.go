@@ -44,7 +44,9 @@ func repo() string {
 	return Repo
 }
 
-// Latest returns the newest release tag (e.g. "v0.2.0"). It follows the
+// Latest returns the newest release tag (e.g. "v0.2.0"). Releases are only
+// published from tags on the stable branch (.github/workflows/release.yml),
+// and GitHub never points "latest" at a pre-release. It follows the
 // releases/latest redirect instead of using the API, so there's no rate limit.
 func Latest(ctx context.Context) (string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodHead, BaseURL+"/"+repo()+"/releases/latest", nil)

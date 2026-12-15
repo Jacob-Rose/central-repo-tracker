@@ -1,14 +1,16 @@
 # Builds the server image (amd64 + arm64, for x86 and ARM Synology models)
-# on every push to main and on v* tags, and pushes it to a registry:
+# on every push to main or stable and on v* tags, and pushes it to a registry:
 #   GitHub:        ghcr.io/<owner>/repo-tracker            (no setup needed)
 #   Gitea/Forgejo: set repo variable REGISTRY=git.example.lan and secret
 #                  REGISTRY_TOKEN (a token with write:package scope)
-# Tags: :main (latest main), :sha-<short>, and :<version> + :latest on tags.
-# The NAS pulls :main (or :latest) on a schedule, see docs/synology.md.
+# Tags: :stable (the stable branch: what the NAS should run), :main (latest
+# main, for testing), :sha-<short>, and :<version> + :latest on v* tags.
+# Tags not on the stable branch are refused, like in release.yml.
+# The NAS pulls :stable on a schedule, see docs/synology.md.
 name: image
 on:
   push:
-    branches: [main]
+    branches: [main, stable]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -28,6 +30,17 @@ jobs:
       OWNER: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: tag must be on the stable branch
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git fetch --no-tags origin +refs/heads/stable:refs/remotes/origin/stable
+          commit=$(git rev-parse "${GITHUB_REF}^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/stable; then
+            echo "::error::${GITHUB_REF_NAME} ($commit) is not on the stable branch; not publishing"
+            exit 1
+          fi
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

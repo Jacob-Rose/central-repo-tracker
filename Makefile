@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 LDFLAGS := -s -w -X github.com/Jacob-Rose/central-repo-tracker/internal/version.Version=$(VERSION) -X github.com/Jacob-Rose/central-repo-tracker/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test vet fmt cross clean docker up down run-server
+.PHONY: all build test vet fmt cross clean docker up down run-server release
 
 all: fmt vet test build
 
@@ -41,3 +41,18 @@ down:
 
 clean:
 	rm -rf bin dist
+
+# Promote main to stable and tag it: make release V=v1.2.3
+# Fast-forwards origin/stable to the current main commit (refused if stable
+# has diverged) and pushes the tag in the same atomic push. CI then builds
+# the :stable/:latest/:<version> images and the GitHub release that agents
+# update from. Tags not on stable are refused by CI.
+release:
+	@case "$(V)" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "usage: make release V=v1.2.3" >&2; exit 1 ;; esac
+	@test -z "$$(git status --porcelain)" || { echo "working tree not clean" >&2; exit 1; }
+	@test "$$(git rev-parse --abbrev-ref HEAD)" = main || { echo "release from main" >&2; exit 1; }
+	git fetch origin
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "HEAD isn't origin/main: push (and let CI pass) first" >&2; exit 1; }
+	go test ./...
+	git tag -a $(V) -m "$(V)"
+	git push --atomic origin HEAD:refs/heads/stable refs/tags/$(V) || { git tag -d $(V); exit 1; }

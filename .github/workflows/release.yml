@@ -1,4 +1,9 @@
 # On a v* tag: agent binaries and packages via goreleaser (the image is built by image.yml).
+#
+# Releases come only from the stable branch: a tag whose commit isn't on
+# `stable` fails here and publishes nothing. Agents (`rt update`, the daemon,
+# install.sh) follow GitHub's "latest release", so they only ever get builds
+# that went through stable. Cut one with `make release V=v1.2.3`.
 name: release
 on:
   push:
@@ -14,9 +19,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: tag must be on the stable branch
+        run: |
+          git fetch --no-tags origin +refs/heads/stable:refs/remotes/origin/stable
+          commit=$(git rev-parse "${GITHUB_REF}^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/stable; then
+            echo "::error::${GITHUB_REF_NAME} ($commit) is not on the stable branch; not releasing"
+            exit 1
+          fi
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: test before shipping
+        run: go test ./...
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
