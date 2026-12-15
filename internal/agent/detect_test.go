@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"repotracker/internal/fixtures"
-	"repotracker/internal/gitx"
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/fixtures"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 func TestAgentDetection(t *testing.T) {

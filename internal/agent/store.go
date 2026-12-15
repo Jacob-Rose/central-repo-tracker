@@ -15,7 +15,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // Store is the agent's local SQLite database. It holds configuration, the

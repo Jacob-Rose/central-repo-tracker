@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // Workers bounds concurrent git processes.

@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"syscall"
 
-	"repotracker/internal/agent"
-	"repotracker/internal/proto"
-	"repotracker/internal/version"
+	"github.com/Jacob-Rose/repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/version"
 )
 
 const usage = `rt - repo-tracker agent

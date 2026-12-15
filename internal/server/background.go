@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // Pieces filled in by later phases.

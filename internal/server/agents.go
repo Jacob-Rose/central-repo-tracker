@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // The Agent work view: every checkout a coding agent is (or was) working in,

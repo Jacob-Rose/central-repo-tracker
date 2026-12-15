@@ -12,7 +12,7 @@ on a connected forge account.
 ```yaml
       - name: Report to repo-tracker
         if: always()
-        uses: <owner>/repo-tracker@main   # Gitea: uses: https://your-gitea/<owner>/repo-tracker@main
+        uses: Jacob-Rose/repo-tracker@main
         with:
           server: ${{ secrets.RT_SERVER }}
           token: ${{ secrets.RT_TOKEN }}

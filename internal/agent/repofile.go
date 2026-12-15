@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // RepoFile is .repo-tracker.yml at a repo's root: settings that travel with

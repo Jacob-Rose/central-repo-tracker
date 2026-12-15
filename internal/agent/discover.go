@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"strings"
 
-	"repotracker/internal/gitx"
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // skipDirs are never descended into while looking for repos.

@@ -24,8 +24,8 @@ import (
 	"syscall"
 	"time"
 
-	"repotracker/internal/server"
-	"repotracker/internal/version"
+	"github.com/Jacob-Rose/repo-tracker/internal/server"
+	"github.com/Jacob-Rose/repo-tracker/internal/version"
 )
 
 func main() {

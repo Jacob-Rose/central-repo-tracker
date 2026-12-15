@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"repotracker/internal/agent"
-	"repotracker/internal/fixtures"
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/repo-tracker/internal/fixtures"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 type harness struct {

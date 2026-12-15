@@ -2,7 +2,7 @@
 # Updates: deploy/nas-update.sh, run by DSM Task Scheduler (docs/synology.md).
 #
 # Put this file and a .env next to it, e.g. in /volume1/docker/repo-tracker:
-#   RT_IMAGE=ghcr.io/<you>/repo-tracker:main      (or git.example.lan/<you>/repo-tracker:main)
+#   RT_IMAGE=ghcr.io/jacob-rose/repo-tracker:main      (or git.example.lan/<you>/repo-tracker:main)
 #   RT_ADMIN_PASSWORD=<long password>
 services:
   rtd:

@@ -8,7 +8,7 @@ ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=none
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-      -ldflags "-s -w -X repotracker/internal/version.Version=${VERSION} -X repotracker/internal/version.Commit=${COMMIT}" \
+      -ldflags "-s -w -X github.com/Jacob-Rose/repo-tracker/internal/version.Version=${VERSION} -X github.com/Jacob-Rose/repo-tracker/internal/version.Commit=${COMMIT}" \
       -o /out/rtd ./cmd/rtd \
  && mkdir -p /out/data
 

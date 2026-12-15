@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"repotracker/internal/proto"
-	"repotracker/internal/version"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/version"
 )
 
 // Client talks to rtd. Every request is outbound; the server never connects in.

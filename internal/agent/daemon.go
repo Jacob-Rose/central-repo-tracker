@@ -15,8 +15,8 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"repotracker/internal/gitx"
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // Daemon is the long-running agent: it watches tracked checkouts for changes

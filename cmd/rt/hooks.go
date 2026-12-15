@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"repotracker/internal/agent"
-	"repotracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
 )
 
 // Config-based hooks (git ≥ 2.54): hook.<name>.event / hook.<name>.command in

@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"repotracker/internal/forge"
-	"repotracker/internal/gitx"
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/forge"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // --- token encryption (AES-256-GCM) ---

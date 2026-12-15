@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"repotracker/internal/gitx"
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // Agent attribution: which coding agent (if any) is working in a checkout.

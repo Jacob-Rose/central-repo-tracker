@@ -97,7 +97,7 @@ on the server:
 > [docs/sync-design.md](docs/sync-design.md).
 
 ### Discovery
-- You configure **roots** (e.g. `~/code`, `/run/media/jakee/BRIDGE/_REPOS_`). The agent
+- You configure **roots** (e.g. `~/code`, `/run/media/<you>/<drive>/repos`). The agent
   walks them looking for `.git` dirs and files, skips `node_modules` and similar, and
   respects depth limits.
 - **Removable drives matter here**: your repos live on `BRIDGE`. When a root disappears,

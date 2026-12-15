@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"repotracker/internal/gitx"
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // MaxFiles caps the file list in a snapshot; counts stay exact.

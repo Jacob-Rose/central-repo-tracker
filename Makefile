@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
-LDFLAGS := -s -w -X repotracker/internal/version.Version=$(VERSION) -X repotracker/internal/version.Commit=$(COMMIT)
+LDFLAGS := -s -w -X github.com/Jacob-Rose/repo-tracker/internal/version.Version=$(VERSION) -X github.com/Jacob-Rose/repo-tracker/internal/version.Commit=$(COMMIT)
 
 .PHONY: all build test vet fmt cross clean docker up down run-server
 

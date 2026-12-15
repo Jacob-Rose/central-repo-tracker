@@ -13,7 +13,7 @@ tests pass) and pushes it to a registry:
 
 | Host | Image | Setup |
 |---|---|---|
-| GitHub | `ghcr.io/<you>/repo-tracker:main` | none |
+| GitHub | `ghcr.io/jacob-rose/repo-tracker:main` | none |
 | Gitea/Forgejo | `<gitea-host>/<you>/repo-tracker:main` | repo variable `REGISTRY=<gitea-host>`, secret `REGISTRY_TOKEN` (token with `write:package`), and an Actions runner with Docker |
 
 Tags: `:main` follows the main branch, `:sha-<commit>` pins one build,
@@ -22,7 +22,7 @@ and a `v1.2.3` git tag also publishes `:1.2.3` and `:latest`.
 If the package is private, log the NAS in once (SSH as an admin, `sudo -i`):
 
 ```sh
-docker login ghcr.io -u <you>          # password: a token with read:packages
+docker login ghcr.io -u Jacob-Rose         # password: a token with read:packages
 # or: docker login <gitea-host> -u <you>
 ```
 
@@ -32,7 +32,7 @@ Create `/volume1/docker/repo-tracker` and put two files from `deploy/` in it,
 `compose.nas.yml` and `nas-update.sh`, plus a `.env`:
 
 ```
-RT_IMAGE=ghcr.io/<you>/repo-tracker:main
+RT_IMAGE=ghcr.io/jacob-rose/repo-tracker:main
 RT_ADMIN_PASSWORD=<a long password>
 ```
 

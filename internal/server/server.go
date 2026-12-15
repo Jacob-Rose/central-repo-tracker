@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"repotracker/internal/proto"
-	"repotracker/internal/version"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/version"
 )
 
 //go:embed static

@@ -33,9 +33,10 @@ pulls it on a schedule (`deploy/compose.nas.yml` + `deploy/nas-update.sh`).
 Open `http://<host>:8080`, log in, add forge tokens under **Forges**, and
 create an enrollment code under **Devices**.
 
-**Each machine:**
+**Each machine** (Go 1.27+; prebuilt binaries come with tagged releases):
 
 ```sh
+go install github.com/Jacob-Rose/repo-tracker/cmd/rt@latest
 rt enroll http://<host>:8080 XXXX-XXXX
 rt roots add ~/code                 # add every folder you keep repos in (removable drives too)
 rt status                           # what's dirty / unpushed right now, locally

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"repotracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
 )
 
 // Forge webhooks: optional, they just make forge state fresh immediately

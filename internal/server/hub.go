@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"repotracker/internal/proto"
+	"github.com/Jacob-Rose/repo-tracker/internal/proto"
 )
 
 // Hub fans out in-process events: "something changed" to open UI pages (SSE),

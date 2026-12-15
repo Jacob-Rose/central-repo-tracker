@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"repotracker/internal/agent"
+	"github.com/Jacob-Rose/repo-tracker/internal/agent"
 )
 
 // cmdDaemon runs the watcher in the foreground (rt service installs it as a

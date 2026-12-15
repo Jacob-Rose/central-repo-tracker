@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"repotracker/internal/fixtures"
-	"repotracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/fixtures"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
 )
 
 var ctx = context.Background()

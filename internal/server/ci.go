@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"repotracker/internal/gitx"
+	"github.com/Jacob-Rose/repo-tracker/internal/gitx"
 )
 
 // Subscriptions: a repo can report its CI results here from a workflow step
