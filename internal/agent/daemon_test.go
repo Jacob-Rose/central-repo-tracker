@@ -93,8 +93,9 @@ func TestDaemonReactsToEvents(t *testing.T) {
 		return s != nil && s.Counts.Staged == 0 && strings.HasPrefix(s.Head.Branch, "main")
 	})
 
-	// Ignored output must not cause a collect.
-	drain(collects)
+	// Ignored output must not cause a collect. First let the commit's
+	// trailing events (reflog, index) settle so they aren't counted.
+	settle(t, collects, 3*d.Quiet+time.Second)
 	for i := 0; i < 5; i++ {
 		fixtures.Write(t, filepath.Join(repo, "build", "out.o"), strings.Repeat("x", i))
 	}
@@ -119,6 +120,19 @@ func TestDaemonReactsToEvents(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// settle waits until no collect has happened for a full quiet window.
+func settle(t *testing.T, c chan struct{}, quiet time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(quiet)
+		if drain(c) == 0 {
+			return
+		}
+	}
+	t.Fatal("daemon never went quiet")
 }
 
 func drain(c chan struct{}) int {
