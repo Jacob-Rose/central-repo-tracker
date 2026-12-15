@@ -99,7 +99,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
-	s := &server.Server{DB: db, Log: log, AdminPassword: pw, SecretKey: key}
+	s := &server.Server{DB: db, Log: log, AdminPassword: pw, SecretKey: key, DataDir: dataDir}
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           s.Handler(),

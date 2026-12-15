@@ -24,6 +24,7 @@ var staticFS embed.FS
 var StaleAfter = 30 * time.Minute
 
 type Server struct {
+	DataDir       string // for daily backups (optional)
 	DB            *sql.DB
 	Log           *slog.Logger
 	Hub           *Hub

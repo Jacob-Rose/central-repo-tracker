@@ -1,7 +1,7 @@
 # Running the server on a Synology NAS
 
 The server (`rtd`) is a single static Go binary in a distroless image with
-SQLite on a volume. Idle, it uses ~15–25 MB of RAM and no CPU; the compose
+SQLite in a `data/` folder next to the compose file. Idle, it uses ~15–25 MB of RAM and no CPU; the compose
 file caps its memory at 128 MB (no CPU cap: DSM kernels can't enforce one). DSM 7.2+ with **Container Manager**
 is assumed (x86_64 or ARM64 models).
 
@@ -89,7 +89,7 @@ Tailscale for anything beyond your own LAN.
 ## 4. First login, enroll machines
 
 1. Open the UI, log in with `RT_ADMIN_PASSWORD` (if you left it empty, the
-   generated password is in the container log and in the volume at `/data/admin-password`).
+   generated password is in the container log and in `data/admin-password`).
 2. **Forges** → add GitHub and/or Gitea tokens (read-only scopes).
 3. **Devices** → *New enrollment code*, then on each machine:
 
@@ -101,15 +101,21 @@ rt service install      # runs the watcher at login
 
 ## Data and backups
 
-Everything lives in the `rt-data` volume (`/data` in the container):
-`repo-tracker.db` (+ `-wal`/`-shm`), `secret.key` (encrypts forge tokens), and
-`admin-password` if generated. Back up the volume with Hyper Backup, or
-snapshot the share. **Keep `secret.key` with the database**: without it,
-stored forge tokens can't be decrypted (you'd just re-enter them).
+Everything lives in `data/` next to the compose file
+(`/volume1/docker/repo-tracker/data`, mounted at `/data` in the container):
+`repo-tracker.db` (+ `-wal`/`-shm`), `secret.key` (encrypts forge tokens),
+`admin-password` if generated, and `backups/`. So backing up the
+`repo-tracker` folder (Hyper Backup, snapshots) backs up the data.
 
-To use a shared folder instead of a named volume, replace `rt-data:/data`
-with `/volume1/docker/repo-tracker/data:/data` and either `chown 65532:65532`
-that folder over SSH or add `user: "0:0"` to the service.
+The live database can be mid-write when a backup runs, so the server also
+writes a consistent copy once a day to `data/backups/rtd-YYYY-MM-DD.db` and
+keeps the last 7. To restore, stop the project, replace
+`data/repo-tracker.db` with a backup (delete the `-wal`/`-shm` files), and
+start it again. **Keep `secret.key` with the database**: without it, stored
+forge tokens can't be decrypted (you'd just re-enter them).
+
+The container runs as root (`user: "0:0"`) so it can write to the shared
+folder without changing ownership over SSH.
 
 ## Optional settings via environment
 
@@ -130,5 +136,5 @@ overrides the value from the UI at every start:
 Automatic with the scheduled task above. To update right away: Container
 Manager → Project → **Action → Build**, or Task Scheduler → **Run**.
 Check what's running at `http://<nas>:8080/version` (the commit).
-Migrations run on start; the database is backward compatible within v1.
+The schema is created on first start.
 To roll back, set `RT_IMAGE` to an older `:sha-<commit>` tag and run the script.

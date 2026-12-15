@@ -76,43 +76,14 @@ func Migrate(ctx context.Context, db *sql.DB) ([]string, error) {
 	return applied, nil
 }
 
-// fkOffMarker at the top of a migration runs it with foreign keys off, as
-// SQLite's table-rebuild procedure requires (otherwise DROP TABLE would
-// cascade-delete rows that reference the table being rebuilt). The
-// migration is still one transaction, and foreign_key_check must pass.
-const fkOffMarker = "-- rt:foreign-keys-off"
-
 func applyMigration(ctx context.Context, db *sql.DB, name, body string) error {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	fkOff := strings.HasPrefix(body, fkOffMarker)
-	if fkOff {
-		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
-			return err
-		}
-		defer conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys = ON`)
-	}
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, body); err != nil {
 		return fmt.Errorf("migration %s: %w", name, err)
-	}
-	if fkOff {
-		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
-		if err != nil {
-			return err
-		}
-		bad := rows.Next()
-		rows.Close()
-		if bad {
-			return fmt.Errorf("migration %s: foreign key check failed", name)
-		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)`, name, time.Now().Unix()); err != nil {
 		return err

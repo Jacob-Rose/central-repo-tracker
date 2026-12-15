@@ -1,4 +1,4 @@
-# repo-tracker server: one small container, one data volume (SQLite).
+# repo-tracker server: one small container, data (SQLite) in ./data.
 #
 #   docker compose -f deploy/docker-compose.yml up -d --build
 #
@@ -12,6 +12,11 @@ services:
       dockerfile: deploy/Dockerfile
     image: repo-tracker:latest
     restart: unless-stopped
+    # Data lives in ./data next to this file, so backing up this folder
+    # (Hyper Backup, snapshots) backs up everything. Root inside the
+    # container so it can write to a folder Docker created; it's still a
+    # single static binary with no shell in an isolated container.
+    user: "0:0"
     environment:
       RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}   # empty: generated, see logs / data/admin-password
       # Any setting can be pinned here (overrides the UI), see docs/synology.md:
@@ -20,10 +25,7 @@ services:
       # RT_WEBHOOK_SECRET: change-me
       # RT_CI_TOKEN: change-me
     volumes:
-      # Named volume: Docker creates it with the right owner (the container
-      # runs as uid 65532). To use a shared folder instead, e.g.
-      # /volume1/docker/repo-tracker, chown it to 65532 or add: user: "0:0"
-      - rt-data:/data
+      - ./data:/data
     ports:
       - "${RT_PORT:-8080}:8080"
     # Memory cap. No CPU cap: Synology kernels lack CFS quota support, so
@@ -34,6 +36,3 @@ services:
       interval: 1m
       timeout: 5s
       retries: 3
-
-volumes:
-  rt-data:

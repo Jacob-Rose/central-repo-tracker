@@ -18,6 +18,7 @@ type ForgeRepo struct {
 func hintAll() proto.Hint { return proto.Hint{All: true} }
 
 func (s *Server) background(ctx context.Context) {
+	s.dailyBackup(ctx)
 	s.pollForges(ctx)
 	s.runRules(ctx)
 	t := time.NewTicker(5 * time.Minute)
@@ -31,6 +32,7 @@ func (s *Server) background(ctx context.Context) {
 			s.pollForges(ctx)
 			cutoff := time.Now().Add(-90 * 24 * time.Hour).Unix()
 			_, _ = s.DB.ExecContext(ctx, `DELETE FROM checkout_events WHERE at < ?`, cutoff)
+			s.dailyBackup(ctx)
 		case <-s.kick:
 			// Debounce bursts of ingests into one evaluation.
 			select {
