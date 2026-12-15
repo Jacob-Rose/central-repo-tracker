@@ -39,6 +39,19 @@
 {{range .Checkouts}}{{template "checkout" .}}{{else}}<p class="muted">Not checked out on any enrolled device.</p>{{end}}
 <p class="small"><a href="?deleted=1">Include deleted checkouts</a></p>
 
+<details class="card">
+  <summary>Same project elsewhere?</summary>
+  <p class="small muted">Copies on different hosts merge automatically when a device has both as remotes, when a Gitea mirror points at the original, or when they share their first commit and name. Link or split by hand here.</p>
+  {{if .URLs}}<p class="small">Identified by:</p>
+  <ul class="plain small">{{range .URLs}}<li><code>{{.}}</code>{{if gt (len $.Data.URLs) 1}}
+    <form class="inline" method="post" action="/repos/{{$.Data.Repo.ID}}/split"><input type="hidden" name="url" value="{{.}}"><button class="small" title="Move this remote into its own repo and never merge them automatically">Split off</button></form>{{end}}</li>{{end}}</ul>{{end}}
+  {{if .LinkTo}}<form method="post" action="/repos/{{.Repo.ID}}/link">
+    <label class="small">Same project as
+      <select name="other">{{range .LinkTo}}<option value="{{.ID}}">{{.Name}}{{if .Suggest}} (same name){{end}}</option>{{end}}</select>
+    </label> <button class="small">Link</button>
+  </form>{{end}}
+</details>
+
 {{if .Events}}
 <h2>History</h2>
 <table class="history">

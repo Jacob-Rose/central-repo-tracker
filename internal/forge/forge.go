@@ -28,6 +28,7 @@ type Repo struct {
 	Archived      bool
 	Fork          bool
 	Mirror        bool
+	OriginalURL   string // what a mirror mirrors (Gitea), if known
 	PushedAt      int64
 }
 

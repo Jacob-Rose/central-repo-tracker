@@ -219,6 +219,10 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		if ssh := gitx.NormalizeRemote(r.SSHURL, nil); ssh != "" && ssh != norm {
 			urls = append(urls, ssh)
 		}
+		// A pull mirror is the same project as what it mirrors.
+		if orig := gitx.NormalizeRemote(r.OriginalURL, nil); orig != "" && orig != norm {
+			urls = append(urls, orig)
+		}
 		repoID, err := s.repoForURLs(ctx, tx, urls, nameFromFull(r.FullName))
 		if err != nil {
 			return err
@@ -312,11 +316,16 @@ func (s *Server) repoForURLs(ctx context.Context, tx *sql.Tx, urls []string, nam
 		}
 	} else {
 		target = ids[0]
-		if err := mergeRepos(ctx, tx, target, ids[1:]); err != nil {
+		if _, err := safeMerge(ctx, tx, target, ids[1:]); err != nil {
 			return 0, err
 		}
 	}
 	for _, u := range urls {
+		var owner int64
+		if tx.QueryRowContext(ctx, `SELECT repo_id FROM repo_identities WHERE kind = 'remote_url' AND value = ?`, u).Scan(&owner) == nil &&
+			owner != target {
+			continue // split off by the user
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO repo_identities (kind, value, repo_id) VALUES ('remote_url', ?, ?)
 			ON CONFLICT(kind, value) DO UPDATE SET repo_id = excluded.repo_id`, u, target); err != nil {
 			return 0, err

@@ -197,18 +197,34 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 		if err != nil {
 			return 0, err
 		}
+		// Same history (root commit) and same name: the same project on
+		// another host, e.g. GitHub here and a Gitea copy on another device.
+		name := repoName(urls[0], snap.Name)
+		kin, err := rootKin(ctx, tx, snap.RepoHints.RootCommits, name)
+		if err != nil {
+			return 0, err
+		}
 		var target int64
-		if len(ids) == 0 {
-			if target, err = createRepo(ctx, tx, repoName(urls[0], snap.Name)); err != nil {
-				return 0, err
-			}
-		} else {
+		switch {
+		case len(ids) > 0:
 			target = ids[0]
-			if err := mergeRepos(ctx, tx, target, ids[1:]); err != nil {
+		case len(kin) > 0:
+			target = kin[0]
+		default:
+			if target, err = createRepo(ctx, tx, name); err != nil {
 				return 0, err
 			}
 		}
+		if _, err := safeMerge(ctx, tx, target, append(ids, kin...)); err != nil {
+			return 0, err
+		}
 		for _, u := range urls {
+			// A URL the user split off stays with its own repo.
+			var owner int64
+			if tx.QueryRowContext(ctx, `SELECT repo_id FROM repo_identities WHERE kind = 'remote_url' AND value = ?`, u).Scan(&owner) == nil &&
+				owner != target {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO repo_identities (kind, value, repo_id) VALUES ('remote_url', ?, ?)
 				ON CONFLICT(kind, value) DO UPDATE SET repo_id = excluded.repo_id`, u, target); err != nil {
 				return 0, err
@@ -290,6 +306,48 @@ func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []int64) e
 		}
 	}
 	return nil
+}
+
+// rootKin finds repos sharing a root commit and a name (case-insensitive).
+func rootKin(ctx context.Context, tx *sql.Tx, roots []string, name string) ([]int64, error) {
+	ids, err := lookupIdentities(ctx, tx, "root_commit", roots)
+	if err != nil {
+		return nil, err
+	}
+	var out []int64
+	for _, id := range ids {
+		var n string
+		if tx.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, id).Scan(&n) == nil && strings.EqualFold(n, name) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// separated reports whether the user split these two repos apart.
+func separated(ctx context.Context, tx *sql.Tx, a, b int64) bool {
+	var one int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM repo_separations s
+		JOIN repo_identities ia ON ia.kind = 'remote_url' AND ia.value = s.a AND ia.repo_id = ?
+		JOIN repo_identities ib ON ib.kind = 'remote_url' AND ib.value = s.b AND ib.repo_id = ? LIMIT 1`, a, b).Scan(&one)
+	return err == nil
+}
+
+// safeMerge merges others into target, except repos the user separated from
+// it. Returns the ids actually merged.
+func safeMerge(ctx context.Context, tx *sql.Tx, target int64, others []int64) ([]int64, error) {
+	var ok []int64
+	seen := map[int64]bool{target: true}
+	for _, o := range others {
+		if seen[o] {
+			continue
+		}
+		seen[o] = true
+		if !separated(ctx, tx, target, o) {
+			ok = append(ok, o)
+		}
+	}
+	return ok, mergeRepos(ctx, tx, target, ok)
 }
 
 // repoName is the last path segment of a normalized remote URL.

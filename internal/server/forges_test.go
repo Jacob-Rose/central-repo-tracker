@@ -91,7 +91,8 @@ func newFakeForge(t *testing.T) *fakeForge {
 			return
 		}
 		j(w, []map[string]any{{"full_name": "me/proj", "html_url": "https://git.home.lan/me/proj",
-			"default_branch": "main", "updated_at": "2026-12-01T00:00:00Z", "mirror": true}})
+			"default_branch": "main", "updated_at": "2026-12-01T00:00:00Z", "mirror": true,
+			"original_url": "https://github.example/me/proj.git"}})
 	})
 	mux.HandleFunc("/api/v1/user/orgs", func(w http.ResponseWriter, r *http.Request) { j(w, []any{}) })
 	mux.HandleFunc("/api/v1/repos/me/proj/branches", func(w http.ResponseWriter, r *http.Request) {

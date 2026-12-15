@@ -32,6 +32,7 @@ type giteaRepo struct {
 	Archived      bool   `json:"archived"`
 	Fork          bool   `json:"fork"`
 	Mirror        bool   `json:"mirror"`
+	OriginalURL   string `json:"original_url"`
 	UpdatedAt     string `json:"updated_at"`
 	Empty         bool   `json:"empty"`
 }
@@ -49,7 +50,7 @@ func (g *Gitea) ListRepos(ctx context.Context) ([]Repo, error) {
 			out = append(out, Repo{
 				FullName: r.FullName, HTMLURL: r.HTMLURL, CloneURL: r.CloneURL, SSHURL: r.SSHURL,
 				DefaultBranch: r.DefaultBranch, Description: r.Description, Private: r.Private,
-				Archived: r.Archived, Fork: r.Fork, Mirror: r.Mirror, PushedAt: parseTime(r.UpdatedAt),
+				Archived: r.Archived, Fork: r.Fork, Mirror: r.Mirror, OriginalURL: r.OriginalURL, PushedAt: parseTime(r.UpdatedAt),
 			})
 		}
 	}
