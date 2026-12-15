@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+proto.PathReconcile, s.deviceAuth(s.handleReconcile))
 	mux.HandleFunc("POST "+proto.PathHeartbeat, s.deviceAuth(s.handleHeartbeat))
 	mux.HandleFunc("GET "+proto.PathEvents, s.deviceAuth(s.handleEvents))
+	mux.HandleFunc("POST /v1/ci", s.handleCI)
 
 	// Web UI (session cookie).
 	static, _ := fs.Sub(staticFS, "static")

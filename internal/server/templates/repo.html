@@ -17,7 +17,7 @@
 {{if .CI}}
 <div class="card">
   <h2>CI</h2>
-  <ul class="plain">{{range .CI}}<li><span class="badge {{if eq .Status "success"}}clean{{else if eq .Status "failure"}}alert{{else}}info{{end}}">{{.Status}}</span> {{.Branch}} @ {{short .SHA}} {{if .URL}}<a href="{{.URL}}" rel="noreferrer">run</a>{{end}} <span class="muted">{{age .At}} ago</span></li>{{end}}</ul>
+  <ul class="plain">{{range .CI}}<li><span class="badge {{if eq .Status "success"}}clean{{else if eq .Status "failure"}}alert{{else}}info{{end}}">{{.Status}}</span> {{.Branch}}{{if .Workflow}} · {{.Workflow}}{{end}}{{if .SHA}} @ {{short .SHA}}{{end}} {{if .URL}}<a href="{{.URL}}" rel="noreferrer">run</a>{{end}} <span class="muted">{{age .At}} ago</span></li>{{end}}</ul>
 </div>
 {{end}}
 

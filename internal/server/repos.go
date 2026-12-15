@@ -276,7 +276,7 @@ func createRepo(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
 }
 
 // repoTables lists every table with a repo_id column that a merge must repoint.
-var repoTables = []string{"repo_identities", "checkouts", "forge_repos", "attention_items"}
+var repoTables = []string{"ci_status", "repo_identities", "checkouts", "forge_repos", "attention_items"}
 
 func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []int64) error {
 	for _, o := range others {

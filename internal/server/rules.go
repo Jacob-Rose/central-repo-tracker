@@ -130,6 +130,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 			Fingerprint: strconv.Itoa(n),
 		})
 	}
+	items = append(items, s.ciRules(ctx, rc.repoNames)...)
 	for id, d := range rc.devices {
 		if n := devDirty[id]; n > 0 && rc.now.Sub(time.Unix(d.LastSeen, 0)) > rc.deviceStale {
 			items = append(items, Item{

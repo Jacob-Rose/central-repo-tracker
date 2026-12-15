@@ -87,6 +87,10 @@ func (c *Collector) Collect(ctx context.Context, f Found) (*Result, error) {
 		c.mu.Unlock()
 	}
 	level := LevelFor(f.Path, f.Root, c.Overrides)
+	rf := ReadRepoFile(f.Path)
+	if rf != nil && rf.Privacy != nil && *rf.Privacy < level {
+		level = *rf.Privacy
+	}
 	res := &Result{Key: row.Key, Level: level}
 	if level == proto.PrivacyOff {
 		return res, nil
@@ -101,6 +105,9 @@ func (c *Collector) Collect(ctx context.Context, f Found) (*Result, error) {
 		Name:        filepath.Base(f.Path),
 		DisplayPath: c.displayPath(f.Path),
 		ObservedAt:  now,
+	}
+	if rf != nil && rf.Name != "" && f.Kind == proto.KindMain {
+		snap.Name = rf.Name
 	}
 	if f.Kind == proto.KindLinkedWorktree {
 		snap.ParentKey = c.parentKey(f.MainPath)

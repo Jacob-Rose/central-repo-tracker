@@ -1,0 +1,49 @@
+name: repo-tracker report
+description: Report this workflow's result to a repo-tracker server (works on GitHub Actions and Gitea/Forgejo Actions).
+branding:
+  icon: activity
+  color: blue
+inputs:
+  server:
+    description: Base URL of your repo-tracker server, e.g. https://repos.example.lan
+    required: true
+  token:
+    description: The CI token from the server's Settings page (store it as a secret).
+    required: true
+  status:
+    description: success, failure, cancelled or running. Defaults to the job's status.
+    required: false
+    default: ${{ job.status }}
+  workflow:
+    description: Label for this check.
+    required: false
+    default: ${{ github.workflow }}
+  fail-on-error:
+    description: Fail the step if the server can't be reached (default false; CI never breaks because of this).
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RT_SERVER: ${{ inputs.server }}
+        RT_TOKEN: ${{ inputs.token }}
+        RT_STATUS: ${{ inputs.status }}
+        RT_WORKFLOW: ${{ inputs.workflow }}
+        RT_FAIL: ${{ inputs.fail-on-error }}
+        RT_REPO: ${{ github.server_url }}/${{ github.repository }}
+        RT_BRANCH: ${{ github.head_ref || github.ref_name }}
+        RT_SHA: ${{ github.sha }}
+        RT_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; printf '%s' "$s"; }
+        body=$(printf '{"repository":"%s","branch":"%s","sha":"%s","workflow":"%s","status":"%s","url":"%s"}' \
+          "$(esc "$RT_REPO")" "$(esc "$RT_BRANCH")" "$(esc "$RT_SHA")" "$(esc "$RT_WORKFLOW")" "$(esc "$RT_STATUS")" "$(esc "$RT_RUN")")
+        if curl -fsS --max-time 20 --retry 2 -H "Authorization: Bearer $RT_TOKEN" -H "Content-Type: application/json" \
+             -d "$body" "${RT_SERVER%/}/v1/ci" >/dev/null; then
+          echo "Reported $RT_STATUS to repo-tracker."
+        else
+          echo "::warning::Could not reach repo-tracker at $RT_SERVER"
+          [ "$RT_FAIL" = "true" ] && exit 1 || exit 0
+        fi

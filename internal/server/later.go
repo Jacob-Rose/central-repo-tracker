@@ -15,12 +15,6 @@ type ForgeRepo struct {
 	PushedAt                           int64
 }
 
-type CIStatus struct {
-	Branch, SHA, Status, URL string
-	At                       int64
-}
-
-func (s *Server) repoCI(ctx context.Context, repoID int64) ([]CIStatus, error) { return nil, nil }
 
 func hintAll() proto.Hint { return proto.Hint{All: true} }
 

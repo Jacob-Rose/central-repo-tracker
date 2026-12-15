@@ -74,3 +74,25 @@ func TestDetectRuntime(t *testing.T) {
 		t.Errorf("codex: %+v", m)
 	}
 }
+
+func TestRepoFile(t *testing.T) {
+	e := setup(t, proto.PrivacyPaths)
+	a := fixtures.Clean(t, e.root, "a")
+	fixtures.Write(t, filepath.Join(a, RepoFileName), "# settings\nprivacy: meta  # fewer details\nname: \"Alpha\"\n")
+	b := fixtures.Clean(t, e.root, "b")
+	fixtures.Write(t, filepath.Join(b, RepoFileName), "privacy: stats\n") // can't raise
+	c := fixtures.Clean(t, e.root, "c")
+	fixtures.Write(t, filepath.Join(c, RepoFileName), "ignore: true\n")
+
+	rep := e.scan(t)
+	snaps := byName(rep)
+	if s := snaps["Alpha"]; s == nil || s.Privacy != proto.PrivacyMeta {
+		t.Errorf("a: %+v", s)
+	}
+	if s := snaps["b"]; s == nil || s.Privacy != proto.PrivacyPaths {
+		t.Errorf("b raised privacy: %+v", s)
+	}
+	if _, ok := snaps["c"]; ok {
+		t.Error("c should be ignored")
+	}
+}
