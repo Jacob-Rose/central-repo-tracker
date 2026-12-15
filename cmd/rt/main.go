@@ -26,6 +26,7 @@ Setup:
 
 Use:
   rt status [--all]                   every tracked checkout (scans now)
+  rt ui [--port N] [--no-open]        the same in your browser: per-remote push status, changed files
   rt preview [<name>]                 exactly what would be sent to the server
   rt sync                             scan once and upload, then exit
   rt daemon [--log file]              run the watcher + sync loop (foreground)
@@ -107,6 +108,8 @@ func dispatch(ctx context.Context, st *agent.Store, args []string) error {
 		return cmdHooks(ctx, args[1:])
 	case "mark":
 		return cmdMark(ctx, args[1:])
+	case "ui":
+		return cmdUI(ctx, st, args[1:])
 	}
 	return fmt.Errorf("unknown command %q (see rt help)", args[0])
 }

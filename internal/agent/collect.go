@@ -28,6 +28,10 @@ type Collector struct {
 	Resolve   gitx.HostResolver
 	HidePaths bool
 	Now       func() time.Time
+	// LocalView collects full detail (file names and line stats) for the
+	// local UI, which never leaves this machine. Repos with privacy off
+	// stay skipped.
+	LocalView bool
 
 	// mainKeys maps a main worktree path to its checkout key, so linked
 	// worktrees can reference their parent.
@@ -88,8 +92,11 @@ func (c *Collector) Collect(ctx context.Context, f Found) (*Result, error) {
 		c.mu.Unlock()
 	}
 	level := LevelFor(f.Path, f.Root, c.Overrides)
+	if c.LocalView && level != proto.PrivacyOff {
+		level = proto.PrivacyStats
+	}
 	rf := ReadRepoFile(f.Path)
-	if rf != nil && rf.Privacy != nil && *rf.Privacy < level {
+	if rf != nil && rf.Privacy != nil && *rf.Privacy < level && (!c.LocalView || *rf.Privacy == proto.PrivacyOff) {
 		level = *rf.Privacy
 	}
 	res := &Result{Key: row.Key, Level: level}

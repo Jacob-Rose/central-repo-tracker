@@ -43,6 +43,7 @@ rt enroll http://<host>:8080 XXXX-XXXX
 rt roots add ~/code                 # add every folder you keep repos in (removable drives too)
 rt status                           # what's dirty / unpushed right now, locally
 rt service install                  # watcher at login (systemd --user / launchd / Task Scheduler)
+rt ui                               # this machine's repos in the browser (localhost only)
 rt hooks install                    # optional: tag commits made by coding agents (git ≥ 2.54)
 ```
 
@@ -54,6 +55,7 @@ rt ignore <path>            never report this repo/folder
 rt privacy <path> <level>   per-repo override
 rt config [key [value]]     hide_paths, deny_extra, path_hash_key
 rt status [--all]           every tracked checkout (scans now)
+rt ui [--port N]            the same in your browser: every remote's push status, changed files
 rt preview [<name>]         exactly what would be sent
 rt sync                     scan once, upload, exit
 rt daemon [--log file]      watcher + sync loop in the foreground

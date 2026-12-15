@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rt · {{.V.Host}}</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <span class="brand">rt</span>
+  <span><strong>{{.V.Host}}</strong> <span class="muted small">v{{.V.Version}}</span></span>
+  <span class="small muted grow">
+    {{if .V.Server}}syncs to <a href="{{.V.Server}}" target="_blank" rel="noreferrer">{{.V.Server}}</a>{{if .V.Queue}} · {{.V.Queue}} change{{if gt .V.Queue 1}}s{{end}} waiting to upload{{end}}
+    {{else}}not enrolled (local only){{end}}
+  </span>
+  <span class="small muted">scanned {{.V.ScannedAt.Format "15:04:05"}} in {{.V.Took}}</span>
+  <a class="button" href="/?rescan=1{{if .Show}}&show={{.Show}}{{end}}">Rescan</a>
+</header>
+<main id="main">
+<div class="toolbar">
+  <div class="filters">
+    <a href="/{{if .Q}}?q={{.Q}}{{end}}" {{if not .Show}}class="on"{{end}}>All <span class="n">{{len .V.Items}}</span></a>
+    <a href="/?show=attention{{if .Q}}&q={{.Q}}{{end}}" {{if eq .Show "attention"}}class="on"{{end}}>Needs attention <span class="n">{{index .V.Counts "attention"}}</span></a>
+  </div>
+  <form method="get" action="/">{{if .Show}}<input type="hidden" name="show" value="{{.Show}}">{{end}}<input name="q" value="{{.Q}}" placeholder="Filter by name, path, branch or remote" size="36"></form>
+</div>
+{{range .V.Offline}}<p class="notice small">Not plugged in: <code>{{.}}</code> (its repos are skipped until it's back)</p>{{end}}
+{{range .V.Errors}}<p class="notice small error">{{.}}</p>{{end}}
+{{range .Items}}{{template "item" .}}{{else}}
+<div class="card empty"><h2>{{if .Show}}Nothing needs attention{{else}}No repositories found{{end}}</h2>
+<p class="muted">{{if .Show}}Everything is committed and pushed everywhere.{{else}}Add folders to scan with <code>rt roots add &lt;path&gt;</code>.{{end}}</p></div>
+{{end}}
+<p class="small muted foot">Only this computer can open this page. It shows file names because nothing here leaves the machine; what the server receives is set by each root's privacy level (<code>rt preview</code>).</p>
+</main>
+</body>
+</html>
+
+{{define "item"}}
+<div class="co sev{{.Severity}}">
+  <div class="co-head">
+    <strong>{{.Name}}</strong>
+    <code class="path">{{.Path}}</code>
+    {{if eq (print .Kind) "linked-worktree"}}<span class="tag">worktree{{with .Snap.Worktree}}{{if .Locked}} · locked{{end}}{{end}}</span>{{end}}
+    {{with .Snap.Agent}}<span class="tag agent" title="detected via {{.Source}}">{{.Tool}}</span>{{end}}
+    {{if .RealPath}}<button class="small open" data-key="{{.Key}}" title="Open in file manager">Open</button>{{end}}
+  </div>
+  <div class="co-line">
+    <span class="br">{{if .Snap.Head.Detached}}detached @ {{short .Snap.Head.OID}}{{else if .Snap.Head.Unborn}}{{.Snap.Head.Branch}} (no commits){{else}}{{.Snap.Head.Branch}}{{end}}</span>
+    {{with .Snap.Upstream}}<span class="muted">→ {{.Ref}}</span>{{end}}
+    {{range .Problems}}<span class="badge {{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}
+  </div>
+  {{if .Remotes}}
+  <table class="remotes">
+    {{range .Remotes}}<tr>
+      <td class="rname" title="{{.URL}}">{{.Name}}</td>
+      <td><span class="badge {{.HeadClass}}">{{if .Head}}{{.Head}}{{else}}—{{end}}</span></td>
+      <td class="small muted">{{.URL}}</td>
+      <td class="small">{{if .Unpushed}}<span class="warn-text">unpushed: {{join .Unpushed ", "}}</span>{{end}}
+        {{if .Missing}}<span class="muted" title="{{join .Missing ", "}}">{{len .Missing}} branch{{if gt (len .Missing) 1}}es{{end}} not on {{.Name}}</span>{{end}}
+        {{if and (not .Unpushed) (not .Missing) .Present}}<span class="muted">all {{.Present}} branch{{if gt .Present 1}}es{{end}} pushed</span>{{end}}</td>
+      <td class="small muted nowrap">{{if .UpdatedAt}}updated {{age .UpdatedAt}} ago{{end}}</td>
+    </tr>{{end}}
+  </table>
+  {{if .FetchedAt}}<div class="small muted">last fetch {{age .FetchedAt}} ago: anything pushed from other machines since then isn't counted here</div>{{end}}
+  {{end}}
+  {{with .Snap.Files}}
+  <details class="files"><summary>{{len .}} changed file{{if gt (len .) 1}}s{{end}}{{if $.Snap.Truncated}} (truncated){{end}}</summary>
+    <table>{{range .}}<tr><td><code>{{.XY}}</code></td><td>{{.Path}}</td><td class="num add">{{if .Added}}+{{.Added}}{{end}}</td><td class="num del">{{if .Deleted}}−{{.Deleted}}{{end}}</td></tr>{{end}}</table>
+  </details>
+  {{end}}
+  {{with .Snap.Stash}}<div class="small muted">{{.Count}} stash entr{{if gt .Count 1}}ies{{else}}y{{end}}{{if .OldestAt}}, oldest from {{time .OldestAt}}{{end}}</div>{{end}}
+  {{range .Children}}<div class="child">{{template "item" .}}</div>{{end}}
+</div>
+{{end}}

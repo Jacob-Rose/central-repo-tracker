@@ -4,91 +4,22 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
 // Per-remote push status of one checkout, from its device's remote-tracking
 // refs. Answers "has this machine pushed its work to every remote?"
 
-type RemoteStatus struct {
-	Name      string
-	URL       string // normalized host/owner/name
-	UpdatedAt int64  // last fetch/push that moved one of its refs
-	Present   int    // local branches that exist on this remote
-	InSync    int
-	Unpushed  []string // "main ↑2"
-	Ahead     int      // commits not pushed, summed over branches
-	Behind    int
-	Missing   []string // local branches the remote doesn't have
-	Head      string   // current branch vs this remote: "✓", "↑2", "↓1", "↑2 ↓1", "not pushed", "" (detached)
-	HeadClass string   // clean|warn|info|muted
-}
-
-// Key identifies a remote across devices: by URL when known (devices may
-// name the same remote differently), else by name.
-func (r RemoteStatus) Key() string {
-	if r.URL != "" {
-		return r.URL
-	}
-	return "name:" + r.Name
-}
+// RemoteStatus adds display helpers to proto.RemoteStatus.
+type RemoteStatus struct{ proto.RemoteStatus }
 
 func (c *Checkout) RemoteStatuses() []RemoteStatus {
 	var out []RemoteStatus
-	for _, ri := range c.Remotes {
-		rs := RemoteStatus{Name: ri.Name, URL: ri.URL, UpdatedAt: ri.UpdatedAt}
-		for _, b := range c.Refs {
-			var on *struct{ ahead, behind int }
-			for _, br := range b.OnRemotes {
-				if br.Remote == ri.Name {
-					on = &struct{ ahead, behind int }{br.Ahead, br.Behind}
-				}
-			}
-			isHead := b.Name == c.Snap.Head.Branch && !c.Snap.Head.Detached
-			switch {
-			case on == nil:
-				rs.Missing = append(rs.Missing, b.Name)
-				if isHead {
-					rs.Head, rs.HeadClass = "not pushed", "warn"
-				}
-			default:
-				rs.Present++
-				if on.ahead == 0 && on.behind == 0 {
-					rs.InSync++
-				}
-				if on.ahead > 0 {
-					rs.Unpushed = append(rs.Unpushed, fmt.Sprintf("%s ↑%d", b.Name, on.ahead))
-					rs.Ahead += on.ahead
-				}
-				rs.Behind += on.behind
-				if isHead {
-					rs.Head, rs.HeadClass = abText(on.ahead, on.behind)
-				}
-			}
-		}
-		if rs.Present == 0 {
-			// Nothing of ours is on it (a fork's upstream, or never pushed).
-			rs.HeadClass = "muted"
-			if rs.Head == "not pushed" {
-				rs.Head = "nothing pushed"
-			}
-		}
-		out = append(out, rs)
+	for _, rs := range proto.RemoteStatuses(c.Snap.Head, c.Refs, c.Remotes) {
+		out = append(out, RemoteStatus{rs})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
-}
-
-func abText(ahead, behind int) (string, string) {
-	switch {
-	case ahead == 0 && behind == 0:
-		return "✓", "clean"
-	case ahead > 0 && behind > 0:
-		return fmt.Sprintf("↑%d ↓%d", ahead, behind), "warn"
-	case ahead > 0:
-		return fmt.Sprintf("↑%d", ahead), "warn"
-	default:
-		return fmt.Sprintf("↓%d", behind), "info"
-	}
 }
 
 func (r RemoteStatus) Title() string {
