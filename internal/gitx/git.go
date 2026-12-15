@@ -122,3 +122,40 @@ func Op(gitDir string) string {
 	}
 	return ""
 }
+
+// IgnoredDirs lists directories git ignores in a worktree (relative, with a
+// trailing slash), so watchers can skip them entirely.
+func IgnoredDirs(ctx context.Context, dir string) ([]string, error) {
+	out, err := Run(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory")
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, p := range strings.Split(string(out), "\x00") {
+		if strings.HasSuffix(p, "/") {
+			dirs = append(dirs, p)
+		}
+	}
+	return dirs, nil
+}
+
+// CheckIgnored returns the subset of paths (relative to dir) that git ignores.
+func CheckIgnored(ctx context.Context, dir string, paths []string) (map[string]bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, GitBinary, "--no-optional-locks", "check-ignore", "-z", "--stdin")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	out, err := cmd.Output()
+	if err != nil && ExitCode(err) != 1 { // 1 = nothing ignored
+		return nil, err
+	}
+	ign := map[string]bool{}
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			ign[p] = true
+		}
+	}
+	return ign, nil
+}

@@ -21,7 +21,6 @@ type CIStatus struct {
 }
 
 func (s *Server) repoCI(ctx context.Context, repoID int64) ([]CIStatus, error) { return nil, nil }
-func (s *Server) notify(ctx context.Context, items []Item)                     {}
 
 func hintAll() proto.Hint { return proto.Hint{All: true} }
 

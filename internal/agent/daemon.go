@@ -1,0 +1,765 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+
+	"repotracker/internal/gitx"
+	"repotracker/internal/proto"
+)
+
+// Daemon is the long-running agent: it watches tracked checkouts for changes
+// (event-driven, no polling), re-collects only the checkout that changed, and
+// keeps the server in sync.
+type Daemon struct {
+	St  *Store
+	Log *slog.Logger
+
+	// Tunables (tests shorten them).
+	Quiet          time.Duration // debounce: wait for this much quiet…
+	MaxWait        time.Duration // …but never longer than this
+	HeartbeatEvery time.Duration
+	ReconcileEvery time.Duration
+	BackstopEvery  time.Duration // full rescan safety net; 0 = off
+
+	Coll   *Collector // optional; built from the store when nil
+	OnIdle func()     // tests: called after each batch of collects is queued
+
+	coll   *Collector
+	client *Client
+	w      *fsnotify.Watcher
+
+	mu          sync.Mutex
+	byPath      map[string]*watched // worktree path → state
+	byKey       map[string]string   // checkout key → path
+	dirOwners   map[string][]string // watched dir → checkout paths affected
+	gitDirs     map[string]bool     // watched dirs that are git metadata
+	containers  map[string]Root     // non-repo dirs inside roots (new clones appear here)
+	offline     map[string]bool     // ancestor dirs watched for an unplugged root to return
+	pending     map[string]*pend
+	fullAt      time.Time // a debounced full rescan is due (new clone, new worktree…)
+	treeWatches int
+	budget      int
+
+	work  chan string // checkout paths to collect
+	flush chan struct{}
+	full  chan struct{}
+}
+
+type watched struct {
+	f          Found
+	dirs       Dirs
+	treeOK     bool // working-tree watches installed
+	lastChange time.Time
+}
+
+// Dirs is the subset of gitx.Dirs the daemon needs.
+type Dirs = gitx.Dirs
+
+type pend struct {
+	first, last time.Time
+	paths       map[string]bool // working-tree paths (relative) seen
+	meta        bool            // a git metadata change (always collect)
+}
+
+func NewDaemon(st *Store, log *slog.Logger) *Daemon {
+	return &Daemon{
+		St: st, Log: log,
+		Quiet: 2 * time.Second, MaxWait: 30 * time.Second,
+		HeartbeatEvery: 5 * time.Minute, ReconcileEvery: 15 * time.Minute, BackstopEvery: 12 * time.Hour,
+	}
+}
+
+func (d *Daemon) Run(ctx context.Context) error {
+	var err error
+	if d.coll = d.Coll; d.coll == nil {
+		if d.coll, err = NewCollector(d.St); err != nil {
+			return err
+		}
+	}
+	d.client, err = ClientFromStore(d.St)
+	if err != nil && !errors.Is(err, ErrNotEnrolled) {
+		return err
+	}
+	if d.client == nil {
+		d.Log.Warn("not enrolled: tracking locally only (rt enroll <server> <code> to sync)")
+	}
+	if d.w, err = fsnotify.NewBufferedWatcher(4096); err != nil {
+		return err
+	}
+	defer d.w.Close()
+	d.byPath, d.byKey = map[string]*watched{}, map[string]string{}
+	d.dirOwners, d.gitDirs = map[string][]string{}, map[string]bool{}
+	d.containers, d.offline = map[string]Root{}, map[string]bool{}
+	d.pending = map[string]*pend{}
+	d.work = make(chan string, 1024)
+	d.flush = make(chan struct{}, 1)
+	d.full = make(chan struct{}, 1)
+	d.budget = watchBudget()
+
+	if err := d.fullScan(ctx); err != nil {
+		return err
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < max(1, Workers/2); i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); d.worker(ctx) }()
+	}
+	wg.Add(2)
+	go func() { defer wg.Done(); d.syncLoop(ctx) }()
+	go func() { defer wg.Done(); d.hintLoop(ctx) }()
+
+	d.eventLoop(ctx)
+	wg.Wait()
+	return nil
+}
+
+// --- scanning & watch setup ---
+
+func (d *Daemon) fullScan(ctx context.Context) error {
+	start := time.Now()
+	rep, err := FullScan(ctx, d.St, d.coll, true)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	// Rebuild watches from scratch: simplest way to stay correct.
+	for dir := range d.dirOwners {
+		_ = d.w.Remove(dir)
+	}
+	for dir := range d.containers {
+		_ = d.w.Remove(dir)
+	}
+	for dir := range d.offline {
+		_ = d.w.Remove(dir)
+	}
+	d.byPath, d.byKey = map[string]*watched{}, map[string]string{}
+	d.dirOwners, d.gitDirs = map[string][]string{}, map[string]bool{}
+	d.containers, d.offline = map[string]Root{}, map[string]bool{}
+	d.treeWatches = 0
+	d.mu.Unlock()
+
+	// Most recently active checkouts get working-tree watches first, so if
+	// the budget runs out it's the dormant ones that only get git-level events.
+	act := map[string]int64{}
+	for _, r := range rep.Results {
+		if r.Snapshot != nil {
+			act[r.Key] = r.Snapshot.LastActivity
+		}
+	}
+	found := append([]Found(nil), rep.Found...)
+	resKey := map[string]string{}
+	for _, f := range found {
+		if row, err := d.St.CheckoutFor(Locator(f.Path, f.Root), f.Path); err == nil {
+			resKey[f.Path] = row.Key
+		}
+	}
+	sort.SliceStable(found, func(i, j int) bool { return act[resKey[found[i].Path]] > act[resKey[found[j].Path]] })
+
+	for _, f := range found {
+		d.watchCheckout(ctx, f, resKey[f.Path])
+	}
+	for _, c := range rep.Discovery.Containers {
+		d.watchContainer(c, rootFor(c, rep))
+	}
+	for _, r := range rep.Discovery.Offline {
+		d.watchForReturn(r.Path)
+	}
+	d.kickFlush()
+	d.Log.Info("scan complete", "checkouts", len(rep.Found), "queued", rep.Queued,
+		"tree_watches", d.treeWatches, "budget", d.budget, "took", time.Since(start).Round(time.Millisecond))
+	return nil
+}
+
+func rootFor(dir string, rep *ScanReport) Root {
+	for _, f := range rep.Found {
+		if under(dir, f.Root.Path) {
+			return f.Root
+		}
+	}
+	return Root{Path: dir, Privacy: proto.DefaultPrivacy}
+}
+
+func (d *Daemon) addWatch(dir, owner string, git bool) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, ok := d.dirOwners[dir]; !ok {
+		if err := d.w.Add(dir); err != nil {
+			return false
+		}
+	}
+	for _, o := range d.dirOwners[dir] {
+		if o == owner {
+			return true
+		}
+	}
+	d.dirOwners[dir] = append(d.dirOwners[dir], owner)
+	if git {
+		d.gitDirs[dir] = true
+	}
+	return true
+}
+
+func (d *Daemon) watchCheckout(ctx context.Context, f Found, key string) {
+	if f.Missing {
+		return
+	}
+	dirs, err := gitx.ResolveDirs(ctx, f.Path)
+	if err != nil {
+		return
+	}
+	w := &watched{f: f, dirs: dirs}
+	d.mu.Lock()
+	d.byPath[f.Path] = w
+	if key != "" {
+		d.byKey[key] = f.Path
+	}
+	d.mu.Unlock()
+
+	// Git metadata: this worktree's git dir (HEAD, index, rebase state) …
+	d.addWatch(dirs.GitDir, f.Path, true)
+	// … and the shared dir: packed-refs, refs/heads/**, refs/remotes/**,
+	// refs/stash, worktrees/. Never objects/.
+	if dirs.CommonDir != dirs.GitDir {
+		d.addWatch(dirs.CommonDir, f.Path, true)
+	}
+	for _, sub := range []string{"refs", "refs/heads", "refs/remotes", "worktrees"} {
+		walkDirs(filepath.Join(dirs.CommonDir, sub), 6, func(p string) bool {
+			d.addWatch(p, f.Path, true)
+			return true
+		})
+	}
+
+	if !treeWatchSupported() {
+		return
+	}
+	ignored, _ := gitx.IgnoredDirs(ctx, f.Path)
+	skip := map[string]bool{}
+	for _, i := range ignored {
+		skip[filepath.Join(f.Path, filepath.FromSlash(strings.TrimSuffix(i, "/")))] = true
+	}
+	// Count first, so a checkout is either fully watched or not at all.
+	var dirsToWatch []string
+	walkDirs(f.Path, 64, func(p string) bool {
+		if p != f.Path && (skip[p] || treeSkip[filepath.Base(p)] || hasGit(p)) {
+			return false
+		}
+		dirsToWatch = append(dirsToWatch, p)
+		return true
+	})
+	d.mu.Lock()
+	ok := d.treeWatches+len(dirsToWatch) <= d.budget
+	if ok {
+		d.treeWatches += len(dirsToWatch)
+	}
+	d.mu.Unlock()
+	if !ok {
+		d.Log.Info("watch budget reached; working-tree edits here are caught on the next git event or rescan", "path", f.Path)
+		return
+	}
+	for _, p := range dirsToWatch {
+		d.addWatch(p, f.Path, false)
+	}
+	w.treeOK = true
+}
+
+// treeSkip: directories never watched even if git doesn't ignore them.
+// Everything else that's ignored is pruned via git itself.
+var treeSkip = map[string]bool{".git": true, "node_modules": true}
+
+func hasGit(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// walkDirs visits dir and its subdirectories (depth-limited). visit returns
+// false to skip a subtree. Symlinks are not followed.
+func walkDirs(dir string, depth int, visit func(string) bool) {
+	fi, err := os.Lstat(dir)
+	if err != nil || !fi.IsDir() {
+		return
+	}
+	if !visit(dir) || depth == 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != ".git" && e.Name() != "objects" {
+			walkDirs(filepath.Join(dir, e.Name()), depth-1, visit)
+		}
+	}
+}
+
+func (d *Daemon) watchContainer(dir string, r Root) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.w.Add(dir); err == nil {
+		d.containers[dir] = r
+	}
+}
+
+// watchForReturn watches the nearest existing ancestor of an unplugged root,
+// so plugging the drive back in triggers a rescan (no polling).
+func (d *Daemon) watchForReturn(path string) {
+	p := filepath.Dir(path)
+	for {
+		if _, err := os.Stat(p); err == nil {
+			break
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return
+		}
+		p = parent
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.w.Add(p); err == nil {
+		d.offline[p] = true
+	}
+}
+
+// --- events ---
+
+func (d *Daemon) eventLoop(ctx context.Context) {
+	tick := time.NewTicker(500 * time.Millisecond) // drives debounce deadlines only while something is pending
+	defer tick.Stop()
+	backstop := (<-chan time.Time)(nil)
+	if d.BackstopEvery > 0 {
+		t := time.NewTicker(d.BackstopEvery)
+		defer t.Stop()
+		backstop = t.C
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-d.w.Events:
+			if !ok {
+				return
+			}
+			d.handle(ctx, ev)
+		case err, ok := <-d.w.Errors:
+			if !ok {
+				return
+			}
+			// Overflow means events were lost: rescan everything once.
+			d.Log.Warn("watcher error; rescanning", "err", err)
+			d.requestFull()
+		case <-tick.C:
+			d.firePending(ctx)
+		case <-backstop:
+			d.requestFull()
+		case <-d.full:
+			if err := d.fullScan(ctx); err != nil && ctx.Err() == nil {
+				d.Log.Error("rescan", "err", err)
+			}
+		}
+	}
+}
+
+// rescanSoon asks for a full rescan once the filesystem goes quiet, so a
+// clone or `git worktree add` in progress is seen whole.
+func (d *Daemon) rescanSoon() {
+	d.mu.Lock()
+	d.fullAt = time.Now()
+	d.mu.Unlock()
+}
+
+func (d *Daemon) requestFull() {
+	select {
+	case d.full <- struct{}{}:
+	default:
+	}
+}
+
+func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
+	name := ev.Name
+	base := filepath.Base(name)
+	dir := filepath.Dir(name)
+
+	d.mu.Lock()
+	_, isContainer := d.containers[dir]
+	isOffline := d.offline[dir]
+	owners := append([]string(nil), d.dirOwners[dir]...)
+	isGit := d.gitDirs[dir]
+	selfOwners := d.dirOwners[name] // the event's path is itself a watched dir
+	d.mu.Unlock()
+
+	if isOffline && ev.Has(fsnotify.Create) {
+		d.rescanSoon() // a drive (or a parent of a root) appeared
+		return
+	}
+	if isContainer && (ev.Has(fsnotify.Create) || ev.Has(fsnotify.Rename) || ev.Has(fsnotify.Remove)) {
+		if fi, err := os.Stat(name); err != nil || fi.IsDir() {
+			// New clone, folder moved in or out of a root.
+			d.rescanSoon()
+			return
+		}
+	}
+	if len(owners) == 0 {
+		if len(selfOwners) > 0 && (ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)) {
+			// A watched directory itself went away (e.g. a worktree deleted).
+			d.rescanSoon()
+		}
+		return
+	}
+
+	if isGit {
+		if strings.HasSuffix(base, ".lock") || base == "objects" || strings.HasPrefix(base, "tmp_") {
+			return
+		}
+		// worktrees/ changed: a worktree was added or removed.
+		if filepath.Base(dir) == "worktrees" || base == "worktrees" {
+			d.rescanSoon()
+			return
+		}
+		// New ref subdirectory (e.g. refs/heads/claude/): watch it too.
+		if ev.Has(fsnotify.Create) {
+			if fi, err := os.Stat(name); err == nil && fi.IsDir() {
+				for _, o := range owners {
+					d.addWatch(name, o, true)
+				}
+			}
+		}
+		for _, o := range d.affected(owners, dir, base) {
+			d.mark(o, "", true)
+		}
+		return
+	}
+
+	// Working-tree event.
+	for _, o := range owners {
+		if ev.Has(fsnotify.Create) {
+			if fi, err := os.Lstat(name); err == nil && fi.IsDir() {
+				if hasGit(name) {
+					d.rescanSoon() // a nested repo appeared
+					continue
+				}
+				d.watchNewTreeDir(ctx, o, name)
+			}
+		}
+		rel, err := filepath.Rel(o, name)
+		if err != nil {
+			continue
+		}
+		d.mark(o, filepath.ToSlash(rel), false)
+	}
+}
+
+// affected decides which checkouts a git-metadata event touches. Ref changes
+// (refs/**, packed-refs) are shared by every worktree of the repository; the
+// rest (HEAD, index, rebase state…) belongs to the worktree whose git dir it is.
+func (d *Daemon) affected(owners []string, dir, base string) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	set := map[string]bool{}
+	for _, o := range owners {
+		w := d.byPath[o]
+		if w == nil {
+			continue
+		}
+		shared := base == "packed-refs" || base == "config" ||
+			strings.HasPrefix(dir+string(filepath.Separator), filepath.Join(w.dirs.CommonDir, "refs")+string(filepath.Separator))
+		if !shared {
+			if filepath.Clean(dir) == filepath.Clean(w.dirs.GitDir) || under(dir, w.dirs.GitDir) && w.dirs.GitDir != w.dirs.CommonDir {
+				set[o] = true
+			}
+			continue
+		}
+		for p, other := range d.byPath {
+			if other.dirs.CommonDir == w.dirs.CommonDir {
+				set[p] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	return out
+}
+
+func (d *Daemon) watchNewTreeDir(ctx context.Context, owner, dir string) {
+	rel, err := filepath.Rel(owner, dir)
+	if err != nil || treeSkip[filepath.Base(dir)] {
+		return
+	}
+	ign, err := gitx.CheckIgnored(ctx, owner, []string{filepath.ToSlash(rel) + "/"})
+	if err != nil || len(ign) > 0 {
+		return
+	}
+	walkDirs(dir, 32, func(p string) bool {
+		if p != dir && (treeSkip[filepath.Base(p)] || hasGit(p)) {
+			return false
+		}
+		d.mu.Lock()
+		over := d.treeWatches >= d.budget
+		if !over {
+			d.treeWatches++
+		}
+		d.mu.Unlock()
+		if over {
+			return false
+		}
+		d.addWatch(p, owner, false)
+		return true
+	})
+}
+
+func (d *Daemon) mark(path, rel string, meta bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p := d.pending[path]
+	now := time.Now()
+	if p == nil {
+		p = &pend{first: now, paths: map[string]bool{}}
+		d.pending[path] = p
+	}
+	p.last = now
+	p.meta = p.meta || meta
+	if rel != "" && len(p.paths) < 256 {
+		p.paths[rel] = true
+	}
+}
+
+// firePending sends checkouts whose debounce window has closed to the workers.
+func (d *Daemon) firePending(ctx context.Context) {
+	now := time.Now()
+	var ready []string
+	var check []struct {
+		path  string
+		paths []string
+	}
+	d.mu.Lock()
+	if !d.fullAt.IsZero() && now.Sub(d.fullAt) >= d.Quiet {
+		d.fullAt = time.Time{}
+		d.requestFull()
+	}
+	for path, p := range d.pending {
+		if now.Sub(p.last) < d.Quiet && now.Sub(p.first) < d.MaxWait {
+			continue
+		}
+		delete(d.pending, path)
+		if p.meta || len(p.paths) >= 256 {
+			ready = append(ready, path)
+			continue
+		}
+		var ps []string
+		for r := range p.paths {
+			ps = append(ps, r)
+		}
+		check = append(check, struct {
+			path  string
+			paths []string
+		}{path, ps})
+	}
+	d.mu.Unlock()
+
+	// Working-tree-only changes: skip the status run if every touched path is
+	// gitignored (build output, logs, editor swap files in ignored dirs…).
+	for _, c := range check {
+		ign, err := gitx.CheckIgnored(ctx, c.path, c.paths)
+		if err == nil && len(ign) == len(c.paths) {
+			continue
+		}
+		ready = append(ready, c.path)
+	}
+	for _, p := range ready {
+		select {
+		case d.work <- p:
+		default:
+			d.requestFull() // queue overflow: fall back to one full scan
+		}
+	}
+}
+
+func (d *Daemon) worker(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case path := <-d.work:
+			d.collectOne(ctx, path)
+		}
+	}
+}
+
+func (d *Daemon) collectOne(ctx context.Context, path string) {
+	d.mu.Lock()
+	w := d.byPath[path]
+	d.mu.Unlock()
+	if w == nil {
+		return
+	}
+	if _, err := os.Stat(path); err != nil {
+		d.rescanSoon() // checkout vanished
+		return
+	}
+	res, err := d.coll.Collect(ctx, w.f)
+	if err != nil {
+		d.Log.Warn("collect", "path", path, "err", err)
+		return
+	}
+	n, err := QueueResult(d.St, res)
+	if err != nil {
+		d.Log.Error("queue", "err", err)
+		return
+	}
+	if n > 0 {
+		d.Log.Debug("changed", "path", path, "items", n)
+		d.kickFlush()
+	}
+	if d.OnIdle != nil {
+		d.OnIdle()
+	}
+}
+
+// --- server sync ---
+
+func (d *Daemon) kickFlush() {
+	select {
+	case d.flush <- struct{}{}:
+	default:
+	}
+}
+
+func (d *Daemon) syncLoop(ctx context.Context) {
+	if d.client == nil {
+		<-ctx.Done()
+		return
+	}
+	hb := time.NewTicker(d.HeartbeatEvery)
+	defer hb.Stop()
+	rec := time.NewTicker(d.ReconcileEvery)
+	defer rec.Stop()
+	backoff := time.Duration(0)
+	lastBeat := time.Now()
+	retry := (<-chan time.Time)(nil)
+
+	doFlush := func() {
+		if _, err := d.client.Flush(ctx, d.St); err != nil {
+			backoff = min(max(backoff*2, 5*time.Second), 10*time.Minute)
+			d.Log.Warn("upload failed; will retry", "in", backoff, "err", err, "queued", d.St.QueueDepth())
+			retry = time.After(backoff)
+			return
+		}
+		backoff, retry = 0, nil
+	}
+	reconcile := func() {
+		if n, err := d.client.Reconcile(ctx, d.St); err == nil && n > 0 {
+			d.Log.Info("server asked for checkouts again", "n", n)
+			doFlush()
+		}
+	}
+	doFlush()
+	reconcile()
+	d.heartbeat(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.flush:
+			if retry == nil {
+				doFlush()
+			}
+		case <-retry:
+			doFlush()
+		case <-rec.C:
+			reconcile()
+		case now := <-hb.C:
+			// A big gap between ticks means the machine slept: things may have
+			// changed without events (e.g. a drive was swapped). Rescan.
+			if now.Sub(lastBeat) > 3*d.HeartbeatEvery {
+				d.Log.Info("resumed from sleep; rescanning")
+				d.requestFull()
+			}
+			lastBeat = now
+			d.heartbeat(ctx)
+		}
+	}
+}
+
+func (d *Daemon) heartbeat(ctx context.Context) {
+	if _, err := d.client.Heartbeat(ctx, d.St, nil); err != nil {
+		var he *HTTPError
+		if errors.As(err, &he) && he.Status == 401 {
+			d.Log.Error("server rejected this device (revoked?). Re-enroll with rt enroll.")
+		}
+	}
+}
+
+func (d *Daemon) hintLoop(ctx context.Context) {
+	if d.client == nil {
+		<-ctx.Done()
+		return
+	}
+	for ctx.Err() == nil {
+		h, err := d.client.WaitHint(ctx)
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+			continue
+		}
+		if h == nil {
+			continue
+		}
+		if h.All {
+			d.requestFull()
+			continue
+		}
+		for _, k := range h.Rescan {
+			d.mu.Lock()
+			p := d.byKey[k]
+			d.mu.Unlock()
+			if p != "" {
+				d.mark(p, "", true)
+			}
+		}
+	}
+}
+
+// --- limits ---
+
+func treeWatchSupported() bool {
+	// fsnotify on macOS uses kqueue (one fd per file), which doesn't scale to
+	// whole working trees; there only .git metadata is watched for now.
+	return runtime.GOOS != "darwin"
+}
+
+// watchBudget is how many working-tree directory watches we allow ourselves:
+// a quarter of the user's inotify limit on Linux, leaving room for IDEs.
+func watchBudget() int {
+	if v := os.Getenv("RT_WATCH_BUDGET"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	if runtime.GOOS == "linux" {
+		if b, err := os.ReadFile("/proc/sys/fs/inotify/max_user_watches"); err == nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && n > 0 {
+				return n / 4
+			}
+		}
+		return 2048
+	}
+	return 16384
+}

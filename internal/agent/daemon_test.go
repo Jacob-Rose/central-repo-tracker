@@ -1,0 +1,134 @@
+package agent
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"repotracker/internal/fixtures"
+	"repotracker/internal/proto"
+)
+
+// pendingFor returns the latest queued snapshot for a checkout name.
+func pendingFor(t *testing.T, st *Store, name string) *proto.Snapshot {
+	t.Helper()
+	items, err := st.Pending(1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last *proto.Snapshot
+	for _, it := range items {
+		if it.Item.Snapshot != nil && it.Item.Snapshot.Name == name {
+			last = it.Item.Snapshot
+		}
+	}
+	return last
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestDaemonReactsToEvents(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	repo := fixtures.Clean(t, e.root, "watched")
+	fixtures.Write(t, filepath.Join(repo, ".gitignore"), "build/\n")
+	fixtures.Git(t, repo, "add", ".gitignore")
+	fixtures.Git(t, repo, "commit", "-qm", "ignore")
+	os.MkdirAll(filepath.Join(repo, "build"), 0o755)
+
+	d := NewDaemon(e.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	d.Coll = e.c
+	d.Quiet, d.MaxWait, d.BackstopEvery = 150*time.Millisecond, time.Second, 0
+	collects := make(chan struct{}, 100)
+	d.OnIdle = func() { collects <- struct{}{} }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = d.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	waitFor(t, "initial scan", func() bool { return pendingFor(t, e.st, "watched") != nil })
+
+	// Editing a tracked file is seen via the working-tree watch.
+	fixtures.Write(t, filepath.Join(repo, "README.md"), "changed\n")
+	waitFor(t, "unstaged edit", func() bool {
+		s := pendingFor(t, e.st, "watched")
+		return s != nil && s.Counts.Unstaged == 1
+	})
+
+	// Staging is a pure .git/index change.
+	fixtures.Git(t, repo, "add", "README.md")
+	waitFor(t, "staged", func() bool {
+		s := pendingFor(t, e.st, "watched")
+		return s != nil && s.Counts.Staged == 1 && s.Counts.Unstaged == 0
+	})
+
+	// A new file in a new subdirectory: the new dir gets a watch on the fly.
+	os.MkdirAll(filepath.Join(repo, "src", "deep"), 0o755)
+	time.Sleep(100 * time.Millisecond)
+	fixtures.Write(t, filepath.Join(repo, "src", "deep", "x.go"), "package x\n")
+	waitFor(t, "untracked in new dir", func() bool {
+		s := pendingFor(t, e.st, "watched")
+		return s != nil && s.Counts.Untracked == 1
+	})
+
+	// Commit: refs/heads change.
+	fixtures.Git(t, repo, "commit", "-qm", "edit")
+	waitFor(t, "commit", func() bool {
+		s := pendingFor(t, e.st, "watched")
+		return s != nil && s.Counts.Staged == 0 && strings.HasPrefix(s.Head.Branch, "main")
+	})
+
+	// Ignored output must not cause a collect.
+	drain(collects)
+	for i := 0; i < 5; i++ {
+		fixtures.Write(t, filepath.Join(repo, "build", "out.o"), strings.Repeat("x", i))
+	}
+	time.Sleep(600 * time.Millisecond)
+	if n := drain(collects); n != 0 {
+		t.Errorf("ignored writes triggered %d collects", n)
+	}
+
+	// A new clone appearing in the root is picked up.
+	fixtures.Clean(t, e.root, "newcomer")
+	waitFor(t, "new repo", func() bool { return pendingFor(t, e.st, "newcomer") != nil })
+
+	// A new linked worktree (agent style) is picked up via .git/worktrees.
+	wt := filepath.Join(t.TempDir(), "agent-wt")
+	fixtures.Git(t, repo, "worktree", "add", "-q", "-b", "claude/try", wt)
+	waitFor(t, "new worktree", func() bool {
+		items, _ := e.st.Pending(1000)
+		for _, it := range items {
+			if s := it.Item.Snapshot; s != nil && s.Kind == proto.KindLinkedWorktree && s.Head.Branch == "claude/try" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func drain(c chan struct{}) int {
+	n := 0
+	for {
+		select {
+		case <-c:
+			n++
+		default:
+			return n
+		}
+	}
+}

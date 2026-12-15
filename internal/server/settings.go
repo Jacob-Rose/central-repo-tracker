@@ -21,6 +21,7 @@ var settingOrder = []struct{ key, label, help, typ string }{
 	{"worktree_sprawl", "Flag this many worktrees of one repo on one device", "", "number"},
 	{"forge_poll_minutes", "Poll forges every (minutes)", "Webhooks make this nearly irrelevant.", "number"},
 	{"ntfy_url", "ntfy topic URL for push notifications", "e.g. https://ntfy.sh/my-secret-topic or your own ntfy server. Empty = off.", "url"},
+	{"public_url", "Public URL of this server", "Used for links in notifications, e.g. https://repos.example.lan", "url"},
 	{"notify_min", "Notify for", "alert = only the important things; warn = also warnings.", "text"},
 	{"webhook_secret", "Webhook secret", "Shared secret for GitHub/Gitea webhooks to /hooks/github and /hooks/gitea.", "text"},
 	{"ci_token", "CI token", "Bearer token the repo-tracker GitHub/Gitea action uses to post CI status.", "text"},
@@ -65,7 +66,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		if k == "notify_min" && v != "alert" && v != "warn" && v != "info" {
 			continue
 		}
-		if k == "ntfy_url" && v != "" {
+		if (k == "ntfy_url" || k == "public_url") && v != "" {
 			if u, err := url.Parse(v); err != nil || (u.Scheme != "https" && u.Scheme != "http") {
 				continue
 			}
@@ -75,8 +76,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.PostFormValue("gen") != "" {
-		_ = setSetting(ctx, s.DB, r.PostFormValue("gen"), randomToken(24))
+	if g := r.PostFormValue("gen"); g == "webhook_secret" || g == "ci_token" {
+		_ = setSetting(ctx, s.DB, g, randomToken(24))
 	}
 	s.Changed()
 	http.Redirect(w, r, "/settings?flash=Saved", http.StatusSeeOther)

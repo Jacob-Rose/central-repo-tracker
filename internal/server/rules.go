@@ -21,6 +21,7 @@ var settingDefaults = map[string]string{
 	"worktree_sprawl":     "8", // worktrees per repo per device
 	"notify_min":          "alert",
 	"ntfy_url":            "",
+	"public_url":          "",
 	"webhook_secret":      "",
 	"ci_token":            "",
 	"forge_poll_minutes":  "15",
