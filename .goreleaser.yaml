@@ -35,14 +35,14 @@ builds:
 archives:
   - id: rt
     ids: [rt]
-    name_template: "rt_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "rt_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
   - id: rtd
     ids: [rtd]
-    name_template: "rtd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "rtd_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
 
 nfpms:
@@ -50,6 +50,8 @@ nfpms:
     ids: [rt]
     package_name: repo-tracker
     description: Tracks git repos and uncommitted work across your machines.
+    homepage: https://github.com/Jacob-Rose/central-repo-tracker
+    maintainer: Jacob-Rose (https://github.com/Jacob-Rose)
     formats: [deb, rpm, archlinux]
     license: TBD
 

@@ -429,6 +429,12 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 			d.rescanSoon()
 			return
 		}
+		// Metadata of a linked worktree we don't know yet: the last rescan
+		// ran while `git worktree add` was still writing it. Look again.
+		if filepath.Base(filepath.Dir(dir)) == "worktrees" && !d.knownGitDir(dir) {
+			d.rescanSoon()
+			return
+		}
 		// New ref subdirectory (e.g. refs/heads/claude/): watch it too.
 		if ev.Has(fsnotify.Create) {
 			if fi, err := os.Stat(name); err == nil && fi.IsDir() {
@@ -460,6 +466,17 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 		}
 		d.mark(o, filepath.ToSlash(rel), false)
 	}
+}
+
+func (d *Daemon) knownGitDir(dir string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, w := range d.byPath {
+		if filepath.Clean(w.dirs.GitDir) == filepath.Clean(dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // affected decides which checkouts a git-metadata event touches. Ref changes

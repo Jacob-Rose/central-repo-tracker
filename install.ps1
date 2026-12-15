@@ -1,0 +1,33 @@
+# Install the latest rt (repo-tracker agent) for this user on Windows.
+#   irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
+# Installs to %LOCALAPPDATA%\Programs\rt and adds it to the user PATH.
+$ErrorActionPreference = 'Stop'
+$repo = if ($env:RT_UPDATE_REPO) { $env:RT_UPDATE_REPO } else { 'Jacob-Rose/central-repo-tracker' }
+$dir = if ($env:RT_INSTALL_DIR) { $env:RT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rt' }
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+$asset = "rt_windows_$arch.zip"
+$base = "https://github.com/$repo/releases/latest/download"
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("rt-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $tmp | Out-Null
+try {
+  Write-Host "Downloading $asset..."
+  Invoke-WebRequest -UseBasicParsing "$base/$asset" -OutFile "$tmp\$asset"
+  Invoke-WebRequest -UseBasicParsing "$base/checksums.txt" -OutFile "$tmp\checksums.txt"
+  $want = (Get-Content "$tmp\checksums.txt" | Where-Object { ($_ -split '\s+')[1] -eq $asset } | ForEach-Object { ($_ -split '\s+')[0] })
+  $got = (Get-FileHash -Algorithm SHA256 "$tmp\$asset").Hash.ToLower()
+  if (-not $want -or $want -ne $got) { throw "checksum mismatch for $asset; not installing" }
+  Expand-Archive -Path "$tmp\$asset" -DestinationPath "$tmp\x" -Force
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $exe = Join-Path $dir 'rt.exe'
+  if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }   # a running rt.exe can be renamed, not overwritten
+  Copy-Item "$tmp\x\rt.exe" $exe
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if (($userPath -split ';') -notcontains $dir) {
+    [Environment]::SetEnvironmentVariable('Path', "$userPath;$dir", 'User')
+    Write-Host "Added $dir to your PATH (open a new terminal)."
+  }
+  & $exe version
+  Write-Host "Next: rt enroll <server-url> <code>; rt roots add <dir>; rt service install"
+} finally {
+  Remove-Item -Recurse -Force $tmp
+}

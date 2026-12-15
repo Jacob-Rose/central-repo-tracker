@@ -33,10 +33,11 @@ pulls it on a schedule (`deploy/compose.nas.yml` + `deploy/nas-update.sh`).
 Open `http://<host>:8080`, log in, add forge tokens under **Forges**, and
 create an enrollment code under **Devices**.
 
-**Each machine** (Go 1.27+; prebuilt binaries come with tagged releases):
+**Each machine:**
 
 ```sh
-go install github.com/Jacob-Rose/central-repo-tracker/cmd/rt@latest
+curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh
+# Windows (PowerShell): irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
 rt enroll http://<host>:8080 XXXX-XXXX
 rt roots add ~/code                 # add every folder you keep repos in (removable drives too)
 rt status                           # what's dirty / unpushed right now, locally
@@ -58,7 +59,14 @@ rt daemon [--log file]      watcher + sync loop in the foreground
 rt service install|uninstall|status
 rt hooks install|uninstall|status
 rt mark <tool> | --clear    tag the current worktree as agent work
+rt update [--check]         install the latest release
 ```
+
+**Updates:** the daemon checks GitHub Releases daily and installs a newer
+version itself (checksum-verified, then restarts in place). `rt update`
+does it now, `rt update --check` only looks, and `rt config auto_update off`
+turns the automatic part off. Builds from `go install` are development
+builds and never update themselves.
 
 A repo can carry its own `.repo-tracker.yml` (`privacy:`, `ignore:`, `name:`);
 it can only lower privacy.

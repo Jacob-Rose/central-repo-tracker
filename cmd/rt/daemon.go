@@ -34,5 +34,15 @@ func cmdDaemon(ctx context.Context, st *agent.Store, args []string) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level}))
-	return agent.NewDaemon(st, log).Run(ctx)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	restart := false
+	go autoUpdate(ctx, st, log, func() { restart = true; cancel() })
+	err := agent.NewDaemon(st, log).Run(ctx)
+	if restart {
+		st.Close() // flush SQLite before the process image is replaced
+		return reexec()
+	}
+	return err
 }

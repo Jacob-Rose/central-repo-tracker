@@ -124,6 +124,7 @@ var configKeys = map[string]string{
 	"hide_paths":    "1 = send only folder names, never full paths",
 	"deny_extra":    "comma-separated extra deny patterns (e.g. *.sqlite,notes/*)",
 	"path_hash_key": "when set, file paths are sent as HMACs (set the same key on all your machines)",
+	"auto_update":   "off = the daemon won't install new releases by itself (default on)",
 }
 
 func cmdConfig(st *agent.Store, args []string) error {

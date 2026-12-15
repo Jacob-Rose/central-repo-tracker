@@ -32,6 +32,7 @@ Use:
   rt service install|uninstall|status run the daemon at login (systemd/launchd/Task Scheduler)
   rt hooks install|uninstall|status   global git hooks that tag agent work
   rt mark <tool> [--session id] | rt mark --clear   tag this worktree as agent work
+  rt update [--check]                 install the latest release (the daemon does this daily)
   rt version
 `
 
@@ -50,6 +51,8 @@ func main() {
 		fmt.Printf("rt %s\nschema v%d, %s/%s\n", version.String(), proto.SchemaVersion, runtime.GOOS, runtime.GOARCH)
 	case "help", "--help", "-h":
 		fmt.Print(usage)
+	case "update":
+		err = cmdUpdate(ctx, args[1:])
 	case "hook":
 		// Called by git; must be fast, silent and always succeed.
 		runHook(args[1:])
