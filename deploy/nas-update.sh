@@ -1,22 +1,58 @@
 #!/bin/sh
-# Pull the newest repo-tracker image and restart only if it changed.
+# Pull the newest repo-tracker image and recreate the container if it changed.
 # DSM: Control Panel → Task Scheduler → Create → Scheduled Task → User-defined
 # script, user root, every 15 minutes:
 #   sh /volume1/docker/repo-tracker/nas-update.sh
-# Costs one small registry request when nothing changed.
+#
+# It finds the running repo-tracker container and updates the compose
+# project it belongs to (whatever Container Manager named it and whatever
+# the compose file is called), so it works however the project was created.
 set -eu
-cd "$(dirname "$0")"
-FILE=compose.nas.yml
 export PATH="$PATH:/usr/local/bin"   # DSM keeps docker here
-if docker compose version >/dev/null 2>&1; then dc() { docker compose -f "$FILE" "$@"; }
-else dc() { docker-compose -f "$FILE" "$@"; }; fi
+cd "$(dirname "$0")"
+log() { echo "$(date '+%F %T') $*" | tee -a update.log; }
 
-before=$(dc images -q rtd 2>/dev/null || true)
-dc pull -q rtd
-dc up -d --remove-orphans rtd >/dev/null 2>&1
-after=$(dc images -q rtd 2>/dev/null || true)
+if docker compose version >/dev/null 2>&1; then COMPOSE="docker compose"; else COMPOSE="docker-compose"; fi
 
-if [ "$before" != "$after" ]; then
-  echo "$(date '+%F %T') updated repo-tracker: ${before:-none} -> $after" >> update.log
-  docker image prune -f >/dev/null 2>&1 || true
+# The container running a repo-tracker image, and its compose labels.
+cid=$(docker ps -a --format '{{.ID}} {{.Image}}' | awk '$2 ~ /repo-tracker/ {print $1; exit}')
+if [ -n "$cid" ]; then
+  label() { docker inspect -f "{{ index .Config.Labels \"$1\" }}" "$cid" 2>/dev/null || true; }
+  project=$(label com.docker.compose.project)
+  workdir=$(label com.docker.compose.project.working_dir)
+  files=$(label com.docker.compose.project.config_files)
+  image=$(docker inspect -f '{{.Config.Image}}' "$cid")
+  running=$(docker inspect -f '{{.Image}}' "$cid")
+else
+  project="" workdir="" files="" image="" running=""
 fi
+
+# Fall back to a compose file next to this script.
+if [ -z "$files" ]; then
+  for f in compose.nas.yml docker-compose.yml docker-compose.yaml compose.yaml compose.yml; do
+    [ -f "$f" ] && files="$PWD/$f" && break
+  done
+fi
+[ -n "$files" ] || { log "no repo-tracker container and no compose file here; nothing to update"; exit 1; }
+[ -n "$workdir" ] || workdir=$PWD
+
+args=""
+OLDIFS=$IFS; IFS=,
+for f in $files; do args="$args -f $f"; done
+IFS=$OLDIFS
+[ -n "$project" ] && args="$args -p $project"
+
+cd "$workdir"
+# shellcheck disable=SC2086
+$COMPOSE $args pull -q
+latest=""
+[ -n "$image" ] && latest=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null || true)
+
+if [ -n "$running" ] && [ "$running" = "$latest" ]; then
+  echo "$(date '+%F %T') up to date ($image)"
+  exit 0
+fi
+# shellcheck disable=SC2086
+$COMPOSE $args up -d
+log "updated ${project:-repo-tracker}: ${running:-none} -> ${latest:-new}"
+docker image prune -f >/dev/null 2>&1 || true

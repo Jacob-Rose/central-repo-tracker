@@ -47,6 +47,9 @@ Task → *User-defined script*. User `root`, every 15 minutes, command:
 sh /volume1/docker/repo-tracker/nas-update.sh
 ```
 
+It finds the running repo-tracker container and updates the project it belongs
+to, whatever Container Manager named it and whatever the compose file is called
+(Container Manager may require `docker-compose.yml`; renaming is fine).
 It pulls the image and recreates the container only when the image changed,
 then prunes the old one. Updates are logged to `update.log` next to the script.
 When nothing changed, the only cost is one small registry request. From
