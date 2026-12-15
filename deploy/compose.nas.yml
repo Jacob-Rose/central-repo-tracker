@@ -1,0 +1,31 @@
+# repo-tracker on a NAS, from a prebuilt image (no source, no build on the NAS).
+# Updates: deploy/nas-update.sh, run by DSM Task Scheduler (docs/synology.md).
+#
+# Put this file and a .env next to it, e.g. in /volume1/docker/repo-tracker:
+#   RT_IMAGE=ghcr.io/<you>/repo-tracker:main      (or git.example.lan/<you>/repo-tracker:main)
+#   RT_ADMIN_PASSWORD=<long password>
+services:
+  rtd:
+    image: ${RT_IMAGE:?set RT_IMAGE in .env}
+    restart: unless-stopped
+    environment:
+      RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}
+      # Any setting can be pinned here (overrides the UI):
+      # RT_PUBLIC_URL: https://repos.example.lan
+      # RT_NTFY_URL: https://ntfy.sh/your-secret-topic
+      # RT_WEBHOOK_SECRET: change-me
+      # RT_CI_TOKEN: change-me
+    volumes:
+      - rt-data:/data
+    ports:
+      - "${RT_PORT:-8080}:8080"
+    mem_limit: 128m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "/rtd", "healthcheck"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+
+volumes:
+  rt-data:

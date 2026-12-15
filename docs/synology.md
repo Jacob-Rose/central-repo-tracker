@@ -5,35 +5,62 @@ SQLite on a volume. Idle, it uses ~15–25 MB of RAM and no CPU; the compose
 file caps it at 128 MB and half a core. DSM 7.2+ with **Container Manager**
 is assumed (x86_64 or ARM64 models).
 
-## 1. Get the files onto the NAS
+## 1. Publish the image from CI (once)
 
-Copy this repository to a shared folder, e.g. `/volume1/docker/repo-tracker`
-(File Station upload, `git clone` over SSH, or a Synology Drive sync).
+Push this repo to GitHub or your Gitea/Forgejo. `.github/workflows/image.yml`
+then builds the image for amd64 and arm64 on every push to `main` (after the
+tests pass) and pushes it to a registry:
 
-## 2. Create the project
+| Host | Image | Setup |
+|---|---|---|
+| GitHub | `ghcr.io/<you>/repo-tracker:main` | none |
+| Gitea/Forgejo | `<gitea-host>/<you>/repo-tracker:main` | repo variable `REGISTRY=<gitea-host>`, secret `REGISTRY_TOKEN` (token with `write:package`), and an Actions runner with Docker |
 
-Container Manager → **Project** → **Create**:
+Tags: `:main` follows the main branch, `:sha-<commit>` pins one build,
+and a `v1.2.3` git tag also publishes `:1.2.3` and `:latest`.
 
-- **Project name:** `repo-tracker`
-- **Path:** `/volume1/docker/repo-tracker/deploy`
-- **Source:** "Use existing docker-compose.yml"
+If the package is private, log the NAS in once (SSH as an admin, `sudo -i`):
 
-Before starting, edit the environment block (or create `deploy/.env`):
+```sh
+docker login ghcr.io -u <you>          # password: a token with read:packages
+# or: docker login <gitea-host> -u <you>
+```
+
+## 2. Set up the NAS (once)
+
+Create `/volume1/docker/repo-tracker` and put two files from `deploy/` in it,
+`compose.nas.yml` and `nas-update.sh`, plus a `.env`:
 
 ```
+RT_IMAGE=ghcr.io/<you>/repo-tracker:main
 RT_ADMIN_PASSWORD=<a long password>
 ```
 
-Start it. The first start builds the image on the NAS (a few minutes on
-slower models; it needs ~1 GB free RAM while compiling). If you'd rather not
-build on the NAS, build on any machine with Docker and import it:
+Container Manager → **Project** → **Create**, path
+`/volume1/docker/repo-tracker`, source "Use existing docker-compose.yml",
+and pick `compose.nas.yml`. (Or over SSH: `docker compose -f compose.nas.yml up -d`.)
+
+**Auto-update:** Control Panel → **Task Scheduler** → Create → Scheduled
+Task → *User-defined script*. User `root`, every 15 minutes, command:
 
 ```sh
-docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t repo-tracker:latest -o type=docker,dest=repo-tracker.tar .
-# Container Manager → Image → Import → repo-tracker.tar, then remove the build: section from the compose file
+sh /volume1/docker/repo-tracker/nas-update.sh
 ```
 
-(`--platform linux/arm64` for ARM models; check *Control Panel → Info Center*.)
+It pulls the image and recreates the container only when the image changed,
+then prunes the old one. Updates are logged to `update.log` next to the script.
+When nothing changed, the only cost is one small registry request. From
+`git push` to running on the NAS takes the CI build time plus up to one interval.
+
+To pin a version instead of following `main`, set `RT_IMAGE=…:1.2.3` (or
+`:latest` for releases only).
+
+### Without a registry (build on the NAS)
+
+Copy the whole repository to the NAS and create the project from
+`deploy/docker-compose.yml`, which builds from source (a few minutes, ~1 GB
+RAM while compiling). Updating means copying the new source and running
+**Action → Build** again.
 
 ## 3. Reach it
 
@@ -92,6 +119,7 @@ overrides the value from the UI at every start:
 
 ## Updating
 
-Pull the new source into the folder, then Container Manager → Project →
-**Action → Build** (or Stop, then Start with "rebuild"). Migrations run
-automatically on start; the database is backward compatible within v1.
+Automatic with the scheduled task above. To update right away, run the
+task by hand (Task Scheduler → Run) or `sh nas-update.sh` over SSH.
+Migrations run on start; the database is backward compatible within v1.
+To roll back, set `RT_IMAGE` to an older `:sha-<commit>` tag and run the script.

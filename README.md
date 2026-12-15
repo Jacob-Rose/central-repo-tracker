@@ -27,6 +27,9 @@ Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 RT_ADMIN_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
+For auto-deploy, CI publishes an image on every push to `main` and the NAS
+pulls it on a schedule (`deploy/compose.nas.yml` + `deploy/nas-update.sh`).
+
 Open `http://<host>:8080`, log in, add forge tokens under **Forges**, and
 create an enrollment code under **Devices**.
 
