@@ -98,3 +98,19 @@ func setSetting(ctx context.Context, db *sql.DB, k, v string) error {
 	_, err := db.ExecContext(ctx, `INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v)
 	return err
 }
+
+// SettingsFromEnv lets a deployment pin settings via environment variables
+// (RT_NTFY_URL, RT_WEBHOOK_SECRET, RT_CI_TOKEN, RT_PUBLIC_URL, …): any
+// RT_<KEY> matching a setting is written at startup, overriding the UI.
+func SettingsFromEnv(ctx context.Context, db *sql.DB, getenv func(string) string) ([]string, error) {
+	var set []string
+	for k := range settingDefaults {
+		if v := getenv("RT_" + strings.ToUpper(k)); v != "" {
+			if err := setSetting(ctx, db, k, v); err != nil {
+				return set, err
+			}
+			set = append(set, k)
+		}
+	}
+	return set, nil
+}

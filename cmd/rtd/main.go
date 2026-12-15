@@ -81,6 +81,11 @@ func run(log *slog.Logger) error {
 		log.Info("migrations applied", "files", applied)
 	}
 
+	if keys, err := server.SettingsFromEnv(ctx, db, os.Getenv); err != nil {
+		return err
+	} else if len(keys) > 0 {
+		log.Info("settings from environment", "keys", keys)
+	}
 	pw := os.Getenv("RT_ADMIN_PASSWORD")
 	if pw == "" {
 		pw, err = generatedPassword(dataDir)

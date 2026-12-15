@@ -14,8 +14,11 @@ services:
     restart: unless-stopped
     environment:
       RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}   # empty: generated, see logs / data/admin-password
-      # RT_WEBHOOK_SECRET: change-me              # for GitHub/Gitea webhooks
-      # RT_NTFY_URL: https://ntfy.sh/your-topic   # push notifications
+      # Any setting can be pinned here (overrides the UI), see docs/synology.md:
+      # RT_PUBLIC_URL: https://repos.example.lan
+      # RT_NTFY_URL: https://ntfy.sh/your-secret-topic
+      # RT_WEBHOOK_SECRET: change-me
+      # RT_CI_TOKEN: change-me
     volumes:
       # Named volume: Docker creates it with the right owner (the container
       # runs as uid 65532). To use a shared folder instead, e.g.

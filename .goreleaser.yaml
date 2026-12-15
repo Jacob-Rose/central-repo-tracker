@@ -1,4 +1,4 @@
-# goreleaser v2. Packages for AUR, Homebrew, scoop/winget get added in Phase 6.
+# goreleaser v2: agent archives + deb/rpm/pkg.tar.zst, server binaries. Run by .github/workflows/release.yml on v* tags.
 version: 2
 project_name: repo-tracker
 

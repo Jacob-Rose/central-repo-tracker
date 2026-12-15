@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"text/template"
+)
+
+// rt service: run `rt daemon` at login as the current user. No root, no
+// system service: the agent only needs to read your own repos.
+
+const serviceName = "repo-tracker"
+
+var systemdUnit = template.Must(template.New("").Parse(`[Unit]
+Description=repo-tracker agent (watches your git checkouts)
+After=network-online.target
+
+[Service]
+ExecStart={{.Exe}} daemon
+Restart=on-failure
+RestartSec=30
+{{- range .Env}}
+Environment={{.}}
+{{- end}}
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=200M
+
+[Install]
+WantedBy=default.target
+`))
+
+var launchdPlist = template.Must(template.New("").Parse(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.repo-tracker.agent</string>
+  <key>ProgramArguments</key>
+  <array><string>{{.Exe}}</string><string>daemon</string><string>--log</string><string>{{.Log}}</string></array>
+  {{- if .Env}}
+  <key>EnvironmentVariables</key>
+  <dict>{{range .EnvKV}}<key>{{.K}}</key><string>{{.V}}</string>{{end}}</dict>
+  {{- end}}
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+</dict>
+</plist>
+`))
+
+type svcData struct {
+	Exe, Log string
+	Env      []string
+	EnvKV    []struct{ K, V string }
+}
+
+func serviceData() (svcData, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return svcData{}, err
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	d := svcData{Exe: exe}
+	// Carry over settings that change where state lives.
+	for _, k := range []string{"RT_HOME", "XDG_STATE_HOME"} {
+		if v := os.Getenv(k); v != "" {
+			d.Env = append(d.Env, k+"="+v)
+			d.EnvKV = append(d.EnvKV, struct{ K, V string }{k, v})
+		}
+	}
+	return d, nil
+}
+
+func run(name string, args ...string) error {
+	out, err := exec.Command(name, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func cmdService(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: rt service install|uninstall|status")
+	}
+	d, err := serviceData()
+	if err != nil {
+		return err
+	}
+	home, _ := os.UserHomeDir()
+	switch runtime.GOOS {
+	case "linux":
+		unit := filepath.Join(home, ".config", "systemd", "user", serviceName+".service")
+		switch args[0] {
+		case "install":
+			if err := writeTemplate(unit, systemdUnit, d); err != nil {
+				return err
+			}
+			if err := run("systemctl", "--user", "daemon-reload"); err != nil {
+				return err
+			}
+			if err := run("systemctl", "--user", "enable", "--now", serviceName); err != nil {
+				return err
+			}
+			fmt.Printf("Installed %s and started it.\nLogs: journalctl --user -u %s -f\n", unit, serviceName)
+			fmt.Println("To keep it running while logged out: loginctl enable-linger $USER")
+			return nil
+		case "uninstall":
+			_ = run("systemctl", "--user", "disable", "--now", serviceName)
+			if err := os.Remove(unit); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			_ = run("systemctl", "--user", "daemon-reload")
+			fmt.Println("Removed.")
+			return nil
+		case "status":
+			out, _ := exec.Command("systemctl", "--user", "status", "--no-pager", "-n", "5", serviceName).CombinedOutput()
+			fmt.Print(string(out))
+			return nil
+		}
+	case "darwin":
+		plist := filepath.Join(home, "Library", "LaunchAgents", "dev.repo-tracker.agent.plist")
+		d.Log = filepath.Join(home, "Library", "Logs", "repo-tracker.log")
+		domain := fmt.Sprintf("gui/%d", os.Getuid())
+		switch args[0] {
+		case "install":
+			_ = run("launchctl", "bootout", domain, plist)
+			if err := writeTemplate(plist, launchdPlist, d); err != nil {
+				return err
+			}
+			if err := run("launchctl", "bootstrap", domain, plist); err != nil {
+				return err
+			}
+			fmt.Printf("Installed %s.\nLogs: %s\n", plist, d.Log)
+			return nil
+		case "uninstall":
+			_ = run("launchctl", "bootout", domain, plist)
+			if err := os.Remove(plist); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			fmt.Println("Removed.")
+			return nil
+		case "status":
+			out, _ := exec.Command("launchctl", "print", domain+"/dev.repo-tracker.agent").CombinedOutput()
+			fmt.Print(string(out))
+			return nil
+		}
+	case "windows":
+		logDir := os.Getenv("LOCALAPPDATA")
+		if logDir == "" {
+			logDir = home
+		}
+		d.Log = filepath.Join(logDir, "repo-tracker", "daemon.log")
+		switch args[0] {
+		case "install":
+			// Hidden window via conhost --headless (Windows 10 1809+).
+			tr := fmt.Sprintf(`conhost.exe --headless "%s" daemon --log "%s"`, d.Exe, d.Log)
+			if err := run("schtasks", "/Create", "/F", "/TN", serviceName, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", tr); err != nil {
+				return err
+			}
+			_ = run("schtasks", "/Run", "/TN", serviceName)
+			fmt.Printf("Installed scheduled task %q (runs at logon).\nLogs: %s\n", serviceName, d.Log)
+			return nil
+		case "uninstall":
+			_ = run("schtasks", "/End", "/TN", serviceName)
+			if err := run("schtasks", "/Delete", "/F", "/TN", serviceName); err != nil {
+				return err
+			}
+			fmt.Println("Removed.")
+			return nil
+		case "status":
+			out, _ := exec.Command("schtasks", "/Query", "/TN", serviceName, "/V", "/FO", "LIST").CombinedOutput()
+			fmt.Print(string(out))
+			return nil
+		}
+	default:
+		return fmt.Errorf("rt service isn't supported on %s; run rt daemon from your init system", runtime.GOOS)
+	}
+	return fmt.Errorf("usage: rt service install|uninstall|status")
+}
+
+func writeTemplate(path string, t *template.Template, d svcData) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	var b strings.Builder
+	if err := t.Execute(&b, d); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
+}

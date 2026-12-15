@@ -1,34 +1,82 @@
 # repo-tracker
 
-Tracks every repo you own across forges (GitHub, Gitea/Forgejo) and across every
-machine you work on, including uncommitted, staged, stashed and unpushed work and
-agent worktrees. Privacy comes first: by default only metadata leaves a machine.
+Tracks every repo you own across forges (GitHub, Gitea/Forgejo) and across
+every machine you work on: uncommitted, staged, stashed and unpushed work,
+branches that exist only on one laptop, and the worktrees coding agents leave
+behind. So "did I forget to commit that on the other machine?" has an answer.
 
-- Plan: [PLAN.md](PLAN.md)
-- Sync and watcher design: [docs/sync-design.md](docs/sync-design.md)
+- **Agent (`rt`)** on each machine: an event-driven watcher (inotify /
+  FSEvents-via-kqueue / ReadDirectoryChangesW through fsnotify) that runs
+  `git status` only for the checkout that changed. Idle CPU is zero.
+- **Server (`rtd`)**: one small container with SQLite, built for a NAS
+  (~20 MB RAM idle). Server-rendered UI with live updates, forge sync, an
+  attention inbox, ntfy push notifications, webhooks, and CI subscriptions.
+- **Privacy first**: by default only metadata leaves a machine (counts,
+  branch names, ahead/behind). File paths and line stats are opt-in per root
+  or repo; secrets-looking paths are never sent; paths can be HMAC-hashed.
+  Run `rt preview` to see exactly what would be sent.
+
+Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
+[Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md)
+
+## Quick start
+
+**Server** (Docker / Synology Container Manager, see [docs/synology.md](docs/synology.md)):
+
+```sh
+RT_ADMIN_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+Open `http://<host>:8080`, log in, add forge tokens under **Forges**, and
+create an enrollment code under **Devices**.
+
+**Each machine:**
+
+```sh
+rt enroll http://<host>:8080 XXXX-XXXX
+rt roots add ~/code                 # add every folder you keep repos in (removable drives too)
+rt status                           # what's dirty / unpushed right now, locally
+rt service install                  # watcher at login (systemd --user / launchd / Task Scheduler)
+rt hooks install                    # optional: tag commits made by coding agents (git ≥ 2.54)
+```
+
+## Agent commands
+
+```
+rt roots add <path> [--privacy meta|paths|stats]   rt roots list | remove <path>
+rt ignore <path>            never report this repo/folder
+rt privacy <path> <level>   per-repo override
+rt config [key [value]]     hide_paths, deny_extra, path_hash_key
+rt status [--all]           every tracked checkout (scans now)
+rt preview [<name>]         exactly what would be sent
+rt sync                     scan once, upload, exit
+rt daemon [--log file]      watcher + sync loop in the foreground
+rt service install|uninstall|status
+rt hooks install|uninstall|status
+rt mark <tool> | --clear    tag the current worktree as agent work
+```
+
+A repo can carry its own `.repo-tracker.yml` (`privacy:`, `ignore:`, `name:`);
+it can only lower privacy.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `cmd/rt` | Agent + CLI, installed on every machine (Go, no cgo) |
+| `cmd/rt` | Agent + CLI (Go, no cgo; Linux, macOS, Windows) |
 | `cmd/rtd` | Server |
-| `internal/proto` | Wire protocol: snapshot schema v1, request/response types. The contract between `rt` and `rtd` |
-| `internal/server` | HTTP handlers, embedded SQL migrations, placeholder web UI |
-| `deploy/` | Dockerfile + docker-compose (server + Postgres 18) |
+| `internal/proto` | Wire protocol (snapshot schema v1): the contract between `rt` and `rtd` |
+| `internal/gitx` | git plumbing: porcelain v2 status, refs, worktrees, remotes |
+| `internal/agent` | Discovery, collection, privacy filter, outbox, daemon, agent detection |
+| `internal/forge` | GitHub and Gitea/Forgejo API clients |
+| `internal/server` | HTTP API, SQLite migrations, rules, UI templates |
+| `deploy/` | Dockerfile + docker-compose |
+| `action.yml` | CI reporting action (GitHub + Gitea Actions) |
 
 ## Develop
 
 ```sh
 make            # fmt, vet, test, build → bin/rt, bin/rtd
-make cross      # check every shipped OS/arch builds without cgo
-RT_TEST_DATABASE_URL=postgres://… go test ./...   # also runs the DB tests (wipes that DB)
-```
-
-## Run the server
-
-```sh
-cp deploy/.env.example deploy/.env   # set RT_DB_PASSWORD
-make up                              # docker compose up -d --build
-curl localhost:8080/healthz
+make cross      # every shipped OS/arch builds without cgo
+make run-server # rtd on :8080 with ./data, password "dev"
 ```

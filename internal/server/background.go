@@ -15,7 +15,6 @@ type ForgeRepo struct {
 	PushedAt                           int64
 }
 
-
 func hintAll() proto.Hint { return proto.Hint{All: true} }
 
 func (s *Server) background(ctx context.Context) {

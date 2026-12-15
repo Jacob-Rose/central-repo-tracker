@@ -28,8 +28,8 @@ Use:
   rt status [--all]                   every tracked checkout (scans now)
   rt preview [<name>]                 exactly what would be sent to the server
   rt sync                             scan once and upload, then exit
-  rt daemon                           run the watcher + sync loop (foreground)
-  rt service install|uninstall        run the daemon at login
+  rt daemon [--log file]              run the watcher + sync loop (foreground)
+  rt service install|uninstall|status run the daemon at login (systemd/launchd/Task Scheduler)
   rt hooks install|uninstall|status   global git hooks that tag agent work
   rt mark <tool> [--session id] | rt mark --clear   tag this worktree as agent work
   rt version
@@ -97,9 +97,9 @@ func dispatch(ctx context.Context, st *agent.Store, args []string) error {
 	case "sync":
 		return cmdSync(ctx, st)
 	case "daemon":
-		return cmdDaemon(ctx, st)
+		return cmdDaemon(ctx, st, args[1:])
 	case "service":
-		return cmdService(args[1:])
+		return cmdService(ctx, args[1:])
 	case "hooks":
 		return cmdHooks(ctx, args[1:])
 	case "mark":

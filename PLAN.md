@@ -302,36 +302,37 @@ Each phase can be shipped and used on its own.
 Monorepo (`/agent`, `/server`, `/web`, `/proto`), versioned snapshot schema,
 `docker-compose.yml` (server + Postgres), CI, goreleaser config.
 
-**Phase 1: Forge inventory**
+**Phase 1: Forge inventory** ✅ done
 GitHub and Gitea adapters, account linking, polled sync of repos and branches, and a list
 UI showing every repo across forges, de-duplicated. *This is already useful.*
 
-**Phase 2: Agent v1, branch tracking** ← your "step one"
+**Phase 2: Agent v1, branch tracking** ✅ done
 Discovery, enrollment, `rt status`, periodic reporting of branches, HEAD, upstream and
 local-only branches. Server-side compare against forge heads. Matrix view.
 **Worktree discovery goes in from day one** (`kind`, `parent_checkout_id`, discovery
 via `git worktree list`). It's cheap now and painful to retrofit into the data model.
 
-**Phase 3: Working-tree state**
+**Phase 3: Working-tree state** ✅ done
 Staged/unstaged/untracked/conflicts, stash, in-progress operations, `dirty_since`,
 privacy levels, deny list, `rt preview`, Attention inbox. Includes per-worktree state:
 locked, prunable, missing, merged/pushed.
 
-**Phase 4: Real time**
+**Phase 4: Real time** ✅ done (digest e-mails not built; ntfy only)
 fsnotify on `.git` plus debounced status, including `.git/worktrees/` and each
 worktree's own metadata. Event coalescing for agent churn. Webhooks (GitHub App, Gitea
 system hook), SSE live UI, notifications and digest.
 
-**Phase 4.5: Agent awareness**
+**Phase 4.5: Agent awareness** ✅ done (config-based global hooks instead of sample hooks; PR tagging not built)
 Detectors file (path, branch prefix, commit trailer, marker), `rt mark` and sample
 hooks, forge-side tagging of agent branches and PRs, Agent work view, the abandoned /
 missing / safe-to-clean / sprawl rules.
 
-**Phase 5: Subscriptions and CI**
+**Phase 5: Subscriptions and CI** ✅ done
 `repo-tracker/report` action (works on both GitHub and Gitea Actions),
 `.repo-tracker.yml`, CI status in the UI.
 
-**Phase 6: Polish**
+**Phase 6: Polish** partly done: `rt service` (systemd/launchd/Task Scheduler), Synology guide,
+release workflow (multi-arch image + goreleaser). Still open:
 Packages for every OS, a Tauri tray app ("3 repos need attention"), roaming-volume
 support, "open in editor" deep links, other forges, and maybe encrypted content snapshots.
 
