@@ -2,7 +2,7 @@
 
 The server (`rtd`) is a single static Go binary in a distroless image with
 SQLite on a volume. Idle, it uses ~15–25 MB of RAM and no CPU; the compose
-file caps it at 128 MB and half a core. DSM 7.2+ with **Container Manager**
+file caps its memory at 128 MB (no CPU cap: DSM kernels can't enforce one). DSM 7.2+ with **Container Manager**
 is assumed (x86_64 or ARM64 models).
 
 ## 1. Publish the image from CI (once)
