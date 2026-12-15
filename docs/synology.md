@@ -40,6 +40,11 @@ Container Manager → **Project** → **Create**, path
 `/volume1/docker/repo-tracker`, source "Use existing docker-compose.yml",
 and pick `compose.nas.yml`. (Or over SSH: `docker compose -f compose.nas.yml up -d`.)
 
+**Update by hand:** Container Manager → Project → repo-tracker →
+**Action → Build** (or Stop, then Start). Thanks to `pull_policy: always` in
+the compose file, that pulls the newest image and recreates the container.
+No SSH needed.
+
 **Auto-update:** Control Panel → **Task Scheduler** → Create → Scheduled
 Task → *User-defined script*. User `root`, every 15 minutes, command:
 
@@ -122,7 +127,8 @@ overrides the value from the UI at every start:
 
 ## Updating
 
-Automatic with the scheduled task above. To update right away, run the
-task by hand (Task Scheduler → Run) or `sh nas-update.sh` over SSH.
+Automatic with the scheduled task above. To update right away: Container
+Manager → Project → **Action → Build**, or Task Scheduler → **Run**.
+Check what's running at `http://<nas>:8080/version` (the commit).
 Migrations run on start; the database is backward compatible within v1.
 To roll back, set `RT_IMAGE` to an older `:sha-<commit>` tag and run the script.

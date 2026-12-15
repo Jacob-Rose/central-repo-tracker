@@ -7,6 +7,10 @@
 services:
   rtd:
     image: ${RT_IMAGE:?set RT_IMAGE in .env}
+    # Always check the registry on start, so Container Manager's
+    # Project → Action → Build (or Stop/Start) picks up the newest image.
+    # Without this, compose reuses the local copy of :main forever.
+    pull_policy: always
     restart: unless-stopped
     environment:
       RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}
