@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
 // DefaultDeny lists paths whose names never leave the machine, at any privacy

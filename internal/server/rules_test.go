@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Jacob-Rose/repo-tracker/internal/fixtures"
-	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
 func openItems(t *testing.T, h *harness) map[string]string {

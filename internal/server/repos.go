@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
 // applySnapshot upserts one checkout. Returns whether anything changed.

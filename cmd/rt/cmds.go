@@ -11,8 +11,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/Jacob-Rose/repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
 func absPath(p string) (string, error) {

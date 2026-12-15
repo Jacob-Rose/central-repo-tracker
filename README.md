@@ -36,7 +36,7 @@ create an enrollment code under **Devices**.
 **Each machine** (Go 1.27+; prebuilt binaries come with tagged releases):
 
 ```sh
-go install github.com/Jacob-Rose/repo-tracker/cmd/rt@latest
+go install github.com/Jacob-Rose/central-repo-tracker/cmd/rt@latest
 rt enroll http://<host>:8080 XXXX-XXXX
 rt roots add ~/code                 # add every folder you keep repos in (removable drives too)
 rt status                           # what's dirty / unpushed right now, locally

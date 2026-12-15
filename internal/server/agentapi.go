@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Jacob-Rose/repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
 const maxBody = 8 << 20 // 8 MiB decompressed

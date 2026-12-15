@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Jacob-Rose/repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
 )
 
 func cmdEnroll(ctx context.Context, st *agent.Store, args []string) error {

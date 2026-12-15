@@ -1,4 +1,4 @@
-module github.com/Jacob-Rose/repo-tracker
+module github.com/Jacob-Rose/central-repo-tracker
 
 go 1.27.0
 
