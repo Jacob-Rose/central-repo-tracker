@@ -193,6 +193,11 @@ func (c *Client) Heartbeat(ctx context.Context, st *Store, roots []string) (*pro
 		DeviceID: c.DeviceID, SentAt: time.Now().Unix(), AgentVersion: version.Version,
 		RootsMounted: roots, QueueDepth: st.QueueDepth(),
 	}, &resp)
+	if err == nil {
+		if changed, serr := st.SetOwners(resp.Owners); serr == nil && changed {
+			st.ConfigChanged() // which submodules count as ours changed: rescan
+		}
+	}
 	return &resp, err
 }
 

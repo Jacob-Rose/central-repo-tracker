@@ -39,3 +39,36 @@ func TestEnrollRecordsVersionAndNeverConnected(t *testing.T) {
 		t.Fatal("a device that sent a heartbeat is not 'never connected'")
 	}
 }
+
+// The heartbeat hands agents the user's forge namespaces (login, opted-in
+// orgs, under every host name), and the agent keeps them for discovery.
+func TestHeartbeatSendsOwners(t *testing.T) {
+	h := newHarness(t)
+	d := h.device("a", proto.PrivacyPaths)
+	db := h.srv.DB
+	res, err := db.Exec(`INSERT INTO forge_accounts (kind, base_url, host, username, token_enc, created_at) VALUES ('gitea', 'https://git.home.lan', 'git.home.lan', 'Me', x'', 0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, _ := res.LastInsertId()
+	for _, q := range []string{
+		`INSERT INTO forge_host_aliases (account_id, host, source) VALUES (?, 'nas.tail', 'user')`,
+		`INSERT INTO forge_account_owners (account_id, owner, include, repos) VALUES (?, 'Games', 1, 3)`,
+		`INSERT INTO forge_account_owners (account_id, owner, include, repos) VALUES (?, 'notmine', 0, 5)`,
+	} {
+		if _, err := db.Exec(q, acc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, err := d.cl.Heartbeat(context.Background(), d.st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "git.home.lan/games,git.home.lan/me,nas.tail/games,nas.tail/me"
+	if got := strings.Join(resp.Owners, ","); got != want {
+		t.Fatalf("owners = %s, want %s", got, want)
+	}
+	if got := strings.Join(d.st.Owners(), ","); got != want {
+		t.Fatalf("agent stored owners = %s, want %s", got, want)
+	}
+}

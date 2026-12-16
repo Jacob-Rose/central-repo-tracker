@@ -85,7 +85,7 @@ func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bo
 
 	// A root must be a git checkout or contain some: otherwise it's almost
 	// certainly a typo or the wrong folder.
-	repos := agent.Discover(ctx, []agent.Root{{Path: p, Privacy: level}}).Checkouts
+	repos := agent.Discover(ctx, []agent.Root{{Path: p, Privacy: level}}, st.Owners()).Checkouts
 	if len(repos) == 0 {
 		return fmt.Errorf("no git repositories in %s (a root must be a repo or a folder of repos)", p)
 	}
@@ -194,23 +194,42 @@ func within(p, dir string) bool {
 }
 
 func describeRepos(root string, repos []agent.Found) string {
-	if len(repos) == 1 && repos[0].Path == root {
-		return "a git repository"
-	}
-	names := make([]string, 0, len(repos))
-	for _, r := range repos {
-		n, err := filepath.Rel(root, r.Path)
+	rel := func(p string) string {
+		n, err := filepath.Rel(root, p)
 		if err != nil || strings.HasPrefix(n, "..") {
-			n = r.Path
+			return p
 		}
-		names = append(names, n)
+		return n
+	}
+	var top, subs []string
+	for _, r := range repos {
+		if r.Super != "" {
+			subs = append(subs, rel(r.Path))
+		} else {
+			top = append(top, rel(r.Path))
+		}
 	}
 	const show = 6
-	s := fmt.Sprintf("%d git %s", len(repos), plural(len(repos), "repository", "repositories"))
-	if len(names) > show {
-		return fmt.Sprintf("%s (%s, … and %d more)", s, strings.Join(names[:show], ", "), len(names)-show)
+	list := func(names []string) string {
+		if len(names) > show {
+			return fmt.Sprintf("%s, … and %d more", strings.Join(names[:show], ", "), len(names)-show)
+		}
+		return strings.Join(names, ", ")
 	}
-	return fmt.Sprintf("%s (%s)", s, strings.Join(names, ", "))
+	var s string
+	if len(top) == 1 && top[0] == "." {
+		s = "a git repository"
+	} else {
+		s = fmt.Sprintf("%d git %s (%s)", len(top), plural(len(top), "repository", "repositories"), list(top))
+	}
+	if len(subs) > 0 {
+		if len(subs) == 1 {
+			s += fmt.Sprintf(", plus your submodule %s", subs[0])
+		} else {
+			s += fmt.Sprintf(", plus %d of your submodules (%s)", len(subs), list(subs))
+		}
+	}
+	return s
 }
 
 func plural(n int, one, many string) string {

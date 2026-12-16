@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
@@ -268,7 +269,59 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if now-prev > int64(StaleAfter/time.Second) {
 		s.Changed() // device came back from stale
 	}
-	writeJSON(w, http.StatusOK, proto.HeartbeatResponse{ServerTime: now, MinSchema: proto.SchemaVersion - 1})
+	owners, err := s.userOwners(r.Context())
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, proto.HeartbeatResponse{ServerTime: now, MinSchema: proto.SchemaVersion - 1, Owners: owners})
+}
+
+// userOwners lists the user's own namespaces as lowercase "host/owner": each
+// forge account's login and the other owners opted in for it, under the
+// forge's host and every alias of it. Agents use it to pick which submodules
+// to track.
+func (s *Server) userOwners(ctx context.Context) ([]string, error) {
+	accs, err := s.forgeAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	aliases, err := s.forgeAliases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	owners, err := s.forgeOwners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range accs {
+		var names []string
+		if a.Username != "" {
+			names = append(names, strings.ToLower(a.Username))
+		}
+		for _, o := range owners[a.ID] {
+			if o.Include {
+				names = append(names, strings.ToLower(o.Name))
+			}
+		}
+		hosts := []string{a.Host}
+		for _, al := range aliases[a.ID] {
+			hosts = append(hosts, al.Host)
+		}
+		for _, h := range hosts {
+			for _, n := range names {
+				k := strings.ToLower(h) + "/" + n
+				if h != "" && !seen[k] {
+					seen[k] = true
+					out = append(out, k)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // handleEvents long-polls for rescan hints. Doubles as a liveness signal.

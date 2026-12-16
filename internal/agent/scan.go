@@ -42,7 +42,7 @@ func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, di
 	if err != nil {
 		return nil, err
 	}
-	d := Discover(ctx, roots)
+	d := Discover(ctx, roots, st.Owners())
 
 	rep := &ScanReport{Discovery: d, Found: d.Checkouts}
 	if discovered != nil {

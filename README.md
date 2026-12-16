@@ -81,6 +81,14 @@ that no longer exists shows as `[missing]` in `rt roots list` (unless it may
 be an unplugged drive), its repos are reported deleted, and the next `rt add`
 drops it. Moved a folder? `rt add` it in the new place.
 
+**Submodules:** an initialized submodule whose remote is yours is tracked
+like any other checkout (unpushed commits, dirty files and all). "Yours"
+means under a namespace the server knows from your forges: your login on
+each forge (by any of its host names) and the other owners you opted in to.
+Before the server has told the agent (or with no forge connected), a
+submodule counts as yours when it shares its superproject's host and owner.
+Third-party submodules stay a single dirty entry in their parent.
+
 A repo can carry its own `.repo-tracker.yml` (`privacy:`, `ignore:`, `name:`);
 it can only lower privacy.
 
