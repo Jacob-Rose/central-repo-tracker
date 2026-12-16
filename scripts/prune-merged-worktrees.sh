@@ -1,48 +1,88 @@
 #!/bin/sh
-# Remove worktrees (and their branches) whose work has landed on main.
+# Remove worktrees (and their branches) that hold nothing that isn't on main.
 #
-# A branch counts as landed when someone committed on it (its reflog has a
-# commit, merge, cherry-pick or rebase entry) and every one of its commits is
-# on main, compared by patch so cherry-picks and rebases count too. Branches
-# nobody has committed on yet are kept, since a fresh thread's worktree sits
-# exactly at main. Dirty or locked worktrees are kept.
+# Two kinds go:
+#  - landed: someone committed on the branch (its reflog has a commit, merge,
+#    cherry-pick or rebase entry) and every one of its commits is on main,
+#    compared by patch so cherry-picks and rebases count too;
+#  - abandoned: an agent branch (t3/*, claude/*, codex/*) nobody committed on,
+#    whose tip is already on main, untouched for STALE_HOURS (default 24).
+#    That's a chat that was deleted, or never got past reading. If its thread
+#    is in fact still open, T3 recreates the worktree when it's next used.
+# Always kept: main's own checkout, locked worktrees, worktrees with
+# uncommitted or untracked changes, and worktrees a running process is
+# inside of (an agent or shell working there right now).
 #
 # Usage: scripts/prune-merged-worktrees.sh [-n]   (-n: only print)
-# Installed as post-commit/post-merge hooks by `make hooks`.
+# Installed as post-commit/post-merge/post-checkout hooks by `make hooks`.
 set -u
 
 dry=0
 [ "${1:-}" = "-n" ] && dry=1
 base=main
+stale_min=$(( ${STALE_HOURS:-24} * 60 ))
 
 git rev-parse --verify -q "$base" >/dev/null || exit 0
 here=$(git rev-parse --show-toplevel)
+
+# in_use DIR: some process has its working directory in DIR (Linux /proc;
+# lsof elsewhere; neither: assume not).
+in_use() {
+	if [ -d /proc/self ]; then
+		for c in /proc/[0-9]*/cwd; do
+			t=$(readlink "$c" 2>/dev/null) || continue
+			case "$t/" in "$1"/*) return 0 ;; esac
+		done
+		return 1
+	fi
+	command -v lsof >/dev/null 2>&1 || return 1
+	lsof -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' |
+		awk -v d="$1/" 'index($0 "/", d) == 1 { f = 1 } END { exit !f }'
+}
+
+# recent WT: anything at the top of the worktree or its git dir (HEAD, index,
+# logs) changed within STALE_HOURS.
+recent() {
+	gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+	[ -n "$(find "$1" "$gd" -maxdepth 1 -mmin "-$stale_min" 2>/dev/null | head -n 1)" ]
+}
 
 git worktree list --porcelain | awk '
 	/^worktree /{wt=substr($0,10); br=""; lk=0}
 	/^branch /{br=substr($0,8)}
 	/^locked/{lk=1}
-	/^$/{if (br!="") print lk "\t" br "\t" wt}
+	/^$/{if (br!="") print lk "\t" br "\t" wt; br=""}
 	END{if (br!="") print lk "\t" br "\t" wt}
 ' | while IFS="$(printf '\t')" read -r locked ref wt; do
 	br=${ref#refs/heads/}
 	[ "$br" = "$base" ] && continue
 	[ "$wt" = "$here" ] && continue
 	[ "$locked" = 1 ] && continue
-	# Someone has to have committed on it, or it's a fresh thread at main.
-	git reflog show --format=%gs "$ref" -- 2>/dev/null |
-		grep -Eq '^(commit|merge|cherry-pick|rebase)' || continue
-	# Every commit on it must already be on main (patch-equivalent).
-	[ -z "$(git cherry "$base" "$ref" | grep '^+')" ] || continue
-	# No uncommitted or untracked work.
-	[ -d "$wt" ] && [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ] && continue
+
+	if git reflog show --format=%gs "$ref" -- 2>/dev/null |
+		grep -Eq '^(commit|merge|cherry-pick|rebase)'; then
+		# Landed: every commit on it is already on main (patch-equivalent).
+		[ -z "$(git cherry "$base" "$ref" | grep '^+')" ] || continue
+		why="merged"
+	else
+		# Never committed on: only abandoned agent worktrees, left alone a while.
+		case "$br" in t3/* | claude/* | codex/*) ;; *) continue ;; esac
+		git merge-base --is-ancestor "$ref" "$base" || continue
+		[ -d "$wt" ] && recent "$wt" && continue
+		why="abandoned"
+	fi
+	if [ -d "$wt" ]; then
+		# No uncommitted or untracked work (and don't touch the index doing it).
+		[ -n "$(git --no-optional-locks -C "$wt" status --porcelain 2>/dev/null)" ] && continue
+		in_use "$wt" && continue
+	fi
 
 	if [ $dry = 1 ]; then
-		echo "would remove $br ($wt)"
+		echo "would remove $why $br ($wt)"
 		continue
 	fi
 	if git worktree remove "$wt" 2>/dev/null || [ ! -d "$wt" ]; then
 		git worktree prune
-		git branch -D "$br" >/dev/null && echo "pruned merged worktree $br ($wt)"
+		git branch -D "$br" >/dev/null && echo "pruned $why worktree $br ($wt)"
 	fi
 done

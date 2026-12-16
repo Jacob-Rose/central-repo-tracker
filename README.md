@@ -120,3 +120,15 @@ make            # fmt, vet, test, build → bin/rt, bin/rtd
 make cross      # every shipped OS/arch builds without cgo
 make run-server # rtd on :8080 with ./data, password "dev"
 ```
+
+**Agent threads and worktrees** (T3 Code, Claude Code): a thread starts in
+the main checkout to read and answer, and moves to its own worktree and branch
+only once it changes something. `.claude/settings.json` enforces that: file
+edits in a checkout on `main` or `stable` are refused with a pointer to
+`t3_worktree_handoff` (`RT_ALLOW_MAIN_EDITS=1` lets them through). Run
+`make hooks` once per clone to clean up after them: a worktree goes when its
+branch has landed on main, or when it's an agent branch (`t3/*`, `claude/*`,
+`codex/*`) nobody committed on and nobody has touched for a day (a deleted
+chat). Worktrees with uncommitted changes, locked ones, and ones a running
+process is inside of are always kept. `make prune-worktrees N=1` shows what
+would go.
