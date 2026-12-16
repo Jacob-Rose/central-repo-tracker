@@ -20,6 +20,7 @@ func hintAll() proto.Hint { return proto.Hint{All: true} }
 func (s *Server) background(ctx context.Context) {
 	s.dailyBackup(ctx)
 	s.pollForges(ctx)
+	s.runCompares(ctx) // also joins forge copies; a replayed database gets it at once
 	s.runRules(ctx)
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()

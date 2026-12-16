@@ -203,7 +203,8 @@ func (j *compareJob) call(ctx context.Context, fr *forgeRef, base, head string) 
 // forge, then for remotes of one repo that disagree with each other.
 func (s *Server) runCompares(ctx context.Context) {
 	if s.Offline {
-		return // compare_cache stays as it is; pages still read it
+		s.joinForgeCopies(ctx, nil) // from cached data only
+		return                      // compare_cache stays as it is; pages still read it
 	}
 	ix, err := loadRemoteIndex(ctx, s.DB)
 	if err != nil || len(ix.repos) == 0 {
@@ -233,5 +234,6 @@ func (s *Server) runCompares(ctx context.Context) {
 		}
 	}
 	s.compareRemotes(ctx, ix, cos, j)
+	s.joinForgeCopies(ctx, j)
 	_, _ = s.DB.ExecContext(ctx, `DELETE FROM compare_cache WHERE fetched_at < ?`, time.Now().Add(-30*24*time.Hour).Unix())
 }

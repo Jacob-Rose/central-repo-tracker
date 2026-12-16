@@ -295,8 +295,8 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 }
 
 // mergeCand is a repo that turned out to be the same project as another,
-// with why: reason is one of remote_url, root_commit+name, history or
-// forge_mirror, detail the URL, root commit or checkout that matched. Merges
+// with why: reason is one of remote_url, root_commit+name, history,
+// forge_mirror or forge_commits (same name on two forges, shared commit), detail the URL, root commit or checkout that matched. Merges
 // are recorded in repo_merges with both.
 type mergeCand struct {
 	id             int64

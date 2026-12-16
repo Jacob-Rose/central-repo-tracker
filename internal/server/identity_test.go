@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
@@ -137,5 +138,65 @@ func TestRemoteURLCase(t *testing.T) {
 	b.sync(t)
 	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM checkouts WHERE name IN ('Tool', 'tool')`); n != 1 {
 		t.Fatalf("one GitHub repo, two spellings: %d repos", n)
+	}
+}
+
+// GitHub and Gitea copies of one project with no device linking them (as on
+// the live server: afterglow, bytejake-store, tapos…) are joined by name plus
+// a shared commit; the same name alone never joins.
+func TestJoinForgeCopies(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	db := h.srv.DB
+	acct := func(kind, host string) int64 {
+		res, err := db.Exec(`INSERT INTO forge_accounts (kind, base_url, host, username, token_enc, created_at) VALUES (?, ?, ?, 'me', x'', 0)`,
+			kind, "https://"+host, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	gh, gt := acct("github", "github.com"), acct("gitea", "nas")
+	repo := func(acc int64, full string, branches map[string]string) int64 {
+		name := full[strings.LastIndex(full, "/")+1:]
+		res, _ := db.Exec(`INSERT INTO repos (name, created_at) VALUES (?, 0)`, name)
+		rid, _ := res.LastInsertId()
+		res, err := db.Exec(`INSERT INTO forge_repos (account_id, repo_id, full_name, norm_url, html_url, default_branch, branches_at)
+			VALUES (?, ?, ?, ?, '', 'main', 1)`, acc, rid, full, "h"+itoa(acc)+"/"+full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fid, _ := res.LastInsertId()
+		for n, o := range branches {
+			db.Exec(`INSERT INTO forge_branches (forge_repo_id, name, oid) VALUES (?, ?, ?)`, fid, n, o)
+		}
+		return fid
+	}
+	repo(gh, "Me/afterglow", map[string]string{"main": "c11", "mythos": "c31"})
+	repo(gt, "me/afterglow", map[string]string{"main": "c11", "mythos": "c14"}) // same main tip
+	tGH := repo(gh, "Me/tapos", map[string]string{"main": "t9"})
+	repo(gt, "me/tapos", map[string]string{"main": "t4"}) // 5 behind: GitHub has t4
+	repo(gh, "Me/notes", map[string]string{"main": "n1"})
+	repo(gt, "me/notes", map[string]string{"main": "x1"}) // same name, unrelated
+	repo(gh, "Me/eclipse", map[string]string{"main": "e1"})
+	repo(gt, "me/eclipse", nil) // empty: proves nothing
+	repo(gh, "Me/other", map[string]string{"main": "c11"})
+	db.Exec(`INSERT INTO compare_cache (forge_repo_id, base, head, ahead, behind, found, fetched_at) VALUES (?, 't4', 't9', 5, 0, 1, 0)`, tGH)
+
+	h.srv.joinForgeCopies(ctx, nil)
+	repos := func(name string) int {
+		return h.count(`SELECT COUNT(DISTINCT repo_id) FROM forge_repos WHERE lower(full_name) = lower(?)`, name)
+	}
+	for name, want := range map[string]int{"me/afterglow": 1, "me/tapos": 1, "me/notes": 2, "me/eclipse": 2} {
+		if got := repos(name); got != want {
+			t.Errorf("%s: %d repos, want %d", name, got, want)
+		}
+	}
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM forge_repos WHERE full_name IN ('Me/other', 'Me/afterglow')`); n != 2 {
+		t.Error("a different name joined on a shared commit")
+	}
+	if n := h.count(`SELECT COUNT(*) FROM repo_merges WHERE reason = 'forge_commits'`); n != 2 {
+		t.Errorf("%d merges recorded", n)
 	}
 }
