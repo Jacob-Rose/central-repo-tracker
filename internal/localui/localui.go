@@ -73,6 +73,7 @@ type view struct {
 	Items     []*item
 	Counts    map[string]int
 	Offline   []string
+	Missing   []string
 	Errors    []string
 }
 
@@ -106,6 +107,9 @@ func (s *Server) load(ctx context.Context, fresh bool) (*view, error) {
 	v.Host, _ = os.Hostname()
 	for _, r := range rep.Discovery.Offline {
 		v.Offline = append(v.Offline, r.Path)
+	}
+	for _, r := range rep.Discovery.Gone {
+		v.Missing = append(v.Missing, r.Path)
 	}
 	for _, e := range rep.Errors {
 		v.Errors = append(v.Errors, e.Error())

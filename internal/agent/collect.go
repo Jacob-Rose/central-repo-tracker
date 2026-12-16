@@ -86,6 +86,7 @@ type Result struct {
 	Changed  bool // hash differs from last sent
 	Refs     *proto.RepoRefs
 	Level    proto.PrivacyLevel
+	Withdraw bool // privacy is off now, but the server has a snapshot
 }
 
 // Collect builds the snapshot for one discovered checkout. Linked worktrees
@@ -110,6 +111,8 @@ func (c *Collector) Collect(ctx context.Context, f Found) (*Result, error) {
 	}
 	res := &Result{Key: row.Key, Level: level}
 	if level == proto.PrivacyOff {
+		// Turned off after it was reported: take it off the server too.
+		res.Withdraw = row.LastHash != ""
 		return res, nil
 	}
 

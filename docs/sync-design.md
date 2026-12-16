@@ -302,6 +302,17 @@ Branch lists are sent **per repo** (from the main checkout) as a separate
 - On a removable volume the mapping is keyed by `(volume_uuid, path relative to volume
   root)`, read from the `.repo-tracker-volume` marker. So the BRIDGE drive's checkouts
   keep the same keys on any computer.
+- Every checkout is its own: a main checkout, its linked worktrees and other clones of
+  the same history on the same machine each get a key, and nothing is ever matched across
+  paths. A folder that's moved is a deletion at the old path and a new checkout at the new
+  one.
+- A checkout that's gone from disk is tombstoned `deleted` and forgotten. A root whose
+  folder is missing is **offline** only if it may be on a disconnected drive (a marked
+  volume whose marker isn't there, or under `/media`, `/run/media`, `/mnt`, `/Volumes`, a
+  non-system drive letter); otherwise it was deleted or moved, and its checkouts are
+  tombstoned `deleted` (`rt add` drops such roots). Checkouts no root reaches any more
+  (`rt roots remove`) and ones whose privacy is turned `off` after being reported are
+  withdrawn the same way.
 
 ### Fingerprint
 `state_hash = SHA-256(canonical JSON of the snapshot minus observed_at/last_activity)`.

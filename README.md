@@ -73,6 +73,13 @@ does it now, `rt update --check` only looks, and `rt config auto_update off`
 turns the automatic part off. Builds from `go install` are development
 builds and never update themselves.
 
+**Several workspaces, deleted folders:** every clone and worktree is
+tracked on its own, even many of the same repo on one machine. Deleting one
+(or `git worktree remove`) reports just that one as deleted. A tracked folder
+that no longer exists shows as `[missing]` in `rt roots list` (unless it may
+be an unplugged drive), its repos are reported deleted, and the next `rt add`
+drops it. Moved a folder? `rt add` it in the new place.
+
 A repo can carry its own `.repo-tracker.yml` (`privacy:`, `ignore:`, `name:`);
 it can only lower privacy.
 

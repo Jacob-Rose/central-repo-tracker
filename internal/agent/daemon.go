@@ -187,7 +187,7 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 	for _, c := range rep.Discovery.Containers {
 		d.watchContainer(c, rootFor(c, rep))
 	}
-	for _, r := range rep.Discovery.Offline {
+	for _, r := range append(rep.Discovery.Offline, rep.Discovery.Gone...) {
 		d.watchForReturn(r.Path)
 	}
 	d.kickFlush()

@@ -34,6 +34,7 @@ func FullScan(ctx context.Context, st *Store, c *Collector, enqueue bool) (*Scan
 		return nil, err
 	}
 	d := Discover(ctx, roots)
+
 	rep := &ScanReport{Discovery: d, Found: d.Checkouts}
 
 	// Mains first so linked worktrees can resolve their parent key.
@@ -97,6 +98,16 @@ func collectAll(ctx context.Context, c *Collector, fs []Found) ([]*Result, []err
 
 // QueueResult writes a changed snapshot (and changed refs) to the outbox.
 func QueueResult(st *Store, r *Result) (int, error) {
+	if r.Withdraw {
+		if err := st.Enqueue("tomb:"+r.Key, proto.IngestItem{
+			Type: proto.ItemTombstone, Tombstone: &proto.Tombstone{CheckoutKey: r.Key, Reason: proto.TombDeleted},
+		}); err != nil {
+			return 0, err
+		}
+		_ = st.ClearHash(r.Key)
+		_ = st.Unset("refs:" + r.Key)
+		return 1, nil
+	}
 	if r.Snapshot == nil {
 		return 0, nil
 	}
@@ -139,19 +150,41 @@ func queueVanished(st *Store, d Discovery) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	roots, err := st.Roots()
+	if err != nil {
+		return 0, err
+	}
+	// Parents that are here, or away on a drive: their worktrees stay.
+	keep := map[string]bool{}
+	for _, row := range rows {
+		if row.Status == "offline" || found[row.Path] {
+			keep[row.Key] = true
+		}
+	}
 	n := 0
 	for _, row := range rows {
 		if found[row.Path] {
 			continue
-		}
-		if _, err := os.Stat(row.Path); err == nil {
-			continue // still on disk, just not reachable from a root right now
 		}
 		reason := proto.TombDeleted
 		for _, r := range d.Offline {
 			if under(row.Path, r.Path) || (r.VolumeUUID != "" && strings.HasPrefix(row.Locator, "vol:"+r.VolumeUUID+":")) {
 				reason = proto.TombVolumeOffline
 			}
+		}
+		if _, err := os.Stat(row.Path); err == nil {
+			// Still on disk, but not found. Withdrawn only when nothing
+			// reaches it any more: no root covers it (removed, or turned
+			// off), and for a linked worktree, its main is gone too.
+			// Otherwise the walk or `git worktree list` just missed it.
+			if parent := parentOf(row); parent != "" {
+				if keep[parent] {
+					continue
+				}
+			} else if coveredByRoot(row.Path, roots) {
+				continue
+			}
+			reason = proto.TombDeleted
 		}
 		if reason == proto.TombVolumeOffline && row.Status == "offline" {
 			continue // already reported
@@ -168,9 +201,32 @@ func queueVanished(st *Store, d Discovery) (int, error) {
 			_ = st.ClearHash(row.Key)
 		} else {
 			_ = st.DeleteCheckout(row.Key)
+			_ = st.Unset("refs:" + row.Key)
 		}
 	}
 	return n, nil
+}
+
+func coveredByRoot(p string, roots []Root) bool {
+	for _, r := range roots {
+		if r.Privacy != proto.PrivacyOff && under(p, r.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+// parentOf is the main checkout's key for a linked worktree, from the last
+// snapshot sent.
+func parentOf(row CheckoutRow) string {
+	if row.LastSnapshot == "" {
+		return ""
+	}
+	var s struct {
+		ParentKey string `json:"parent_key"`
+	}
+	_ = json.Unmarshal([]byte(row.LastSnapshot), &s)
+	return s.ParentKey
 }
 
 func under(p, dir string) bool {

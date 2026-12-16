@@ -99,6 +99,15 @@ func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bo
 		}
 	}
 
+	// Roots whose folder was deleted (or moved away) are dropped while we're
+	// here; their checkouts are reported deleted by the next scan either way.
+	var gone []agent.Root
+	for _, r := range roots {
+		if _, err := os.Stat(r.Path); err != nil && !agent.RootMaybeOffline(r) {
+			gone = append(gone, r)
+		}
+	}
+
 	fmt.Printf("%s: %s\n", p, describeRepos(p, repos))
 	fmt.Printf("  privacy %s", level)
 	if mp := agent.RemovableMount(p); mp != "" {
@@ -111,6 +120,9 @@ func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bo
 			note = fmt.Sprintf(" (its privacy %s stays, as an override)", c.Privacy)
 		}
 		fmt.Printf("  takes over the root %s%s\n", c.Path, note)
+	}
+	for _, r := range gone {
+		fmt.Printf("  stops tracking %s (that folder no longer exists)\n", r.Path)
 	}
 	if !yes {
 		ok, err := confirm("Track this folder?")
@@ -134,6 +146,11 @@ func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bo
 			}
 		}
 		if _, err := st.RemoveRoot(c.Path); err != nil {
+			return err
+		}
+	}
+	for _, r := range gone {
+		if _, err := st.RemoveRoot(r.Path); err != nil {
 			return err
 		}
 	}

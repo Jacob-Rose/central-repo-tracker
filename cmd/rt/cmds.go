@@ -42,7 +42,11 @@ func cmdRoots(ctx context.Context, st *agent.Store, args []string) error {
 				extra = "  (removable volume " + r.VolumeRoot + ")"
 			}
 			if _, err := os.Stat(r.Path); err != nil {
-				extra += "  [offline]"
+				if agent.RootMaybeOffline(r) {
+					extra += "  [offline]"
+				} else {
+					extra += "  [missing: folder deleted or moved; rt roots remove it, rt add the new place]"
+				}
 			}
 			fmt.Printf("%-6s %s%s\n", r.Privacy, r.Path, extra)
 		}
@@ -208,6 +212,9 @@ func cmdStatus(ctx context.Context, st *agent.Store, args []string) error {
 	fmt.Println()
 	for _, r := range rep.Discovery.Offline {
 		fmt.Printf("offline root: %s\n", r.Path)
+	}
+	for _, r := range rep.Discovery.Gone {
+		fmt.Printf("missing root: %s (folder deleted or moved: rt roots remove %s)\n", r.Path, r.Path)
 	}
 	for _, err := range rep.Errors {
 		fmt.Fprintln(os.Stderr, "error:", err)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
@@ -155,5 +156,45 @@ func TestAddFoldsNestedRoots(t *testing.T) {
 	ov, _ := st.Overrides()
 	if ov[inner] != proto.PrivacyPaths {
 		t.Fatalf("overrides = %v, want %s kept at paths", ov, inner)
+	}
+}
+
+func TestAddDropsRootsWhoseFolderIsGone(t *testing.T) {
+	fixtures.Isolate(t)
+	st, dir := setup(t)
+	old := filepath.Join(dir, "code")
+	fixtures.Clean(t, old, "x")
+	if err := cmdAdd(context.Background(), st, []string{old, "-y"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanNow(context.Background(), st, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(old); err != nil {
+		t.Fatal(err)
+	}
+
+	nw := filepath.Join(dir, "dev")
+	fixtures.Clean(t, nw, "y")
+	answer(t, "y\n")
+	if err := cmdAdd(context.Background(), st, []string{nw}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rootPaths(t, st); len(got) != 1 || got[0] != nw {
+		t.Fatalf("roots = %v, want only %s", got, nw)
+	}
+	// The next scan withdraws what was in the deleted folder.
+	rep, err := scanNow(context.Background(), st, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 {
+		t.Fatalf("results %d", len(rep.Results))
+	}
+	rows, _ := st.Checkouts()
+	for _, r := range rows {
+		if r.Path == filepath.Join(old, "x") {
+			t.Fatalf("deleted checkout still tracked: %+v", r)
+		}
 	}
 }

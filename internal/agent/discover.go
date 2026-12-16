@@ -42,7 +42,8 @@ type Found struct {
 type Discovery struct {
 	Checkouts  []Found
 	Containers []string // non-repo directories inside roots (watched for new clones)
-	Offline    []Root   // roots whose path does not exist right now
+	Offline    []Root   // roots on a removable volume that isn't plugged in
+	Gone       []Root   // roots on a fixed disk whose folder no longer exists (deleted or moved)
 }
 
 // Discover walks every root for repositories, then asks each main repo for its
@@ -57,7 +58,11 @@ func Discover(ctx context.Context, roots []Root) Discovery {
 			continue
 		}
 		if _, err := os.Stat(r.Path); err != nil {
-			d.Offline = append(d.Offline, r)
+			if RootMaybeOffline(r) {
+				d.Offline = append(d.Offline, r)
+			} else {
+				d.Gone = append(d.Gone, r)
+			}
 			continue
 		}
 		walk(r.Path, 0, false, r, &d, seen, &mains)
@@ -238,6 +243,35 @@ func RemovableMount(path string) string {
 		return ""
 	}
 	return mp
+}
+
+// RootMaybeOffline reports whether a root whose folder is missing may just be
+// on a drive that isn't connected, rather than deleted or moved: it was added
+// on a removable volume that isn't mounted where it was, or it lives where
+// removable and network drives are mounted (a drive that couldn't be marked,
+// or an empty mount point).
+func RootMaybeOffline(r Root) bool {
+	if r.VolumeUUID != "" {
+		// Unless that very drive is plugged in: then the folder is gone.
+		var v volumeFile
+		b, err := os.ReadFile(filepath.Join(r.VolumeRoot, volumeMarker))
+		return err != nil || json.Unmarshal(b, &v) != nil || v.UUID != r.VolumeUUID
+	}
+	p := filepath.Clean(r.Path)
+	switch runtime.GOOS {
+	case "linux", "freebsd", "openbsd", "netbsd":
+		for _, pre := range []string{"/run/media/", "/media/", "/mnt/"} {
+			if strings.HasPrefix(p+"/", pre) {
+				return true
+			}
+		}
+	case "darwin":
+		return strings.HasPrefix(p, "/Volumes/")
+	case "windows":
+		sys := os.Getenv("SystemDrive")
+		return len(p) < 2 || p[1] != ':' || !strings.EqualFold(p[:2], sys)
+	}
+	return false
 }
 
 func removableMount(mp string) bool {
