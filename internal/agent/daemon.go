@@ -143,10 +143,20 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 	if err := d.reloadConfig(); err != nil {
 		return err
 	}
-	rep, err := FullScan(ctx, d.St, d.collector(), true)
+	// Watches go up before anything is queued: an edit made after a
+	// snapshot reaches the outbox can't fall between scan and watch.
+	rep, err := fullScanThen(ctx, d.St, d.collector(), true, func(rep *ScanReport) { d.rewatch(ctx, rep) })
 	if err != nil {
 		return err
 	}
+	d.kickFlush()
+	d.Log.Info("scan complete", "checkouts", len(rep.Found), "queued", rep.Queued,
+		"tree_watches", d.treeWatches, "budget", d.budget, "took", time.Since(start).Round(time.Millisecond))
+	return nil
+}
+
+// rewatch replaces every watch with ones for what a full scan found.
+func (d *Daemon) rewatch(ctx context.Context, rep *ScanReport) {
 	d.mu.Lock()
 	// Rebuild watches from scratch: simplest way to stay correct.
 	for dir := range d.dirOwners {
@@ -190,10 +200,6 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 	for _, r := range append(rep.Discovery.Offline, rep.Discovery.Gone...) {
 		d.watchForReturn(r.Path)
 	}
-	d.kickFlush()
-	d.Log.Info("scan complete", "checkouts", len(rep.Found), "queued", rep.Queued,
-		"tree_watches", d.treeWatches, "budget", d.budget, "took", time.Since(start).Round(time.Millisecond))
-	return nil
 }
 
 // reloadConfig rebuilds the collector from the store when the CLI changed the

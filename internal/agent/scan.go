@@ -30,6 +30,13 @@ type ScanReport struct {
 // FullScan discovers every checkout, collects all of them, queues changed
 // snapshots, refs and tombstones, and returns what it saw.
 func FullScan(ctx context.Context, st *Store, c *Collector, enqueue bool) (*ScanReport, error) {
+	return fullScanThen(ctx, st, c, enqueue, nil)
+}
+
+// fullScanThen is FullScan, calling collected (if set) after collecting and
+// before queueing anything. The daemon sets up its watches there, so a
+// change made once a snapshot is visible in the outbox is always seen.
+func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, collected func(*ScanReport)) (*ScanReport, error) {
 	roots, err := st.Roots()
 	if err != nil {
 		return nil, err
@@ -53,6 +60,9 @@ func FullScan(ctx context.Context, st *Store, c *Collector, enqueue bool) (*Scan
 		rep.Errors = append(rep.Errors, errs...)
 	}
 	sort.SliceStable(rep.Results, func(i, j int) bool { return sortKey(rep.Results[i]) < sortKey(rep.Results[j]) })
+	if collected != nil {
+		collected(rep)
+	}
 
 	if !enqueue {
 		return rep, nil

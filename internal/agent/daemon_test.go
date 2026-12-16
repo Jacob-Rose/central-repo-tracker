@@ -185,3 +185,20 @@ func TestDaemonPicksUpConfigChanges(t *testing.T) {
 		return s != nil && s.Privacy == proto.PrivacyPaths && len(s.Files) == 1
 	})
 }
+
+// The daemon's watches go up before the scan queues anything, so a change
+// made once a snapshot is in the outbox can't slip between scan and watch.
+func TestScanWatchesBeforeQueueing(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	fixtures.Clean(t, e.root, "watched")
+	called := false
+	_, err := fullScanThen(context.Background(), e.st, e.c, true, func(rep *ScanReport) {
+		called = true
+		if len(rep.Results) != 1 || pendingFor(t, e.st, "watched") != nil {
+			t.Errorf("callback saw %d results and a queued snapshot: %v", len(rep.Results), pendingFor(t, e.st, "watched") != nil)
+		}
+	})
+	if err != nil || !called || pendingFor(t, e.st, "watched") == nil {
+		t.Fatalf("scan: err %v, called %v", err, called)
+	}
+}
