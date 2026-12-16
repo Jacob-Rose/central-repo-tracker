@@ -41,7 +41,9 @@ func cmdRoots(ctx context.Context, st *agent.Store, args []string) error {
 			if r.VolumeUUID != "" {
 				extra = "  (removable volume " + r.VolumeRoot + ")"
 			}
-			if _, err := os.Stat(r.Path); err != nil {
+			if _, err := os.ReadDir(r.Path); agent.IsDenied(err) {
+				extra += "  [no access: " + agent.AccessHint() + "]"
+			} else if _, err := os.Stat(r.Path); err != nil {
 				if agent.RootMaybeOffline(r) {
 					extra += "  [offline]"
 				} else {
@@ -215,6 +217,12 @@ func cmdStatus(ctx context.Context, st *agent.Store, args []string) error {
 	}
 	for _, r := range rep.Discovery.Gone {
 		fmt.Printf("missing root: %s (folder deleted or moved: rt roots remove %s)\n", r.Path, r.Path)
+	}
+	for _, dir := range rep.Discovery.Denied {
+		fmt.Printf("no access: %s (its repos aren't scanned)\n", dir)
+	}
+	if len(rep.Discovery.Denied) > 0 {
+		fmt.Println("  " + agent.AccessHint())
 	}
 	for _, err := range rep.Errors {
 		fmt.Fprintln(os.Stderr, "error:", err)

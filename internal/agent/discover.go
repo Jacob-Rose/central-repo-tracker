@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,6 +48,17 @@ type Discovery struct {
 	Containers []string // non-repo directories inside roots (watched for new clones)
 	Offline    []Root   // roots on a removable volume that isn't plugged in
 	Gone       []Root   // roots on a fixed disk whose folder no longer exists (deleted or moved)
+	// Denied lists folders (a root or one inside it) that exist but this
+	// process may not read. On macOS that is usually privacy protection:
+	// a background job needs Full Disk Access for ~/Documents, ~/Desktop,
+	// ~/Downloads and iCloud Drive, which a Terminal already has.
+	Denied []string
+}
+
+// IsDenied reports a permission error (EACCES, or EPERM from macOS privacy
+// protection), as opposed to a folder that doesn't exist.
+func IsDenied(err error) bool {
+	return err != nil && errors.Is(err, fs.ErrPermission)
 }
 
 // Discover walks every root for repositories, adds the submodules the user
@@ -62,6 +75,10 @@ func Discover(ctx context.Context, roots []Root, owners []string) Discovery {
 			continue
 		}
 		if _, err := os.Stat(r.Path); err != nil {
+			if IsDenied(err) {
+				d.Denied = append(d.Denied, r.Path)
+				continue
+			}
 			if RootMaybeOffline(r) {
 				d.Offline = append(d.Offline, r)
 			} else {
@@ -133,6 +150,9 @@ func walk(dir string, depth int, inRepo bool, root Root, d *Discovery, seen map[
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		if IsDenied(err) {
+			d.Denied = append(d.Denied, dir)
+		}
 		return
 	}
 	for _, e := range entries {

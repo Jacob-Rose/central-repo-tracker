@@ -54,6 +54,7 @@ type Daemon struct {
 	reload      bool      // the config changed: rebuild the collector at the next full scan
 	treeWatches int
 	budget      int
+	denied      map[string]bool // folders the last full scan couldn't read (warned once)
 
 	work  chan string // checkout paths to collect
 	flush chan struct{}
@@ -151,9 +152,39 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 		return err
 	}
 	d.kickFlush()
+	d.reportDenied(rep.Discovery.Denied)
 	d.Log.Info("scan complete", "checkouts", len(rep.Found), "queued", rep.Queued,
 		"tree_watches", d.treeWatches, "budget", d.budget, "took", time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+// reportDenied warns about each tracked folder the agent can't read, once
+// while it stays that way, and notes when access comes back. Without it a
+// background job blocked by macOS privacy protection looks merely idle.
+func (d *Daemon) reportDenied(dirs []string) {
+	now := map[string]bool{}
+	for _, dir := range dirs {
+		now[dir] = true
+		if !d.denied[dir] {
+			d.Log.Warn("can't read tracked folder: its repos aren't scanned", "path", dir, "fix", AccessHint())
+		}
+	}
+	for dir := range d.denied {
+		if !now[dir] {
+			d.Log.Info("tracked folder readable again", "path", dir)
+		}
+	}
+	d.denied = now
+}
+
+// AccessHint says how to let the agent read a folder it was denied.
+func AccessHint() string {
+	if runtime.GOOS == "darwin" {
+		return "macOS blocks background jobs from Documents, Desktop, Downloads and iCloud Drive: " +
+			"approve the prompt, or add the rt binary under System Settings > Privacy & Security > Full Disk Access, " +
+			"then run: launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent"
+	}
+	return "check the folder's permissions for the user running rt"
 }
 
 // rewatch replaces every watch with ones for what a full scan discovered.

@@ -103,7 +103,7 @@ func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bo
 	// here; their checkouts are reported deleted by the next scan either way.
 	var gone []agent.Root
 	for _, r := range roots {
-		if _, err := os.Stat(r.Path); err != nil && !agent.RootMaybeOffline(r) {
+		if _, err := os.Stat(r.Path); err != nil && !agent.IsDenied(err) && !agent.RootMaybeOffline(r) {
 			gone = append(gone, r)
 		}
 	}

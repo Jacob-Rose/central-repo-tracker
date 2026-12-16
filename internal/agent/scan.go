@@ -181,6 +181,14 @@ func queueVanished(ctx context.Context, st *Store, d Discovery) (int, error) {
 		if found[row.Path] {
 			continue
 		}
+		// Unreadable isn't gone: a folder this process may not read (macOS
+		// privacy protection, permissions) keeps its checkouts as they were.
+		if deniedUnder(row.Path, d.Denied) {
+			continue
+		}
+		if _, err := os.Stat(row.Path); IsDenied(err) {
+			continue
+		}
 		reason := proto.TombDeleted
 		for _, r := range d.Offline {
 			if under(row.Path, r.Path) || (r.VolumeUUID != "" && strings.HasPrefix(row.Locator, "vol:"+r.VolumeUUID+":")) {
@@ -251,6 +259,15 @@ func workLanded(ctx context.Context, row CheckoutRow, mainPath string) bool {
 	}
 	onto := gitx.LandingRefs(ctx, mainPath)
 	return gitx.Landed(ctx, mainPath, branch, s.Head.OID, dirty, s.ObservedAt, onto)
+}
+
+func deniedUnder(p string, denied []string) bool {
+	for _, dir := range denied {
+		if under(p, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func coveredByRoot(p string, roots []Root) bool {

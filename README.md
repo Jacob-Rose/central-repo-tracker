@@ -81,6 +81,16 @@ that no longer exists shows as `[missing]` in `rt roots list` (unless it may
 be an unplugged drive), its repos are reported deleted, and the next `rt add`
 drops it. Moved a folder? `rt add` it in the new place.
 
+**macOS folder access:** macOS blocks background jobs from Documents,
+Desktop, Downloads and iCloud Drive until you approve them, so `rt sync`
+in Terminal can work while the service sees nothing. The daemon logs
+`can't read tracked folder` (in `~/Library/Logs/repo-tracker.log`) and
+`rt status` prints `no access:`. Approve the prompt, or add the `rt`
+binary under System Settings → Privacy & Security → Full Disk Access, then
+`launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent`. Until then,
+those repos keep their last state on the server; they're not reported
+deleted.
+
 **Submodules:** an initialized submodule whose remote is yours is tracked
 like any other checkout (unpushed commits, dirty files and all). "Yours"
 means under a namespace the server knows from your forges: your login on

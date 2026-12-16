@@ -303,3 +303,68 @@ func TestForeignPath(t *testing.T) {
 		}
 	}
 }
+
+// A tracked folder the agent may not read (macOS privacy protection for a
+// background job, or plain permissions) is reported as denied: not gone, and
+// its checkouts aren't tombstoned as deleted.
+func TestDeniedRootKeepsCheckouts(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	e := setup(t, proto.PrivacyMeta)
+	fixtures.Clean(t, e.root, "locked")
+	if rep := e.scan(t); len(rep.Found) != 1 {
+		t.Fatalf("found %d checkouts", len(rep.Found))
+	}
+	_ = e.st.Ack(1 << 40)
+
+	if err := os.Chmod(e.root, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(e.root, 0o755) })
+	rep := e.scan(t)
+	if len(rep.Discovery.Denied) != 1 || rep.Discovery.Denied[0] != e.root {
+		t.Errorf("denied = %v, want [%s]", rep.Discovery.Denied, e.root)
+	}
+	if len(rep.Discovery.Gone) != 0 || len(rep.Discovery.Offline) != 0 {
+		t.Errorf("denied root counted as gone %v / offline %v", rep.Discovery.Gone, rep.Discovery.Offline)
+	}
+	if rep.Queued != 0 {
+		items, _ := e.st.Pending(10)
+		t.Fatalf("queued %d items for an unreadable root: %+v", rep.Queued, items)
+	}
+
+	// Access back: the checkout is found again, nothing was lost.
+	os.Chmod(e.root, 0o755)
+	if rep := e.scan(t); len(rep.Found) != 1 || len(rep.Discovery.Denied) != 0 {
+		t.Errorf("after access returned: found %d, denied %v", len(rep.Found), rep.Discovery.Denied)
+	}
+}
+
+// A denied folder inside a readable root is reported too, and its checkouts stay.
+func TestDeniedSubfolderKeepsCheckouts(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	e := setup(t, proto.PrivacyMeta)
+	docs := filepath.Join(e.root, "Documents")
+	fixtures.Clean(t, docs, "inside")
+	fixtures.Clean(t, e.root, "outside")
+	if rep := e.scan(t); len(rep.Found) != 2 {
+		t.Fatalf("found %d checkouts", len(rep.Found))
+	}
+	_ = e.st.Ack(1 << 40)
+
+	if err := os.Chmod(docs, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(docs, 0o755) })
+	rep := e.scan(t)
+	if len(rep.Discovery.Denied) != 1 || rep.Discovery.Denied[0] != docs {
+		t.Errorf("denied = %v, want [%s]", rep.Discovery.Denied, docs)
+	}
+	if rep.Queued != 0 {
+		items, _ := e.st.Pending(10)
+		t.Fatalf("queued %d items: %+v", rep.Queued, items)
+	}
+}

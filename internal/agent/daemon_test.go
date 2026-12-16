@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -225,5 +226,19 @@ func TestScanWatchesBeforeCollecting(t *testing.T) {
 	defer mu.Unlock()
 	if unwatched > 0 {
 		t.Errorf("%d of %d collects ran before the checkout was watched", unwatched, collects)
+	}
+}
+
+func TestReportDeniedWarnsOnce(t *testing.T) {
+	var buf bytes.Buffer
+	d := &Daemon{Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	d.reportDenied([]string{"/a"})
+	d.reportDenied([]string{"/a"})
+	if n := strings.Count(buf.String(), "can't read tracked folder"); n != 1 {
+		t.Errorf("warned %d times, want 1:\n%s", n, buf.String())
+	}
+	d.reportDenied(nil)
+	if !strings.Contains(buf.String(), "tracked folder readable again") {
+		t.Errorf("no note when access returned:\n%s", buf.String())
 	}
 }
