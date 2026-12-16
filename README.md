@@ -19,7 +19,7 @@ behind. So "did I forget to commit that on the other machine?" has an answer.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 [Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·
-[Read-only debug access](docs/debug-access.md)
+[Read-only debug access](docs/debug-access.md) · [Multi-user (spec)](docs/multi-user.md)
 
 ## Quick start
 
