@@ -41,6 +41,10 @@ type Device struct {
 
 func (d Device) Stale() bool { return time.Since(time.Unix(d.LastSeen, 0)) > StaleAfter }
 
+// NeverConnected reports a device that enrolled but has not contacted the
+// server since: no upload, heartbeat or hint poll (each moves last_seen).
+func (d Device) NeverConnected() bool { return d.LastSeen <= d.CreatedAt }
+
 type Checkout struct {
 	ID         int64
 	DeviceID   string

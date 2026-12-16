@@ -16,6 +16,9 @@ type EnrollRequest struct {
 	DeviceName string `json:"device_name"`
 	OS         string `json:"os"`
 	Arch       string `json:"arch"`
+	// AgentVersion is recorded at once, so a device that enrolls but never
+	// checks in still shows which build it runs. Older agents leave it empty.
+	AgentVersion string `json:"agent_version,omitempty"`
 }
 
 type EnrollResponse struct {

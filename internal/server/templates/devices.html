@@ -41,8 +41,8 @@
       </form>
     </td>
     <td>{{.OS}}/{{.Arch}}</td>
-    <td>{{.AgentVersion}}</td>
-    <td>{{if .Revoked}}revoked{{else}}<span class="{{if .Stale}}warn-text{{end}}">{{age .LastSeen}} ago</span>{{end}}</td>
+    <td>{{with .AgentVersion}}{{.}}{{else}}<span class="muted" title="Recorded when the agent checks in">unknown</span>{{end}}</td>
+    <td>{{if .Revoked}}revoked{{else if .NeverConnected}}<span class="warn-text" title="Enrolled {{age .CreatedAt}} ago and hasn't contacted the server since. On that machine: rt add in a folder of repos, then rt service install (or rt sync).">never connected</span>{{else}}<span class="{{if .Stale}}warn-text{{end}}">{{age .LastSeen}} ago</span>{{end}}</td>
     <td>{{.QueueDepth}}</td>
     <td class="actions">
       {{if not .Revoked}}

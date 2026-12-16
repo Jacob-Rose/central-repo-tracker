@@ -99,7 +99,7 @@ func Enroll(ctx context.Context, st *Store, serverURL, code string) (*proto.Enro
 	c := &Client{BaseURL: serverURL, HTTP: &http.Client{Timeout: 30 * time.Second}}
 	var resp proto.EnrollResponse
 	err := c.do(ctx, http.MethodPost, proto.PathEnroll, proto.EnrollRequest{
-		Code: code, DeviceName: host, OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Code: code, DeviceName: host, OS: runtime.GOOS, Arch: runtime.GOARCH, AgentVersion: version.Version,
 	}, &resp)
 	if err != nil {
 		return nil, err

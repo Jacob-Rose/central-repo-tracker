@@ -60,8 +60,8 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = id
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, os, arch, token_hash, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, name, req.OS, req.Arch, hashToken(tok), now, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, os, arch, agent_version, token_hash, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, req.OS, req.Arch, req.AgentVersion, hashToken(tok), now, now); err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
