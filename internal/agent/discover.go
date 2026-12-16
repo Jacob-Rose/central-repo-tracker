@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
@@ -37,6 +38,7 @@ type Found struct {
 	Locked   bool
 	LockMsg  string
 	Prunable bool
+	Super    string // submodules: the superproject's worktree
 }
 
 type Discovery struct {
@@ -46,9 +48,11 @@ type Discovery struct {
 	Gone       []Root   // roots on a fixed disk whose folder no longer exists (deleted or moved)
 }
 
-// Discover walks every root for repositories, then asks each main repo for its
-// linked worktrees, which may live anywhere on disk (agent worktrees often do).
-func Discover(ctx context.Context, roots []Root) Discovery {
+// Discover walks every root for repositories, adds the submodules the user
+// owns (see ownedSubmodules), then asks each main repo for its linked
+// worktrees, which may live anywhere on disk (agent worktrees often do).
+// owners is the server's list of the user's "host/owner" namespaces.
+func Discover(ctx context.Context, roots []Root, owners []string) Discovery {
 	var d Discovery
 	seen := map[string]bool{}
 	var mains []Found
@@ -67,6 +71,7 @@ func Discover(ctx context.Context, roots []Root) Discovery {
 		}
 		walk(r.Path, 0, false, r, &d, seen, &mains)
 	}
+	addSubmodules(ctx, owners, &d, seen, &mains)
 
 	for _, m := range mains {
 		if ctx.Err() != nil {
@@ -139,8 +144,125 @@ func walk(dir string, depth int, inRepo bool, root Root, d *Discovery, seen map[
 	}
 }
 
-// repoAt reports whether dir is a checkout root. Submodules are skipped (their
-// state shows up as a dirty entry in the parent).
+// addSubmodules adds the initialized submodules of every checkout found so far
+// whose remote the user owns, recursively. Other submodules (third-party
+// code) stay untracked: their state shows up as a dirty entry in the parent.
+// They're listed from .gitmodules rather than found by the walk, because
+// they often live in folders the walk skips (vendor/, deep paths).
+func addSubmodules(ctx context.Context, owners []string, d *Discovery, seen map[string]bool, mains *[]Found) {
+	own := map[string]bool{}
+	for _, o := range owners {
+		own[strings.ToLower(o)] = true
+	}
+	queue := append([]Found(nil), d.Checkouts...)
+	for len(queue) > 0 && ctx.Err() == nil {
+		parent := queue[0]
+		queue = queue[1:]
+		if parent.Missing {
+			continue
+		}
+		var superOwners map[string]bool // fallback, loaded on first need
+		for _, p := range submodulePaths(ctx, parent.Path) {
+			if isRepo, _ := repoAt(p); !isRepo && !isSubmoduleCheckout(p) {
+				continue // not initialized
+			}
+			rp := realPath(p)
+			if seen[rp] {
+				continue
+			}
+			subOwners := remoteOwners(ctx, rp)
+			match := own
+			if len(own) == 0 {
+				if superOwners == nil {
+					superOwners = remoteOwners(ctx, parent.Path)
+				}
+				match = superOwners
+			}
+			if !anyIn(subOwners, match) {
+				continue
+			}
+			seen[rp] = true
+			f := Found{Path: rp, Kind: proto.KindMain, Root: parent.Root, Super: parent.Path}
+			d.Checkouts = append(d.Checkouts, f)
+			*mains = append(*mains, f)
+			queue = append(queue, f)
+		}
+	}
+}
+
+// submodulePaths lists the submodule folders .gitmodules declares in a
+// worktree (absolute paths), or nothing when it has none.
+func submodulePaths(ctx context.Context, dir string) []string {
+	gm := filepath.Join(dir, ".gitmodules")
+	if _, err := os.Stat(gm); err != nil {
+		return nil
+	}
+	out, err := gitx.Run(ctx, dir, "config", "-z", "--file", ".gitmodules", "--get-regexp", `^submodule\..*\.path$`)
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for _, rec := range strings.Split(string(out), "\x00") {
+		_, val, ok := strings.Cut(rec, "\n")
+		val = strings.TrimSpace(val)
+		if !ok || val == "" || filepath.IsAbs(val) || strings.HasPrefix(filepath.Clean(filepath.FromSlash(val)), "..") {
+			continue
+		}
+		paths = append(paths, filepath.Join(dir, filepath.FromSlash(val)))
+	}
+	return paths
+}
+
+// isSubmoduleCheckout reports an initialized submodule: a .git file pointing
+// into the superproject's modules/.
+func isSubmoduleCheckout(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, ".git"))
+	if err != nil {
+		return false
+	}
+	target := strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir:"))
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(dir, target)
+	}
+	_, err = os.Stat(filepath.Join(target, "HEAD"))
+	return err == nil
+}
+
+var discoverResolve = sync.OnceValue(gitx.SSHConfigResolver)
+
+// remoteOwners is the set of "host/owner" its remotes point under.
+func remoteOwners(ctx context.Context, dir string) map[string]bool {
+	rs, _ := gitx.ListRemotes(ctx, dir)
+	m := map[string]bool{}
+	for _, r := range rs {
+		if o := remoteOwner(gitx.NormalizeRemote(r.URL, discoverResolve())); o != "" {
+			m[o] = true
+		}
+	}
+	return m
+}
+
+// remoteOwner turns "host/owner/name" into "host/owner" (lowercase); GitLab
+// subgroups stay part of the owner, as the server's repoOwner keeps them.
+func remoteOwner(norm string) string {
+	i := strings.LastIndex(norm, "/")
+	if i <= 0 || !strings.Contains(norm[:i], "/") {
+		return ""
+	}
+	return strings.ToLower(norm[:i])
+}
+
+func anyIn(a, b map[string]bool) bool {
+	for k := range a {
+		if b[k] {
+			return true
+		}
+	}
+	return false
+}
+
+// repoAt reports whether dir is a checkout root. Submodules are skipped here
+// (addSubmodules adds the ones the user owns).
 func repoAt(dir string) (isRepo, linked bool) {
 	gp := filepath.Join(dir, ".git")
 	fi, err := os.Lstat(gp)

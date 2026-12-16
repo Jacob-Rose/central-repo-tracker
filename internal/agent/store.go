@@ -147,6 +147,28 @@ func (s *Store) Unset(k string) error {
 	return err
 }
 
+// Owners are the user's forge namespaces ("host/owner"), as the server last
+// sent them. Submodules under one are tracked like any other checkout.
+func (s *Store) Owners() []string {
+	v := s.Get("owners")
+	if v == "" {
+		return nil
+	}
+	return strings.Split(v, "\n")
+}
+
+// SetOwners saves the owners list and reports whether it changed.
+func (s *Store) SetOwners(owners []string) (bool, error) {
+	v := strings.Join(owners, "\n")
+	if v == s.Get("owners") {
+		return false, nil
+	}
+	if v == "" {
+		return true, s.Unset("owners")
+	}
+	return true, s.Set("owners", v)
+}
+
 // --- roots and overrides ---
 
 type Root struct {

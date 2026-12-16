@@ -172,6 +172,12 @@ type HeartbeatResponse struct {
 	UpgradeRequired bool   `json:"upgrade_required,omitempty"`
 	MinSchema       int    `json:"min_schema"`
 	Message         string `json:"message,omitempty"`
+	// Owners are the user's own namespaces on their forges, as lowercase
+	// "host/owner" (login, opted-in orgs, every host name of the forge).
+	// Agents track a repo's submodules when their remote is under one.
+	// Empty with no forge connected (or from older servers): agents then
+	// go by the superproject's own owner.
+	Owners []string `json:"owners,omitempty"`
 }
 
 // --- server → agent hint ---

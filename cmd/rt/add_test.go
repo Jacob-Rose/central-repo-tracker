@@ -198,3 +198,21 @@ func TestAddDropsRootsWhoseFolderIsGone(t *testing.T) {
 		}
 	}
 }
+
+// rt add picks up submodules the user owns and says so.
+func TestAddDescribesOwnedSubmodules(t *testing.T) {
+	st, dir := setup(t)
+	super := fixtures.Submodule(t, dir, "app")
+	fixtures.Git(t, super, "remote", "add", "origin", "git@github.com:me/app.git")
+	fixtures.Git(t, filepath.Join(super, "vendor", "sub"), "remote", "set-url", "origin", "https://github.com/me/lib")
+	if _, err := st.SetOwners([]string{"github.com/me"}); err != nil {
+		t.Fatal(err)
+	}
+	repos := agent.Discover(context.Background(), []agent.Root{{Path: super, Privacy: proto.PrivacyMeta}}, st.Owners()).Checkouts
+	if got, want := describeRepos(super, repos), "a git repository, plus your submodule vendor/sub"; got != want {
+		t.Fatalf("describe = %q, want %q", got, want)
+	}
+	if err := cmdAdd(context.Background(), st, []string{super, "-y"}, false); err != nil {
+		t.Fatal(err)
+	}
+}
