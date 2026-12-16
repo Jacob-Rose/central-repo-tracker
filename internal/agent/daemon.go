@@ -740,9 +740,19 @@ func (d *Daemon) syncLoop(ctx context.Context) {
 		backoff, retry = 0, nil
 	}
 	reconcile := func() {
-		if n, err := d.client.Reconcile(ctx, d.St); err == nil && n > 0 {
-			d.Log.Info("server asked for checkouts again", "n", n)
+		if keys, err := d.client.ReconcileKeys(ctx, d.St); err == nil && len(keys) > 0 {
+			d.Log.Info("server asked for checkouts again", "n", len(keys))
 			doFlush()
+			// Collect them now, so their refs (sent only on collection)
+			// follow without waiting for the next change or backstop scan.
+			for _, k := range keys {
+				d.mu.Lock()
+				path := d.byKey[k]
+				d.mu.Unlock()
+				if path != "" {
+					d.mark(path, "", true)
+				}
+			}
 		}
 	}
 	doFlush()

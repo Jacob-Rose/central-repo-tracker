@@ -45,13 +45,15 @@ type Server struct {
 	// StartedAt is when the server started (default: first Handler call).
 	StartedAt time.Time
 
-	kick     chan struct{}
-	forgeMu  sync.Mutex
-	pages    *pages
-	initOnce sync.Once
-	tsOnce   sync.Once
-	tsClient *tailscale
-	jobs     jobStats
+	kick    chan struct{}
+	forgeMu sync.Mutex
+	// historyMu serializes reading forge history for the commit graph.
+	historyMu sync.Mutex
+	pages     *pages
+	initOnce  sync.Once
+	tsOnce    sync.Once
+	tsClient  *tailscale
+	jobs      jobStats
 
 	tokenMu   sync.Mutex
 	tokenSeen map[int64]time.Time // last last_used_at write per API token
@@ -128,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /ui/events", s.requireRead(s.uiEvents))
 	mux.HandleFunc("GET /{$}", s.requireRead(s.dashboard))
 	mux.HandleFunc("GET /repos/{repo}", s.requireRead(s.repoPage))
+	mux.HandleFunc("GET /repos/{repo}/graph", s.requireRead(s.repoGraphPart))
 	mux.HandleFunc("POST /repos/{repo}/rename", s.requireLogin(s.renameRepo))
 	mux.HandleFunc("GET /devices", s.requireRead(s.devicesPage))
 	mux.HandleFunc("POST /devices/enroll-code", s.requireLogin(s.newEnrollCode))

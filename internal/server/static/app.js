@@ -13,7 +13,7 @@
 
   // List or timeline layout, remembered per browser.
   function savedMode() {
-    try { return localStorage.getItem("graphMode") || "list"; } catch (e) { return "list"; }
+    try { return localStorage.getItem("graphMode") || "timeline"; } catch (e) { return "timeline"; }
   }
   function applyGraphMode(mode, scrollToNewest) {
     var card = document.getElementById("graph-card");
@@ -117,7 +117,67 @@
       if (act) act.textContent = working ? "working" : "idle " + (at ? age(now - at) : "never");
     });
   }
+  // Older history loads as the graph is scrolled to its old end (the left
+  // of the timeline, the bottom of the list): the card is fetched again with
+  // more rows and swapped in, keeping the view where it was.
+  var loadingMore = false;
+  function graphAnchors() {
+    var v = document.getElementById("graph"), h = document.getElementById("graph-h");
+    return { top: v ? v.scrollTop : 0, fromRight: h ? h.scrollWidth - h.clientWidth - h.scrollLeft : 0 };
+  }
+  function restoreAnchors(a) {
+    var v = document.getElementById("graph"), h = document.getElementById("graph-h");
+    if (v) v.scrollTop = a.top;
+    if (h) h.scrollLeft = h.scrollWidth - h.clientWidth - a.fromRight;
+  }
+  function nearOldEnd() {
+    var card = document.getElementById("graph-card");
+    if (!card || !card.dataset.moreUrl) return false;
+    if (card.dataset.mode === "timeline") {
+      var h = document.getElementById("graph-h");
+      return h && h.scrollLeft < 160;
+    }
+    var v = document.getElementById("graph");
+    return v && v.scrollTop + v.clientHeight > v.scrollHeight - 160;
+  }
+  function loadMore() {
+    var card = document.getElementById("graph-card");
+    if (loadingMore || !card || !card.dataset.moreUrl) return;
+    loadingMore = true;
+    fetch(card.dataset.moreUrl, { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (html) {
+        var cur = document.getElementById("graph-card");
+        if (!html || !cur) return;
+        var next = new DOMParser().parseFromString(html, "text/html").getElementById("graph-card");
+        if (!next) return;
+        var a = graphAnchors();
+        hideTip();
+        cur.replaceWith(next);
+        applyGraphMode(savedMode(), false);
+        restoreAnchors(a);
+        tickActivity();
+      })
+      .finally(function () {
+        loadingMore = false;
+        if (nearOldEnd()) setTimeout(loadMore, 100); // still at the end (a short graph)
+      });
+  }
+  document.addEventListener("scroll", function (e) {
+    var id = e.target && e.target.id;
+    if ((id === "graph" || id === "graph-h") && nearOldEnd()) loadMore();
+  }, true);
+  // The live refresh asks for as many rows as are loaded.
+  function liveURL() {
+    var card = document.getElementById("graph-card");
+    if (!card || !card.dataset.rows) return location.href;
+    var u = new URL(location.href);
+    u.searchParams.set("graph_rows", card.dataset.rows);
+    return u.toString();
+  }
+
   applyGraphMode(savedMode(), true);
+  if (nearOldEnd()) loadMore();
   setInterval(tickActivity, 30000);
 
   if (!document.body.dataset.live || !window.EventSource) return;
@@ -139,7 +199,7 @@
     if (busy || userIsEditing()) { schedule(2000); return; }
     busy = true;
     var keep = openDetails();
-    fetch(location.href, { headers: { "X-Live": "1" }, credentials: "same-origin" })
+    fetch(liveURL(), { headers: { "X-Live": "1" }, credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         if (!html) return;

@@ -384,6 +384,9 @@ func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64, le
 	rr := &proto.RepoRefs{CheckoutKey: key, ObservedAt: now}
 	// Commit subjects are message text: only at the levels that share paths.
 	rr.Graph, _ = gitx.Graph(ctx, dir, proto.MaxGraphCommits, level >= proto.PrivacyPaths)
+	if rr.Graph == nil {
+		rr.Graph = []proto.GraphCommit{} // "no commits", not "can't send graphs"
+	}
 
 	remotes, _ := gitx.ListRemotes(ctx, dir)
 	sort.Slice(remotes, func(i, j int) bool { return remotes[i].Name < remotes[j].Name })

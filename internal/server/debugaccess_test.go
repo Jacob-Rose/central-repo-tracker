@@ -129,7 +129,7 @@ func (f *debugFixture) getRoutes() []string {
 	id := itoa(f.repoID)
 	var slug string
 	_ = f.h.srv.DB.QueryRow(`SELECT slug FROM repos WHERE id = ?`, f.repoID).Scan(&slug)
-	return []string{"/", "/repos/" + slug, "/repos/" + slug + "?deleted=1", "/devices", "/agents", "/attention",
+	return []string{"/", "/repos/" + slug, "/repos/" + slug + "?deleted=1", "/repos/" + slug + "/graph?graph_rows=120", "/devices", "/agents", "/attention",
 		"/attention?all=1", "/forges", "/settings", "/api/v1/status", "/api/v1/export", "/api/v1/export?repo=" + id,
 		"/api/v1/repos/" + id + "/explain", "/api/v1/logs", "/api/v1/export/db"}
 }

@@ -31,50 +31,7 @@
 </div>
 {{end}}
 
-{{if or .Graph .Agents}}
-<div class="card graph-card" id="graph-card" data-mode="list" data-active-for="{{activeFor}}">
-  <div class="graph-head">
-    <h2>Commit graph</h2>
-    {{if .Graph}}<div class="seg" role="group" aria-label="Graph layout">
-      <button type="button" class="small" data-graph-mode="list" aria-pressed="true">List</button>
-      <button type="button" class="small" data-graph-mode="timeline" aria-pressed="false">Timeline</button>
-    </div>{{end}}
-  </div>
-  {{with .Agents}}
-  <ul class="plain agents-here">
-    {{range .}}<li>{{template "activity" (list "ref ref-agent" .Tool .LastAct)}} on <strong>{{.Branch}}</strong> <span class="muted">· {{.Device}} <code class="small">{{.Path}}</code></span>
-      {{if .Dirty}}<span class="badge warn">uncommitted</span>{{end}}{{if .Ahead}} <span class="badge info">{{.Ahead}} unpushed</span>{{end}}</li>{{end}}
-  </ul>
-  {{end}}
-  {{with .Graph}}
-  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit messages appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
-  <div class="graph graph-v" id="graph">
-    <svg class="graph-svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}">
-      {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
-      {{range .Rows}}{{template "graph-point" (list . .X .Y)}}{{end}}
-    </svg>
-    <ol class="graph-rows" style="padding-left: {{.Width}}px">
-      {{range .Rows}}<li{{if .Wip}} class="wip"{{end}}>
-        {{if .Short}}<code class="small muted" title="{{.OID}}{{if .Unpushed}} · on no remote{{end}}">{{.Short}}</code>{{end}}
-        {{range .Labels}}{{if or (eq .Class "agent") (eq .Class "wip")}}{{template "activity" (list (print "ref ref-" .Class) .Text .ActAt .Title)}}{{else}}<span class="ref ref-{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}
-        <span class="subj">{{.Subject}}</span>
-        <span class="when small muted" title="{{time .At}}">{{age .At}}</span>
-      </li>{{end}}
-    </ol>
-    {{if .Truncated}}<p class="small muted graph-more">Older history not shown.</p>{{end}}
-  </div>
-  <div class="graph graph-h" id="graph-h">
-    <svg class="graph-svg" width="{{.HWidth}}" height="{{.HHeight}}" viewBox="0 0 {{.HWidth}} {{.HHeight}}">
-      {{$tagY := .HTagY}}
-      {{range .Rows}}{{$r := .}}{{with .Tag}}<line class="htag-lead" x1="{{$r.HX}}" y1="{{$tagY}}" x2="{{$r.HX}}" y2="{{$r.HY}}"/><text class="htag htag-{{.Class}}{{if .ActAt}} {{if working .ActAt}}is-working{{else}}is-idle{{end}}{{end}}" x="{{$r.HX}}" y="{{$tagY}}" transform="rotate(-35 {{$r.HX}} {{$tagY}})">{{.Text}}</text>{{end}}{{end}}
-      {{range .HEdges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
-      {{range .Rows}}{{template "graph-point" (list . .HX .HY)}}{{end}}
-    </svg>
-    {{if .Truncated}}<p class="small muted graph-more">Older history is off to the left.</p>{{end}}
-  </div>
-  {{end}}
-</div>
-{{end}}
+{{template "graph-card" .}}
 
 {{with .Sync}}
 <div class="card">
@@ -137,3 +94,54 @@
 
 {{/* A label that shows whether its checkout is being worked on: (list class text actAt [title]). */}}
 {{define "activity"}}{{$at := index . 2}}<span class="{{index . 0}} {{if working $at}}is-working{{else}}is-idle{{end}}" data-act-at="{{$at}}"{{if gt (len .) 3}} title="{{index . 3}}"{{end}}>{{index . 1}} <span class="act">{{activity $at}}</span></span>{{end}}
+
+{{/* The commit graph card: the repo page's, and alone at /repos/{repo}/graph. */}}
+{{define "graph-card"}}
+{{if or .Graph .Agents}}
+<div class="card graph-card" id="graph-card" data-mode="timeline" data-active-for="{{activeFor}}" data-rows="{{.GraphRows}}"{{if .GraphMore}} data-more-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphMore}}"{{end}}>
+  <div class="graph-head">
+    <h2>Commit graph</h2>
+    {{if .Graph}}<div class="seg" role="group" aria-label="Graph layout">
+      <button type="button" class="small" data-graph-mode="timeline" aria-pressed="true">Timeline</button>
+      <button type="button" class="small" data-graph-mode="list" aria-pressed="false">List</button>
+    </div>{{end}}
+  </div>
+  {{with .Agents}}
+  <ul class="plain agents-here">
+    {{range .}}<li>{{template "activity" (list "ref ref-agent" .Tool .LastAct)}} on <strong>{{.Branch}}</strong> <span class="muted">· {{.Device}} <code class="small">{{.Path}}</code></span>
+      {{if .Dirty}}<span class="badge warn">uncommitted</span>{{end}}{{if .Ahead}} <span class="badge info">{{.Ahead}} unpushed</span>{{end}}</li>{{end}}
+  </ul>
+  {{end}}
+  {{with .Graph}}
+  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit messages appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
+  <div class="graph graph-v" id="graph">
+    <svg class="graph-svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}">
+      {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
+      {{range .Rows}}{{template "graph-point" (list . .X .Y)}}{{end}}
+    </svg>
+    <ol class="graph-rows" style="padding-left: {{.Width}}px">
+      {{range .Rows}}<li{{if .Wip}} class="wip"{{end}}>
+        {{if .Short}}<code class="small muted" title="{{.OID}}{{if .Unpushed}} · on no remote{{end}}">{{.Short}}</code>{{end}}
+        {{range .Labels}}{{if or (eq .Class "agent") (eq .Class "wip")}}{{template "activity" (list (print "ref ref-" .Class) .Text .ActAt .Title)}}{{else}}<span class="ref ref-{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}
+        <span class="subj">{{.Subject}}</span>
+        <span class="when small muted" title="{{time .At}}">{{age .At}}</span>
+      </li>{{end}}
+    </ol>
+    {{template "graph-end" (list $ .)}}
+  </div>
+  <div class="graph graph-h" id="graph-h">
+    <svg class="graph-svg" width="{{.HWidth}}" height="{{.HHeight}}" viewBox="0 0 {{.HWidth}} {{.HHeight}}">
+      {{$tagY := .HTagY}}
+      {{range .Rows}}{{$r := .}}{{with .Tag}}<line class="htag-lead" x1="{{$r.HX}}" y1="{{$tagY}}" x2="{{$r.HX}}" y2="{{$r.HY}}"/><text class="htag htag-{{.Class}}{{if .ActAt}} {{if working .ActAt}}is-working{{else}}is-idle{{end}}{{end}}" x="{{$r.HX}}" y="{{$tagY}}" transform="rotate(-35 {{$r.HX}} {{$tagY}})">{{.Text}}</text>{{end}}{{end}}
+      {{range .HEdges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
+      {{range .Rows}}{{template "graph-point" (list . .HX .HY)}}{{end}}
+    </svg>
+    {{template "graph-end" (list $ .)}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+{{/* The old end of the graph: (list page graph). */}}
+{{define "graph-end"}}{{$d := index . 0}}{{$g := index . 1}}{{if $d.GraphMore}}<p class="small muted graph-more" data-load-more>Older commits load as you scroll here…</p>{{else if $g.Truncated}}<p class="small muted graph-more">{{if ge $d.GraphRows 1200}}That's as far back as the graph goes.{{else}}Older history isn't available here: devices send only their newest 150 commits, and no forge copy can list more.{{end}}</p>{{end}}{{end}}

@@ -30,8 +30,10 @@ const (
 	// activeFor is how recent a checkout's last activity must be for an
 	// agent or uncommitted changes to count as being worked on now.
 	activeFor = 10 * 60 // seconds
-	// graphMaxRows bounds the rows drawn across all copies.
-	graphMaxRows = 200
+	// The graph starts with graphRowsStep rows and grows by as many each
+	// time it's scrolled to its oldest end, up to graphRowsMax.
+	graphRowsStep = 60
+	graphRowsMax  = 1200
 	// graphMaxLanes bounds the lanes drawn; commits on further lanes are
 	// drawn on the last one.
 	graphMaxLanes = 16
@@ -49,6 +51,7 @@ type Graph struct {
 	HWidth, HHeight int
 	HTagY           int  // baseline of the tip labels
 	Truncated       bool // history continues below the last row
+	More            bool // older rows can be loaded (on scrolling to the old end)
 	Subjects        bool // some commit has a subject
 	Unpushed        bool // some commit is on no remote
 	Wip             bool // some row is a copy's uncommitted changes
@@ -144,7 +147,7 @@ func (r GraphRow) Tag() *GraphLabel {
 // GraphLabel is a ref pointing at a commit.
 type GraphLabel struct {
 	Text  string
-	Class string // branch | current | remote | head | agent | wip
+	Class string // branch | current | remote | forge | head | agent | wip
 	Title string
 	ActAt int64 // agent and wip: the checkout's last activity, to show working or idle
 }
@@ -258,8 +261,11 @@ func capGraph(g []proto.GraphCommit) []proto.GraphCommit {
 // repoGraph builds the commit graph of a repo from its copies' graphs,
 // labeled with the branches, remote-tracking refs and checked-out HEADs in
 // cos (the repo's checkouts). Returns nil when no copy sent a graph.
-func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout) (*Graph, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.graph FROM repo_refs r
+// It also holds older history read from a forge copy (fetch: reading more
+// from the forge first, as needed), so a repo only on forges has one too.
+// rows is how many rows to draw.
+func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, rows int, fetch bool) (*Graph, error) {
+	q, err := s.DB.QueryContext(ctx, `SELECT r.graph FROM repo_refs r
 		JOIN checkouts c ON c.device_id = r.device_id AND c.key = r.checkout_key
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		WHERE c.repo_id = ? AND c.status != 'deleted'`, repoID)
@@ -267,10 +273,10 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout) (
 		return nil, err
 	}
 	var graphs [][]proto.GraphCommit
-	for rows.Next() {
+	for q.Next() {
 		var js string
-		if err := rows.Scan(&js); err != nil {
-			rows.Close()
+		if err := q.Scan(&js); err != nil {
+			q.Close()
 			return nil, err
 		}
 		var g []proto.GraphCommit
@@ -278,11 +284,18 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout) (
 			graphs = append(graphs, g)
 		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	q.Close()
+	if err := q.Err(); err != nil {
 		return nil, err
 	}
+	history, forgeTips, forgeMore := s.forgeHistory(ctx, repoID, rows+graphRowsStep, fetch)
+	if len(history) > 0 {
+		graphs = append(graphs, history)
+	}
 	var tips []string
+	for _, t := range forgeTips {
+		tips = append(tips, t.OID)
+	}
 	for _, c := range cos {
 		for _, r := range c.Remotes {
 			for _, oid := range r.Heads {
@@ -290,11 +303,17 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout) (
 			}
 		}
 	}
-	return layoutGraph(graphs, graphLabels(cos), graphWips(cos), tips), nil
+	g := layoutGraph(graphs, graphLabels(cos, forgeTips), graphWips(cos), tips, rows)
+	if g != nil && forgeMore {
+		g.More = true
+	}
+	return g, nil
 }
 
 // graphLabels maps commit SHAs to the refs pointing at them, across devices.
-func graphLabels(cos []*Checkout) map[string][]GraphLabel {
+// Forge branch tips are labeled too, unless a device's remote-tracking ref
+// already names that branch at that commit.
+func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel {
 	type key struct{ oid, text, class string }
 	devs := map[key][]string{}
 	actAt := map[key]int64{}
@@ -307,6 +326,7 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 			devs[k] = append(devs[k], dev)
 		}
 	}
+	tracked := map[string]bool{} // oid NUL branch, from remote-tracking refs
 	// What each device has checked out: branch → where.
 	current := map[string]bool{} // device/branch
 	for _, c := range cos {
@@ -325,6 +345,7 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 		for _, r := range c.Remotes {
 			for b, oid := range r.Heads {
 				add(key{oid, r.Name + "/" + b, "remote"}, "")
+				tracked[oid+"\x00"+b] = true
 			}
 		}
 		if c.Snap.Head.Branch == "" && c.Snap.Head.OID != "" {
@@ -335,6 +356,11 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 			k := key{c.Snap.Head.OID, c.Snap.Agent.Tool, "agent"}
 			add(k, c.DeviceName)
 			actAt[k] = max(actAt[k], c.LastAct)
+		}
+	}
+	for _, t := range forgeTips {
+		if !tracked[t.OID+"\x00"+t.Branch] {
+			add(key{t.OID, t.Host + ":" + t.Branch, "forge"}, "")
 		}
 	}
 	// A branch checked out on one device and only present on another is
@@ -348,7 +374,7 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 			}
 		}
 	}
-	rank := map[string]int{"agent": 0, "current": 1, "head": 2, "branch": 3, "remote": 4}
+	rank := map[string]int{"agent": 0, "current": 1, "head": 2, "branch": 3, "remote": 4, "forge": 5}
 	slices.SortStableFunc(order, func(a, b key) int {
 		return cmp.Or(cmp.Compare(rank[a.class], rank[b.class]), cmp.Compare(a.text, b.text))
 	})
@@ -367,6 +393,8 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 			l.Title = "detached HEAD on " + strings.Join(devs[k], ", ")
 		case "remote":
 			l.Title = "remote-tracking, as of the last fetch"
+		case "forge":
+			l.Title = "on the forge, as of its last sync"
 		case "agent":
 			l.Title = k.text + " on " + strings.Join(devs[k], ", ")
 		}
@@ -382,7 +410,8 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 // every child before its parents, and assigns each a lane.
 // wips become rows above their HEADs; commits not reachable from remoteTips
 // are marked unpushed.
-func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, wips []wipNode, remoteTips []string) *Graph {
+// At most maxRows rows are drawn.
+func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, wips []wipNode, remoteTips []string, maxRows int) *Graph {
 	commits := map[string]*proto.GraphCommit{}
 	for _, g := range graphs {
 		for i := range g {
@@ -417,8 +446,8 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 	}
 	order := topoOrder(commits)
 	g := &Graph{}
-	if len(order) > graphMaxRows {
-		order, g.Truncated = order[:graphMaxRows], true
+	if len(order) > maxRows {
+		order, g.Truncated, g.More = order[:max(maxRows, 1)], true, true
 	}
 	row := map[string]int{}
 	for i, c := range order {

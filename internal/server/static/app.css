@@ -148,7 +148,8 @@ details.rename form { display: flex; flex-wrap: wrap; align-items: center; gap: 
 .ref-current { border-color: var(--clean); color: var(--clean); background: var(--clean-bg); font-weight: 600; }
 .ref-branch { border-color: var(--accent); color: var(--accent); }
 .ref-head { border-color: var(--warn); color: var(--warn); background: var(--warn-bg); }
-.ref-remote { color: var(--muted); }
+.ref-remote, .ref-forge { color: var(--muted); }
+.ref-forge { border-style: dotted; }
 .graph-svg path.wip { stroke-dasharray: 3 3; opacity: 0.8; }
 .graph-svg circle.wip { fill: var(--card); stroke-dasharray: 2 2; stroke-width: 2; }
 .graph-svg circle.unpushed { fill: var(--card); stroke-width: 2.5; }

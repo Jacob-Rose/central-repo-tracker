@@ -32,7 +32,7 @@ func TestLayoutGraph(t *testing.T) {
 	one := []proto.GraphCommit{gc("d", 40, "b", "c"), gc("b", 20, "a"), gc("c", 30, "a"), gc("a", 10)}
 	two := []proto.GraphCommit{gc("e", 50, "d"), gc("d", 40, "b", "c"), gc("c", 30, "a")}
 	two[2].Subject = "from two"
-	g := layoutGraph([][]proto.GraphCommit{one, two}, map[string][]GraphLabel{strings.Repeat("e", 8): {{Text: "main"}}}, nil, nil)
+	g := layoutGraph([][]proto.GraphCommit{one, two}, map[string][]GraphLabel{strings.Repeat("e", 8): {{Text: "main"}}}, nil, nil, 100)
 
 	var order string
 	for _, r := range g.Rows {
@@ -57,11 +57,11 @@ func TestLayoutGraph(t *testing.T) {
 	}
 
 	// A parent outside the window runs off the bottom.
-	g = layoutGraph([][]proto.GraphCommit{{gc("b", 2, "a")}}, nil, nil, nil)
+	g = layoutGraph([][]proto.GraphCommit{{gc("b", 2, "a")}}, nil, nil, nil, 100)
 	if !g.Truncated || len(g.Edges) != 1 || !strings.HasSuffix(g.Edges[0].D, "L8 26") {
 		t.Fatalf("truncated graph %+v", g)
 	}
-	if layoutGraph(nil, nil, nil, nil) != nil {
+	if layoutGraph(nil, nil, nil, nil, 100) != nil {
 		t.Fatal("no graphs should be no graph")
 	}
 }
@@ -87,7 +87,7 @@ func TestLayoutGraphWipAndUnpushed(t *testing.T) {
 	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil,
 		[]wipNode{{Head: strings.Repeat("b", 8), At: 40, Text: "Uncommitted: 2 modified"},
 			{Head: "notinthegraph", At: 50, Text: "skipped"}},
-		[]string{strings.Repeat("a", 8)})
+		[]string{strings.Repeat("a", 8)}, 100)
 	if len(g.Rows) != 4 || !g.Rows[0].Wip || g.Rows[0].Subject != "Uncommitted: 2 modified" || !g.Wip {
 		t.Fatalf("wip row: %+v", g.Rows)
 	}
@@ -104,7 +104,7 @@ func TestLayoutGraphWipAndUnpushed(t *testing.T) {
 		t.Fatalf("wip edges %d", wipEdges)
 	}
 	// Without known remote branches nothing is called unpushed.
-	if g := layoutGraph([][]proto.GraphCommit{{gc("a", 10)}}, nil, nil, nil); g.Unpushed {
+	if g := layoutGraph([][]proto.GraphCommit{{gc("a", 10)}}, nil, nil, nil, 100); g.Unpushed {
 		t.Fatal("unpushed without remotes")
 	}
 }
@@ -132,7 +132,7 @@ func TestGraphRowTagAndTip(t *testing.T) {
 }
 
 func TestGraphHorizontalMirrorsVertical(t *testing.T) {
-	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil, nil, nil)
+	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil, nil, nil, 100)
 	// Newest on the right, oldest on the left, same lane on one row.
 	if !(g.Rows[0].HX > g.Rows[1].HX && g.Rows[1].HX > g.Rows[2].HX) || g.Rows[0].HY != g.Rows[2].HY {
 		t.Fatalf("horizontal points %+v", g.Rows)

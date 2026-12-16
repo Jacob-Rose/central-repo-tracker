@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -220,6 +221,8 @@ type repoData struct {
 	Sync      *RemoteSync
 	Graph     *Graph
 	Agents    []GraphAgent
+	GraphRows int // rows loaded
+	GraphMore int // rows to ask for to load older history (0: none)
 }
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
@@ -252,18 +255,65 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 	if ix, err := loadRemoteIndex(ctx, s.DB); err == nil {
 		sync = s.remoteSync(ctx, ix, id, cos)
 	}
+	d := repoData{Repo: repo, Events: ev, CI: ci, Remotes: buildRemoteSummaries(cos), Sync: sync}
+	s.fillGraph(r, &d, id, cos)
+	d.Checkouts = nest(cos)
+	s.render(w, r, "repo", repo.Name, d)
+}
+
+// fillGraph adds the commit graph and the agents at work to a repo page.
+// The graph_rows parameter is how many rows the page has loaded (the graph
+// grows as it's scrolled to its oldest end). A read-only token gets what's
+// cached: only a signed-in GET reads more history from a forge.
+func (s *Server) fillGraph(r *http.Request, d *repoData, id int64, cos []*Checkout) {
 	var live []*Checkout
 	for _, c := range cos {
 		if c.Status != "deleted" {
 			live = append(live, c)
 		}
 	}
-	graph, err := s.repoGraph(ctx, id, live)
+	rows := graphRowsStep
+	if n, err := strconv.Atoi(r.URL.Query().Get("graph_rows")); err == nil {
+		rows = min(max(n, graphRowsStep), graphRowsMax)
+	}
+	graph, err := s.repoGraph(r.Context(), id, live, rows, !isReadToken(r))
 	if err != nil {
 		s.Log.Warn("repo graph", "repo", id, "err", err)
 	}
-	s.render(w, r, "repo", repo.Name, repoData{Repo: repo, Checkouts: nest(cos), Events: ev, CI: ci,
-		Remotes: buildRemoteSummaries(cos), Sync: sync, Graph: graph, Agents: repoAgents(live)})
+	d.Graph, d.Agents, d.GraphRows = graph, repoAgents(live), rows
+	if graph != nil && graph.More && rows < graphRowsMax {
+		d.GraphMore = min(rows+graphRowsStep, graphRowsMax)
+	}
+}
+
+// repoGraphPart is the repo page's commit graph card alone, with graph_rows
+// rows: the page swaps it in to load older history.
+func (s *Server) repoGraphPart(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	repo, err := s.repoByID(r.Context(), id)
+	if err != nil || repo == nil {
+		http.NotFound(w, r)
+		return
+	}
+	cos, err := s.loadCheckouts(r.Context(), id, false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	d := repoData{Repo: repo}
+	s.fillGraph(r, &d, id, cos)
+	var buf bytes.Buffer
+	if err := s.pages.t["repo"].ExecuteTemplate(&buf, "graph-card", d); err != nil {
+		s.Log.Error("render", "page", "graph", "err", err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = buf.WriteTo(w)
 }
 
 // --- devices ---

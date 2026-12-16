@@ -64,8 +64,9 @@ type RepoRefs struct {
 	ObservedAt  int64        `json:"observed_at"`
 	// Graph is the repo's newest commits across HEAD, its branches and its
 	// remote-tracking refs, newest first, for drawing its commit graph. At
-	// most MaxGraphCommits. Absent from agents that predate it.
-	Graph []GraphCommit `json:"graph,omitempty"`
+	// most MaxGraphCommits. Always present ([] for no commits) from agents
+	// that send graphs; absent from older ones.
+	Graph []GraphCommit `json:"graph"`
 }
 
 // GraphCommit is one commit of RepoRefs.Graph. Subject is sent only at

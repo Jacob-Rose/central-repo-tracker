@@ -2,15 +2,18 @@ package server
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
 )
 
 const maxBody = 8 << 20 // 8 MiB decompressed
@@ -137,12 +140,19 @@ func (s *Server) ingest(r *http.Request, dev string, skew int64, items []proto.I
 			if fetched != 0 {
 				fetched += skew
 			}
-			res, err := tx.ExecContext(ctx, `INSERT INTO repo_refs (device_id, checkout_key, branches, remotes, graph, fetched_at, last_seq, observed_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			// graph_at: when a graph last came (agents that send graphs
+			// always include one, [] for no commits).
+			graphAt := int64(0)
+			if it.RepoRefs.Graph != nil {
+				graphAt = time.Now().Unix()
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO repo_refs (device_id, checkout_key, branches, remotes, graph, graph_at, fetched_at, last_seq, observed_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(device_id, checkout_key) DO UPDATE SET branches = excluded.branches, remotes = excluded.remotes,
-					graph = excluded.graph, fetched_at = excluded.fetched_at, last_seq = excluded.last_seq, observed_at = excluded.observed_at
+					graph = excluded.graph, graph_at = MAX(excluded.graph_at, repo_refs.graph_at), fetched_at = excluded.fetched_at,
+					last_seq = excluded.last_seq, observed_at = excluded.observed_at
 				WHERE excluded.last_seq > repo_refs.last_seq`,
-				dev, it.RepoRefs.CheckoutKey, string(b), string(rm), string(gr), fetched, it.Seq, it.RepoRefs.ObservedAt+skew)
+				dev, it.RepoRefs.CheckoutKey, string(b), string(rm), string(gr), graphAt, fetched, it.Seq, it.RepoRefs.ObservedAt+skew)
 			if err != nil {
 				return 0, false, err
 			}
@@ -215,6 +225,13 @@ func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
 			resp.UnknownToDevice = append(resp.UnknownToDevice, k)
 		}
 	}
+	// Copies whose commit graph never arrived (sent before this server kept
+	// graphs): an agent that sends graphs sends one with the copy's refs.
+	for _, k := range s.graphsWanted(ctx, dev) {
+		if agentHas[k] && !slices.Contains(resp.Want, k) {
+			resp.Want = append(resp.Want, k)
+		}
+	}
 	if len(resp.UnknownToDevice) > 0 {
 		tx, err := s.DB.BeginTx(ctx, nil)
 		if err == nil {
@@ -270,4 +287,50 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 func httpError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// graphsWantedEvery is how often the server asks for one copy's missing
+// commit graph again (a repo with no commits, on an agent from before
+// graphs were always sent, never sends one).
+const graphsWantedEvery = 6 * 3600
+
+// graphsWanted lists this device's main checkouts whose commit graph the
+// server never received, if its agent sends graphs, and notes the asking.
+func (s *Server) graphsWanted(ctx context.Context, dev string) []string {
+	var ver string
+	_ = s.DB.QueryRowContext(ctx, `SELECT agent_version FROM devices WHERE id = ?`, dev).Scan(&ver)
+	if !sendsGraphs(ver) {
+		return nil
+	}
+	now := time.Now().Unix()
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.checkout_key FROM repo_refs r
+		JOIN checkouts c ON c.device_id = r.device_id AND c.key = r.checkout_key AND c.status = 'live'
+		WHERE r.device_id = ? AND r.graph_at = 0 AND r.graph_asked_at < ?`, dev, now-graphsWantedEvery)
+	if err != nil {
+		return nil
+	}
+	var keys []string
+	for rows.Next() {
+		var k string
+		if rows.Scan(&k) == nil {
+			keys = append(keys, k)
+		}
+	}
+	rows.Close()
+	for _, k := range keys {
+		_, _ = s.DB.ExecContext(ctx, `UPDATE repo_refs SET graph_asked_at = ? WHERE device_id = ? AND checkout_key = ?`, now, dev, k)
+	}
+	return keys
+}
+
+// sendsGraphs reports whether an agent of this version sends commit graphs
+// (v0.3.4 and later; development builds do too).
+func sendsGraphs(version string) bool {
+	if version == "" {
+		return false
+	}
+	if !update.IsRelease(version) {
+		return true
+	}
+	return !update.Newer("v0.3.4", version)
 }

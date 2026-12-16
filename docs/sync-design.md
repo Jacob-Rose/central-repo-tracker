@@ -294,7 +294,16 @@ This runs on the agent, on the parsed structure, before anything else sees it.
 }
 ```
 Branch lists are sent **per repo** (from the main checkout) as a separate
-`repo_refs` snapshot, not repeated for every worktree.
+`repo_refs` snapshot, not repeated for every worktree. Agents from v0.3.4 on
+always include `graph` (`[]` for a repo with no commits), so the server can
+tell a graph it never received from an empty one.
+
+The repo page draws the newest commits first and loads older ones as the
+graph scrolls to its old end (60 rows at a time, up to 1,200). Past the 150
+commits a device sends, and for repos no device has, the server reads the
+default branch's history from a GitHub, Gitea or GitLab copy, a few pages at
+a time, and caches it (`forge_commits`, `forge_history`) until that branch's
+tip moves.
 
 ### Checkout identity
 - `checkout_key` is a random ID created the first time the agent sees a path and kept in
@@ -366,6 +375,10 @@ POST /v1/reconcile  { "checkouts": [ { "key": "c_…", "state_hash": "…" }, �
 ```
 - `want`: the server's hash differs or it has never seen that key, so the agent re-queues
   a full snapshot. This fixes any drift: a lost DB, a server restore, bugs.
+  It also lists main checkouts whose commit graph the server never received
+  (say, sent to a server too old to keep it), at most once every 6 hours each
+  and only of agents that send graphs; the agent re-collects them and sends
+  their refs again.
 - `unknown_to_device`: the server has checkouts for this device that the agent no longer
   reports. They become tombstoned, keeping their last known state, and if that state was
   dirty it becomes an alert.

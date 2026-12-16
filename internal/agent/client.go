@@ -143,9 +143,17 @@ func (c *Client) Flush(ctx context.Context, st *Store) (int, error) {
 // Reconcile compares the server's view with ours and re-queues anything the
 // server is missing or has wrong. Returns how many items were re-queued.
 func (c *Client) Reconcile(ctx context.Context, st *Store) (int, error) {
+	keys, err := c.ReconcileKeys(ctx, st)
+	return len(keys), err
+}
+
+// ReconcileKeys is Reconcile, returning the keys of the checkouts the server
+// asked for again. Their refs go out with their next collection, so the
+// caller should collect them soon.
+func (c *Client) ReconcileKeys(ctx context.Context, st *Store) ([]string, error) {
 	rows, err := st.Checkouts()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	req := proto.ReconcileRequest{DeviceID: c.DeviceID}
 	byKey := map[string]CheckoutRow{}
@@ -158,9 +166,9 @@ func (c *Client) Reconcile(ctx context.Context, st *Store) (int, error) {
 	}
 	var resp proto.ReconcileResponse
 	if err := c.do(ctx, http.MethodPost, proto.PathReconcile, req, &resp); err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	var sent []string
 	for _, k := range resp.Want {
 		r, ok := byKey[k]
 		if !ok || r.LastSnapshot == "" {
@@ -171,12 +179,12 @@ func (c *Client) Reconcile(ctx context.Context, st *Store) (int, error) {
 			continue
 		}
 		if err := st.Enqueue("checkout:"+k, proto.IngestItem{Type: proto.ItemCheckout, StateHash: r.LastHash, Snapshot: &snap}); err != nil {
-			return n, err
+			return sent, err
 		}
 		_ = st.Unset("refs:" + k) // resend refs on the next scan too
-		n++
+		sent = append(sent, k)
 	}
-	return n, nil
+	return sent, nil
 }
 
 func (c *Client) Heartbeat(ctx context.Context, st *Store, roots []string) (*proto.HeartbeatResponse, error) {

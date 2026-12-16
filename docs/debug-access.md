@@ -27,9 +27,11 @@ method and path. The token itself is never logged.
 
 It **can** `GET`/`HEAD`:
 
-- every UI page: `/`, `/repos/{id}`, `/devices`, `/agents`, `/attention`,
+- every UI page: `/`, `/repos/{slug}`, `/devices`, `/agents`, `/attention`,
   `/forges`, `/settings` and the `/ui/events` stream, as the same HTML the
   admin sees;
+- the commit graph fragment the repo page loads as it scrolls,
+  `/repos/{slug}/graph?graph_rows=N`;
 - the JSON endpoints below.
 
 It **can't**:
@@ -45,6 +47,8 @@ It **can't**:
   token. The devices page never shows enroll codes to a token;
 - change state. GET handlers never write; a test checks the database is
   unchanged after every GET route (only the token's last-used time moves).
+  So a token's view of a commit graph shows only forge history the server
+  has already cached; it never reads more from the forge.
 
 A missing, wrong, expired or revoked token gets `401` with a JSON body on
 `/api/*` and on any page `GET` that sent a bearer token. A browser with no
