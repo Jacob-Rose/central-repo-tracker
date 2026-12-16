@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -217,7 +216,10 @@ type repoData struct {
 }
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, ok := s.repoFromPath(w, r)
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	repo, err := s.repoByID(ctx, id)
 	if err != nil {

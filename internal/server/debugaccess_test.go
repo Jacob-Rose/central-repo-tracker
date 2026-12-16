@@ -127,7 +127,9 @@ func (f *debugFixture) do(t *testing.T, method, path, tok string) (*http.Respons
 // getRoutes are every GET route that takes a read token, with real ids.
 func (f *debugFixture) getRoutes() []string {
 	id := itoa(f.repoID)
-	return []string{"/", "/repos/" + id, "/repos/" + id + "?deleted=1", "/devices", "/agents", "/attention",
+	var slug string
+	_ = f.h.srv.DB.QueryRow(`SELECT slug FROM repos WHERE id = ?`, f.repoID).Scan(&slug)
+	return []string{"/", "/repos/" + slug, "/repos/" + slug + "?deleted=1", "/devices", "/agents", "/attention",
 		"/attention?all=1", "/forges", "/settings", "/api/v1/status", "/api/v1/export", "/api/v1/export?repo=" + id,
 		"/api/v1/repos/" + id + "/explain", "/api/v1/logs", "/api/v1/export/db"}
 }
@@ -148,7 +150,7 @@ func TestReadTokenReadsPagesAndAPI(t *testing.T) {
 		t.Fatalf("HEAD: %d", resp.StatusCode)
 	}
 	// The repo page is the same HTML the admin sees.
-	_, page := f.do(t, "GET", "/repos/"+itoa(f.repoID), f.token)
+	_, page := f.do(t, "GET", "/repos/app", f.token)
 	if !bytes.Contains(page, []byte("app")) {
 		t.Fatalf("repo page missing repo name")
 	}

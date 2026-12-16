@@ -16,7 +16,7 @@
 {{range $items}}
 <div class="att {{.Severity}}">
   <div class="what">
-    <div>{{if .RepoID}}<a href="/repos/{{.RepoID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</div>
+    <div>{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</div>
     {{if .Detail}}<div class="small muted">{{.Detail}}</div>{{end}}
     {{if .Hint}}<code class="small">{{.Hint}}</code>{{end}}
   </div>

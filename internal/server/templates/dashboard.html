@@ -26,7 +26,7 @@
   {{range .Repos}}
   <li class="repo sev-{{.Severity.Class}}">
     <div class="repo-head">
-      <a class="rn" href="/repos/{{.ID}}">{{.Name}}</a>
+      <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>
       {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
       <span class="where small muted">
         {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}

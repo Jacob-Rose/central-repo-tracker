@@ -365,7 +365,9 @@ func nest(all []*Checkout) []*Checkout {
 
 type Repo struct {
 	ID        int64
-	Name      string
+	Name      string      // shown name: the user's, else AutoName
+	AutoName  string      // the first copy's name
+	Slug      string      // URL: /repos/<Slug>
 	Forge     []ForgeRepo // Phase 1
 	Checkouts []*Checkout // every live checkout of this repo, across devices
 	Severity  Severity
@@ -437,7 +439,7 @@ func (r *Repo) Where() []Where {
 }
 
 func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name FROM repos ORDER BY name COLLATE NOCASE`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+`, name, slug FROM repos ORDER BY 2 COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +447,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 	var repos []*Repo
 	for rows.Next() {
 		r := &Repo{}
-		if err := rows.Scan(&r.ID, &r.Name); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.AutoName, &r.Slug); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -487,7 +489,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 
 func (s *Server) repoByID(ctx context.Context, id int64) (*Repo, error) {
 	r := &Repo{ID: id}
-	err := s.DB.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, id).Scan(&r.Name)
+	err := s.DB.QueryRowContext(ctx, `SELECT `+repoLabelSQL+`, name, slug FROM repos WHERE id = ?`, id).Scan(&r.Name, &r.AutoName, &r.Slug)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

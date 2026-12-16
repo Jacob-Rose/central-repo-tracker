@@ -124,3 +124,10 @@ details.install pre.copy { margin-top: 0.2rem; }
 .sync-wrap { overflow-x: auto; }
 table.sync th, table.sync td { text-align: left; vertical-align: top; padding: 4px 10px 4px 0; }
 table.sync th { font-weight: 600; }
+
+/* Repo page title with its rename form */
+.repo-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.8rem; margin-bottom: 1rem; }
+.repo-title h1 { margin: 0; }
+details.rename > summary { cursor: pointer; }
+details.rename[open] { flex-basis: 100%; }
+details.rename form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.4rem; }

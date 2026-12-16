@@ -82,7 +82,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 		repoNames:   map[int64]string{},
 		devices:     map[string]Device{},
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name FROM repos`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+` FROM repos`)
 	if err != nil {
 		return nil, err
 	}
@@ -396,6 +396,7 @@ type AttentionRow struct {
 	Rule, Severity, Title string
 	Detail, Hint          string
 	RepoID                int64
+	RepoSlug              string
 	FirstSeen             int64
 	Dismissed             bool
 }
@@ -403,12 +404,12 @@ type AttentionRow struct {
 func (s *Server) attentionPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	showAll := r.URL.Query().Get("all") == "1"
-	q := `SELECT id, rule, severity, title, detail, hint, COALESCE(repo_id, 0), first_seen, dismissed
-		FROM attention_items WHERE resolved_at IS NULL`
+	q := `SELECT a.id, a.rule, a.severity, a.title, a.detail, a.hint, COALESCE(a.repo_id, 0), COALESCE(r.slug, ''), a.first_seen, a.dismissed
+		FROM attention_items a LEFT JOIN repos r ON r.id = a.repo_id WHERE a.resolved_at IS NULL`
 	if !showAll {
-		q += ` AND dismissed = 0`
+		q += ` AND a.dismissed = 0`
 	}
-	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY CASE severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, first_seen`)
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY CASE a.severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, a.first_seen`)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -418,7 +419,7 @@ func (s *Server) attentionPage(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var a AttentionRow
 		var dis int
-		if err := rows.Scan(&a.ID, &a.Rule, &a.Severity, &a.Title, &a.Detail, &a.Hint, &a.RepoID, &a.FirstSeen, &dis); err != nil {
+		if err := rows.Scan(&a.ID, &a.Rule, &a.Severity, &a.Title, &a.Detail, &a.Hint, &a.RepoID, &a.RepoSlug, &a.FirstSeen, &dis); err != nil {
 			s.fail(w, err)
 			return
 		}

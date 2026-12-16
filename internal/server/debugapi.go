@@ -324,10 +324,16 @@ func (s *Server) apiExport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiExplain(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	var name string
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil { // a slug
+		if id, _, err = s.resolveRepoRef(ctx, r.PathValue("id")); err != nil {
+			s.apiFail(w, err)
+			return
+		}
+	}
+	var name, title, slug string
 	var created int64
-	err := s.DB.QueryRowContext(ctx, `SELECT name, created_at FROM repos WHERE id = ?`, id).Scan(&name, &created)
+	err = s.DB.QueryRowContext(ctx, `SELECT name, title, slug, created_at FROM repos WHERE id = ?`, id).Scan(&name, &title, &slug, &created)
 	if err == sql.ErrNoRows {
 		// It may have been merged into another repo.
 		var target int64
@@ -342,7 +348,7 @@ func (s *Server) apiExplain(w http.ResponseWriter, r *http.Request) {
 		s.apiFail(w, err)
 		return
 	}
-	out := map[string]any{"repo": map[string]any{"id": id, "name": name, "created_at": created}}
+	out := map[string]any{"repo": map[string]any{"id": id, "name": name, "title": title, "slug": slug, "created_at": created}}
 
 	q := func(key, query string, args ...any) bool {
 		rows, err := s.queryMaps(ctx, query, args...)

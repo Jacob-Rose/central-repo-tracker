@@ -331,17 +331,22 @@ func createRepo(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	_, err = setSlug(ctx, tx, id)
+	return id, err
 }
 
 // repoTables lists every table with a repo_id column that a merge must repoint.
-var repoTables = []string{"ci_status", "repo_identities", "checkouts", "forge_repos", "attention_items"}
+var repoTables = []string{"ci_status", "repo_identities", "checkouts", "forge_repos", "attention_items", "repo_slugs"}
 
 func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []mergeCand) error {
 	for _, m := range others {
 		o := m.id
-		var name string
-		_ = tx.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, o).Scan(&name)
+		var name, title, slug string
+		_ = tx.QueryRowContext(ctx, `SELECT name, title, slug FROM repos WHERE id = ?`, o).Scan(&name, &title, &slug)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO repo_merges (at, target, merged, name, reason, detail) VALUES (?, ?, ?, ?, ?, ?)`,
 			time.Now().Unix(), target, o, name, m.reason, m.detail); err != nil {
 			return err
@@ -353,6 +358,24 @@ func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []mergeCan
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE id = ?`, o); err != nil {
 			return err
+		}
+		// Its URL leads to the project it joined, and a name the user gave
+		// it carries over unless that project has one of its own.
+		if slug != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO repo_slugs (slug, repo_id) VALUES (?, ?)`, slug, target); err != nil {
+				return err
+			}
+		}
+		if title != "" {
+			res, err := tx.ExecContext(ctx, `UPDATE repos SET title = ? WHERE id = ? AND title = ''`, title, target)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				if _, err := setSlug(ctx, tx, target); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

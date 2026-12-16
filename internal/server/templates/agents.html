@@ -16,7 +16,7 @@
 <table class="list">
   <thead><tr><th>Repo</th><th>Branch</th><th>Agent</th><th>Forge</th></tr></thead>
   {{range .ForgeOnly}}<tr>
-    <td>{{if .RepoID}}<a href="/repos/{{.RepoID}}">{{.RepoName}}</a>{{else}}{{.RepoName}}{{end}}</td>
+    <td>{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a>{{else}}{{.RepoName}}{{end}}</td>
     <td><a href="{{.URL}}" rel="noreferrer" target="_blank"><code>{{.Branch}}</code></a></td>
     <td><span class="tag agent">{{.Tool}}</span></td>
     <td class="small muted">{{.Forge}}</td>
@@ -32,7 +32,7 @@
 {{if $help}}<p class="small muted">{{$help}}</p>{{end}}
 {{range $rows}}
 <div class="agent-row">
-  <div class="small"><a href="/repos/{{.RepoID}}">{{.RepoName}}</a></div>
+  <div class="small"><a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a></div>
   {{template "checkout" .Checkout}}
 </div>
 {{end}}

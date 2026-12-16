@@ -1,6 +1,16 @@
 {{define "content"}}
 {{with .Data}}
-<h1>{{.Repo.Name}}</h1>
+<div class="repo-title">
+  <h1>{{.Repo.Name}}</h1>
+  <details class="rename">
+    <summary class="small muted">Rename</summary>
+    <form class="inline" method="post" action="/repos/{{.Repo.Slug}}/rename">
+      <input name="name" value="{{.Repo.Name}}" placeholder="{{.Repo.AutoName}}" aria-label="Project name" maxlength="200">
+      <button class="small">Save</button>
+      <span class="small muted">The page moves to the new name; old links still work. Leave empty for the first copy's name, {{.Repo.AutoName}}.</span>
+    </form>
+  </details>
+</div>
 {{if .Repo.Forge}}
 <div class="card">
   <h2>On forges</h2>

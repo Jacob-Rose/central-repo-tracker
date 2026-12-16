@@ -127,7 +127,8 @@ func (s *Server) Handler() http.Handler {
 	// must never change state: TestReadTokenGETsChangeNothing checks.
 	mux.HandleFunc("GET /ui/events", s.requireRead(s.uiEvents))
 	mux.HandleFunc("GET /{$}", s.requireRead(s.dashboard))
-	mux.HandleFunc("GET /repos/{id}", s.requireRead(s.repoPage))
+	mux.HandleFunc("GET /repos/{repo}", s.requireRead(s.repoPage))
+	mux.HandleFunc("POST /repos/{repo}/rename", s.requireLogin(s.renameRepo))
 	mux.HandleFunc("GET /devices", s.requireRead(s.devicesPage))
 	mux.HandleFunc("POST /devices/enroll-code", s.requireLogin(s.newEnrollCode))
 	mux.HandleFunc("POST /devices/{id}/revoke", s.requireLogin(s.revokeDevice))

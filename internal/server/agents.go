@@ -15,11 +15,13 @@ import (
 type agentRow struct {
 	*Checkout
 	RepoName string
+	RepoSlug string
 }
 
 type forgeAgentBranch struct {
 	RepoID   int64
 	RepoName string
+	RepoSlug string
 	Forge    string
 	Branch   string
 	Tool     string
@@ -40,19 +42,11 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	names := map[int64]string{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name FROM repos`)
+	names, err := s.repoLabels(ctx)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	for rows.Next() {
-		var id int64
-		var n string
-		_ = rows.Scan(&id, &n)
-		names[id] = n
-	}
-	rows.Close()
 
 	d := agentsData{Tools: map[string]int{}}
 	active := time.Now().Add(-2 * time.Hour).Unix()
@@ -70,7 +64,7 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		if c.AgentTool == "" {
 			continue
 		}
-		row := agentRow{Checkout: c, RepoName: names[c.RepoID]}
+		row := agentRow{Checkout: c, RepoName: names[c.RepoID].Name, RepoSlug: names[c.RepoID].Slug}
 		d.Tools[c.AgentTool]++
 		d.Total++
 		sev := c.Severity()
@@ -104,7 +98,7 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			seen[full+"\x00"+fb.Branch] = true // mirrors list the same branch twice
-			fb.RepoName = names[fb.RepoID]
+			fb.RepoName, fb.RepoSlug = names[fb.RepoID].Name, names[fb.RepoID].Slug
 			if fb.RepoName == "" {
 				fb.RepoName = full
 			}

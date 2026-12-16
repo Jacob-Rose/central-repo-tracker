@@ -73,7 +73,7 @@ func Migrate(ctx context.Context, db *sql.DB) ([]string, error) {
 		}
 		applied = append(applied, name)
 	}
-	return applied, nil
+	return applied, backfillSlugs(ctx, db)
 }
 
 func applyMigration(ctx context.Context, db *sql.DB, name, body string) error {
