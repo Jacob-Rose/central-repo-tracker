@@ -44,7 +44,8 @@ type Snapshot struct {
 	Head      Head      `json:"head"`
 	Upstream  *Upstream `json:"upstream,omitempty"`
 	Counts    Counts    `json:"counts"`
-	Op        string    `json:"op,omitempty"` // merge|rebase|cherry-pick|revert|bisect
+	Op        string    `json:"op,omitempty"`        // merge|rebase|cherry-pick|revert|bisect
+	OpBranch  string    `json:"op_branch,omitempty"` // branch being rebased (HEAD is detached meanwhile)
 	Stash     *Stash    `json:"stash,omitempty"`
 	Worktree  *Worktree `json:"worktree,omitempty"`
 	Agent     *Agent    `json:"agent,omitempty"`

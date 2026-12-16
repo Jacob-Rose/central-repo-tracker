@@ -104,6 +104,9 @@ const (
 type Tombstone struct {
 	CheckoutKey string          `json:"checkout_key"`
 	Reason      TombstoneReason `json:"reason"`
+	// Landed: a deleted linked worktree's branch, work included, is on the
+	// default branch, so the unfinished work in its last snapshot isn't lost.
+	Landed bool `json:"landed,omitempty"`
 }
 
 // --- reconcile (anti-entropy) ---

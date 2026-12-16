@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
@@ -63,7 +64,7 @@ func FullScan(ctx context.Context, st *Store, c *Collector, enqueue bool) (*Scan
 		}
 		rep.Queued += n
 	}
-	n, err := queueVanished(st, d)
+	n, err := queueVanished(ctx, st, d)
 	rep.Queued += n
 	return rep, err
 }
@@ -141,7 +142,7 @@ func QueueResult(st *Store, r *Result) (int, error) {
 
 // queueVanished tombstones checkouts the agent knew about but didn't find.
 // Checkouts on an unplugged volume become "offline", not deleted.
-func queueVanished(st *Store, d Discovery) (int, error) {
+func queueVanished(ctx context.Context, st *Store, d Discovery) (int, error) {
 	found := map[string]bool{}
 	for _, f := range d.Checkouts {
 		found[f.Path] = true
@@ -156,10 +157,12 @@ func queueVanished(st *Store, d Discovery) (int, error) {
 	}
 	// Parents that are here, or away on a drive: their worktrees stay.
 	keep := map[string]bool{}
+	pathOf := map[string]string{}
 	for _, row := range rows {
 		if row.Status == "offline" || found[row.Path] {
 			keep[row.Key] = true
 		}
+		pathOf[row.Key] = row.Path
 	}
 	n := 0
 	for _, row := range rows {
@@ -189,8 +192,12 @@ func queueVanished(st *Store, d Discovery) (int, error) {
 		if reason == proto.TombVolumeOffline && row.Status == "offline" {
 			continue // already reported
 		}
+		tomb := &proto.Tombstone{CheckoutKey: row.Key, Reason: reason}
+		if reason == proto.TombDeleted {
+			tomb.Landed = workLanded(ctx, row, pathOf[parentOf(row)])
+		}
 		if err := st.Enqueue("tomb:"+row.Key, proto.IngestItem{
-			Type: proto.ItemTombstone, Tombstone: &proto.Tombstone{CheckoutKey: row.Key, Reason: reason},
+			Type: proto.ItemTombstone, Tombstone: tomb,
 		}); err != nil {
 			return n, err
 		}
@@ -205,6 +212,33 @@ func queueVanished(st *Store, d Discovery) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// workLanded reports whether a vanished linked worktree's unfinished work, as
+// of its last snapshot, has since landed on its repo's default branch: e.g. an
+// agent committed, merged and removed the worktree faster than the snapshot of
+// the clean state went out. mainPath is its main checkout.
+func workLanded(ctx context.Context, row CheckoutRow, mainPath string) bool {
+	if mainPath == "" || row.LastSnapshot == "" {
+		return false
+	}
+	if _, err := os.Stat(mainPath); err != nil {
+		return false
+	}
+	var s proto.Snapshot
+	if json.Unmarshal([]byte(row.LastSnapshot), &s) != nil {
+		return false
+	}
+	dirty := s.Counts.Dirty()
+	if !dirty && (s.Upstream == nil || s.Upstream.Ahead == 0) {
+		return false // nothing that could look lost
+	}
+	branch := s.Head.Branch
+	if branch == "" {
+		branch = s.OpBranch
+	}
+	onto := gitx.LandingRefs(ctx, mainPath)
+	return gitx.Landed(ctx, mainPath, branch, s.Head.OID, dirty, s.ObservedAt, onto)
 }
 
 func coveredByRoot(p string, roots []Root) bool {

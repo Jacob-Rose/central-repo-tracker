@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,4 +104,39 @@ func TestRules(t *testing.T) {
 		t.Error("attention page missing item")
 	}
 	h.get(web, "/settings")
+}
+
+// A worktree pruned after its branch landed isn't "disappeared with work",
+// even if the last snapshot the server got was dirty; one thrown away is.
+func TestDeletedWorktreeWhoseBranchLanded(t *testing.T) {
+	h := newHarness(t)
+	d := h.device("laptop", proto.PrivacyMeta)
+	main := fixtures.Clean(t, d.root, "app")
+	landed := filepath.Join(d.root, "app-landed")
+	lost := filepath.Join(d.root, "app-lost")
+	fixtures.Git(t, main, "worktree", "add", "-q", "-b", "landed", landed)
+	fixtures.Git(t, main, "worktree", "add", "-q", "-b", "lost", lost)
+	for _, wt := range []string{landed, lost} {
+		fixtures.Write(t, filepath.Join(wt, filepath.Base(wt)+".txt"), "work\n")
+		fixtures.Git(t, wt, "add", ".")
+	}
+	d.sync(t)
+
+	// Committed, merged and pruned before the agent saw it clean.
+	fixtures.Git(t, landed, "commit", "-qm", "landed work")
+	fixtures.Git(t, main, "merge", "-q", "--ff-only", "landed")
+	fixtures.Git(t, main, "worktree", "remove", "--force", landed)
+	fixtures.Git(t, main, "branch", "-D", "landed")
+	fixtures.Git(t, main, "worktree", "remove", "--force", lost)
+	d.sync(t)
+
+	h.srv.runRules(context.Background())
+	got := openItems(t, h)["deleted_with_work"]
+	if !strings.Contains(got, "app-lost") || strings.Contains(got, "app-landed") {
+		t.Fatalf("deleted_with_work: %q", got)
+	}
+	page := h.get(h.login(), "/repos/"+strconv.FormatInt(h.repoOf(t, "app"), 10)+"?deleted=1")
+	if !strings.Contains(page, ">landed<") {
+		t.Error("repo page doesn't mark the landed worktree")
+	}
 }

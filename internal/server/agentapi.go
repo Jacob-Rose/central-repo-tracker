@@ -156,15 +156,19 @@ func (s *Server) ingest(r *http.Request, dev string, skew int64, items []proto.I
 			if it.Tombstone.Reason == proto.TombVolumeOffline {
 				status = "offline"
 			}
-			res, err := tx.ExecContext(ctx, `UPDATE checkouts SET status = ?, last_seq = ?, updated_at = ?
+			res, err := tx.ExecContext(ctx, `UPDATE checkouts SET status = ?, landed = ?, last_seq = ?, updated_at = ?
 				WHERE device_id = ? AND key = ? AND last_seq < ?`,
-				status, it.Seq, time.Now().Unix(), dev, it.Tombstone.CheckoutKey, it.Seq)
+				status, it.Tombstone.Landed, it.Seq, time.Now().Unix(), dev, it.Tombstone.CheckoutKey, it.Seq)
 			if err != nil {
 				return 0, false, err
 			}
 			if n, _ := res.RowsAffected(); n > 0 {
 				changed = true
-				_ = addEvent(ctx, tx, dev, it.Tombstone.CheckoutKey, "status → "+status)
+				ev := "status → " + status
+				if it.Tombstone.Landed {
+					ev += " (its branch landed on the default branch)"
+				}
+				_ = addEvent(ctx, tx, dev, it.Tombstone.CheckoutKey, ev)
 			}
 		}
 	}

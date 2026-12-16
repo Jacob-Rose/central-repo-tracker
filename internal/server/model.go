@@ -54,6 +54,7 @@ type Checkout struct {
 	Path       string
 	Branch     string
 	Status     string
+	Landed     bool // deleted after its branch landed: last snapshot's work isn't lost
 	ObservedAt int64
 	DirtySince int64
 	LastAct    int64
@@ -98,7 +99,11 @@ func (c *Checkout) Badges() []Badge {
 	add := func(class, text, title string) { b = append(b, Badge{Text: text, Class: class, Title: title}) }
 	switch c.Status {
 	case "deleted":
-		add("muted", "deleted", "no longer on this device")
+		if c.Landed {
+			add("muted", "landed", "removed after its branch landed on the default branch")
+		} else {
+			add("muted", "deleted", "no longer on this device")
+		}
 	case "offline":
 		add("muted", "offline", "its drive is not plugged in")
 	}
@@ -263,7 +268,7 @@ func (s *Server) loadDevices(ctx context.Context, includeRevoked bool) ([]Device
 // linked worktrees nested under their main checkout.
 func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted bool) ([]*Checkout, error) {
 	q := `SELECT c.id, c.device_id, d.name, d.last_seen, c.key, COALESCE(c.repo_id, 0), c.kind, c.parent_key, c.name,
-			c.display_path, c.branch, c.status, c.observed_at, c.dirty_since, c.last_activity, c.agent_tool, c.state,
+			c.display_path, c.branch, c.status, c.landed, c.observed_at, c.dirty_since, c.last_activity, c.agent_tool, c.state,
 			COALESCE(r.branches, ''), COALESCE(r.remotes, '[]'), COALESCE(r.fetched_at, 0)
 		FROM checkouts c
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
@@ -286,7 +291,7 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 		c := &Checkout{}
 		var state, refs, remotes string
 		if err := rows.Scan(&c.ID, &c.DeviceID, &c.DeviceName, &c.DeviceLast, &c.Key, &c.RepoID, &c.Kind, &c.ParentKey,
-			&c.Name, &c.Path, &c.Branch, &c.Status, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs,
+			&c.Name, &c.Path, &c.Branch, &c.Status, &c.Landed, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs,
 			&remotes, &c.FetchedAt); err != nil {
 			rows.Close()
 			return nil, err

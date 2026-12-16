@@ -161,8 +161,9 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	agentWT := isWT && c.AgentTool != ""
 
 	if c.Status == "deleted" {
-		// Gone from disk: only interesting if it had unsaved work, and only for a week.
-		if (dirty || ahead > 0) && rc.now.Sub(time.Unix(c.ObservedAt, 0)) < 7*24*time.Hour {
+		// Gone from disk: only interesting if it had unsaved work that didn't
+		// land on the default branch first, and only for a week.
+		if (dirty || ahead > 0) && !c.Landed && rc.now.Sub(time.Unix(c.ObservedAt, 0)) < 7*24*time.Hour {
 			add("deleted_with_work", "alert", "Checkout disappeared with unfinished work: "+where,
 				workSummary(s)+". The last known state is all that's left.", "")
 		}

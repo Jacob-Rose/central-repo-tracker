@@ -202,6 +202,9 @@ func (c *Collector) fill(ctx context.Context, f Found, row *CheckoutRow, snap *p
 
 	snap.Head = proto.Head{Branch: st.Branch, OID: st.OID, Detached: st.Detached, Unborn: st.Unborn}
 	snap.Op = gitx.Op(dirs.GitDir)
+	if snap.Op == "rebase" {
+		snap.OpBranch = gitx.OpBranch(dirs.GitDir)
+	}
 
 	// Remotes and upstream.
 	remotes, _ := gitx.ListRemotes(ctx, f.Path)
