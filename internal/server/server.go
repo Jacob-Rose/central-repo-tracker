@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /repos/{repo}", s.requireRead(s.repoPage))
 	mux.HandleFunc("GET /repos/{repo}/graph", s.requireRead(s.repoGraphPart))
 	mux.HandleFunc("POST /repos/{repo}/rename", s.requireLogin(s.renameRepo))
+	mux.HandleFunc("POST /repos/{repo}/archive", s.requireLogin(s.archiveRepo))
 	mux.HandleFunc("GET /devices", s.requireRead(s.devicesPage))
 	mux.HandleFunc("POST /devices/enroll-code", s.requireLogin(s.newEnrollCode))
 	mux.HandleFunc("POST /devices/{id}/revoke", s.requireLogin(s.revokeDevice))

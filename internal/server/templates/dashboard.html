@@ -6,10 +6,15 @@
     <a href="/?show=attention" {{if eq .Filter "attention"}}class="on"{{end}}>Needs attention <span class="n">{{index .Counts "attention"}}</span></a>
     <a href="/?show=local" {{if eq .Filter "local"}}class="on"{{end}}>On a device <span class="n">{{index .Counts "local"}}</span></a>
     <a href="/?show=remote" {{if eq .Filter "remote"}}class="on"{{end}}>Forge only <span class="n">{{index .Counts "remote"}}</span></a>
+    {{if or (index .Counts "archived") (eq .Filter "archived")}}<a href="/?show=archived" {{if eq .Filter "archived"}}class="on"{{end}}>Archived <span class="n">{{index .Counts "archived"}}</span></a>{{end}}
   </div>
   <form class="search" method="get" action="/">
     {{if .Filter}}<input type="hidden" name="show" value="{{.Filter}}">{{end}}
+    <select name="sort" aria-label="Sort repos" data-autosubmit>
+      {{range .Sorts}}<option value="{{.Key}}"{{if eq .Key $.Data.Sort}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
     <input type="search" name="q" value="{{.Query}}" placeholder="Filter repos" aria-label="Filter repos">
+    <noscript><button class="small">Sort</button></noscript>
   </form>
 </div>
 {{if .Attention}}<p class="notice"><a href="/attention">{{.Attention}} open attention item{{if ne .Attention 1}}s{{end}} →</a></p>{{end}}
@@ -23,7 +28,7 @@
 
 {{if .Repos}}
 <ul class="repos">
-  {{range .Repos}}
+  {{range $r := .Repos}}
   <li class="repo sev-{{.Severity.Class}}">
     <div class="repo-head">
       <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>
@@ -32,6 +37,11 @@
         {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
         {{- else}}forge only{{end -}}
       </span>
+      {{- with $.Data.Sort}}
+      {{- if eq . "commit"}}{{with $r.LastCommit}}<span class="when small muted">committed {{age .}} ago</span>{{end}}
+      {{- else if eq . "active"}}{{with $r.LastActive}}<span class="when small muted">active {{age .}} ago</span>{{end}}
+      {{- else if eq . "added"}}{{with $r.CreatedAt}}<span class="when small muted">added {{age .}} ago</span>{{end}}{{end}}
+      {{- end}}
     </div>
     {{with .Callouts}}
     <ul class="callouts">

@@ -55,6 +55,8 @@ pre.copy { background: var(--info-bg); padding: 0.7rem; border-radius: 6px; over
 .filters a { padding: 0.3rem 0.7rem; border-radius: 999px; border: 1px solid var(--line); color: var(--fg); background: var(--card); }
 .filters a.on { border-color: var(--accent); }
 .filters .n { color: var(--muted); margin-left: 0.2rem; }
+form.search { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.repo-head .when { white-space: nowrap; }
 
 table { border-collapse: collapse; }
 

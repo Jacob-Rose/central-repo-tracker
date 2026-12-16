@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -233,3 +234,25 @@ func (s *Server) repoLabels(ctx context.Context) (map[int64]repoLabel, error) {
 }
 
 type repoLabel struct{ Name, Slug string }
+
+// archiveRepo archives the project (archive=1) or brings it back
+// (archive=0). Archived projects leave the dashboard, except under the
+// Archived filter, and raise no attention items.
+func (s *Server) archiveRepo(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	var at int64
+	flash := "Unarchived"
+	if r.FormValue("archive") == "1" {
+		at, flash = time.Now().Unix(), "Archived"
+	}
+	var slug string
+	if err := s.DB.QueryRowContext(r.Context(), `UPDATE repos SET archived_at = ? WHERE id = ? RETURNING slug`, at, id).Scan(&slug); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.Changed()
+	http.Redirect(w, r, "/repos/"+url.PathEscape(slug)+"?flash="+flash, http.StatusSeeOther)
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -82,15 +83,17 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 		repoNames:   map[int64]string{},
 		devices:     map[string]Device{},
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+` FROM repos`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+`, archived_at FROM repos`)
 	if err != nil {
 		return nil, err
 	}
+	archived := map[int64]bool{} // archived projects raise nothing
 	for rows.Next() {
-		var id int64
+		var id, arch int64
 		var n string
-		_ = rows.Scan(&id, &n)
+		_ = rows.Scan(&id, &n, &arch)
 		rc.repoNames[id] = n
+		archived[id] = arch != 0
 	}
 	rows.Close()
 	devs, err := s.loadDevices(ctx, false)
@@ -100,9 +103,15 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 	for _, d := range devs {
 		rc.devices[d.ID] = d
 	}
-	cos, err := s.loadCheckouts(ctx, 0, true)
+	all, err := s.loadCheckouts(ctx, 0, true)
 	if err != nil {
 		return nil, err
+	}
+	var cos []*Checkout
+	for _, c := range all {
+		if !archived[c.RepoID] {
+			cos = append(cos, c)
+		}
 	}
 
 	var items []Item
@@ -142,7 +151,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 			})
 		}
 	}
-	return items, nil
+	return slices.DeleteFunc(items, func(it Item) bool { return archived[it.RepoID] }), nil
 }
 
 func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {

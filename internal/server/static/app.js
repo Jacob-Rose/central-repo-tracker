@@ -9,6 +9,11 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 
+  // Selects that apply as soon as they change (dashboard sort).
+  document.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches("select[data-autosubmit]") && e.target.form) e.target.form.submit();
+  });
+
   // --- Commit graph (repo page) ---
 
   // List or timeline layout, remembered per browser.

@@ -158,7 +158,26 @@ type dashData struct {
 	Counts    map[string]int
 	Filter    string
 	Query     string
+	Sort      string
+	Sorts     []RepoSort
 	Attention int
+}
+
+// sortCookie remembers the dashboard's order per browser.
+const sortCookie = "rt_sort"
+
+// dashSort is the order asked for (?sort=), else the one remembered, else
+// the default. Asking for one remembers it.
+func dashSort(w http.ResponseWriter, r *http.Request) string {
+	if q := r.URL.Query().Get("sort"); validSort(q) {
+		http.SetCookie(w, &http.Cookie{Name: sortCookie, Value: q, Path: "/", MaxAge: 365 * 24 * 3600,
+			HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		return q
+	}
+	if c, err := r.Cookie(sortCookie); err == nil && validSort(c.Value) {
+		return c.Value
+	}
+	return repoSorts[0].Key
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -175,9 +194,18 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	filter := r.URL.Query().Get("show")
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	counts := map[string]int{"all": len(repos)}
+	counts := map[string]int{}
 	var shown []*Repo
 	for _, rp := range repos {
+		// Archived repos show only under their own filter, and count only there.
+		if rp.Archived() {
+			counts["archived"]++
+			if filter == "archived" && (q == "" || strings.Contains(strings.ToLower(rp.Name), q)) {
+				shown = append(shown, rp)
+			}
+			continue
+		}
+		counts["all"]++
 		if rp.Severity >= SevWarn {
 			counts["attention"]++
 		}
@@ -191,6 +219,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch filter {
+		case "archived":
+			continue
 		case "attention":
 			if rp.Severity < SevWarn {
 				continue
@@ -206,8 +236,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		shown = append(shown, rp)
 	}
+	sort := dashSort(w, r)
+	sortRepos(shown, sort)
 	s.render(w, r, "dashboard", "Repos", dashData{Devices: devs, Repos: shown, Counts: counts, Filter: filter, Query: q,
-		Attention: s.openAttentionCount(ctx)})
+		Sort: sort, Sorts: repoSorts, Attention: s.openAttentionCount(ctx)})
 }
 
 // --- repo detail ---

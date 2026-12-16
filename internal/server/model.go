@@ -1,10 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -376,6 +378,110 @@ type Repo struct {
 	Checkouts []*Checkout // every live checkout of this repo, across devices
 	Severity  Severity
 	Count     int
+
+	CreatedAt  int64 // when the tracker first saw it
+	ArchivedAt int64 // 0 = not archived
+}
+
+func (r *Repo) Archived() bool { return r.ArchivedAt != 0 }
+
+// LastCommit is the newest commit the tracker knows of: any branch on any
+// device, or the latest push to a forge. 0 = unknown.
+func (r *Repo) LastCommit() int64 {
+	var t int64
+	for _, c := range r.Checkouts {
+		for _, b := range c.Refs {
+			t = max(t, b.CommittedAt)
+		}
+	}
+	for _, f := range r.Forge {
+		t = max(t, f.PushedAt)
+	}
+	return t
+}
+
+// LastActive is the latest local activity (edits, commits, checkouts) in
+// any copy. 0 = none seen.
+func (r *Repo) LastActive() int64 {
+	var t int64
+	for _, c := range r.Checkouts {
+		t = max(t, c.LastAct)
+	}
+	return t
+}
+
+// RepoSort is a way to order the dashboard.
+type RepoSort struct{ Key, Label string }
+
+// repoSorts lists the dashboard's orders; the first is the default.
+var repoSorts = []RepoSort{
+	{"attention", "Needs attention"},
+	{"commit", "Latest commit"},
+	{"active", "Recently worked on"},
+	{"name", "Name (A–Z)"},
+	{"added", "Recently added"},
+	{"copies", "Most copies"},
+}
+
+func validSort(key string) bool {
+	return slices.ContainsFunc(repoSorts, func(o RepoSort) bool { return o.Key == key })
+}
+
+// sortRepos orders repos by key (see repoSorts). Ties fall back to the
+// worst-first order, then the name, so the list never shuffles.
+func sortRepos(repos []*Repo, key string) {
+	type keyed struct {
+		r              *Repo
+		commit, active int64
+		name           string
+	}
+	ks := make([]keyed, len(repos))
+	for i, r := range repos {
+		ks[i] = keyed{r: r, commit: r.LastCommit(), active: r.LastActive(), name: strings.ToLower(r.Name)}
+	}
+	attention := func(a, b keyed) int {
+		if c := cmp.Compare(b.r.Severity, a.r.Severity); c != 0 {
+			return c
+		}
+		// Repos that exist on a device before forge-only ones.
+		return cmp.Compare(b2i(b.r.Count > 0), b2i(a.r.Count > 0))
+	}
+	var primary func(a, b keyed) int
+	switch key {
+	case "commit":
+		primary = func(a, b keyed) int { return cmp.Compare(b.commit, a.commit) }
+	case "active":
+		primary = func(a, b keyed) int { return cmp.Compare(b.active, a.active) }
+	case "name":
+		primary = func(a, b keyed) int { return 0 }
+	case "added":
+		primary = func(a, b keyed) int { return cmp.Compare(b.r.CreatedAt, a.r.CreatedAt) }
+	case "copies":
+		primary = func(a, b keyed) int { return cmp.Compare(b.r.Count, a.r.Count) }
+	default:
+		primary = attention
+	}
+	slices.SortStableFunc(ks, func(a, b keyed) int {
+		if c := primary(a, b); c != 0 {
+			return c
+		}
+		if key != "name" {
+			if c := attention(a, b); c != 0 {
+				return c
+			}
+		}
+		return cmp.Compare(a.name, b.name)
+	})
+	for i, k := range ks {
+		repos[i] = k.r
+	}
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // Callout is one checkout that has something to say, named by its device.
@@ -443,7 +549,7 @@ func (r *Repo) Where() []Where {
 }
 
 func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+`, name, slug FROM repos ORDER BY 2 COLLATE NOCASE`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+`, name, slug, created_at, archived_at FROM repos ORDER BY 2 COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -451,7 +557,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 	var repos []*Repo
 	for rows.Next() {
 		r := &Repo{}
-		if err := rows.Scan(&r.ID, &r.Name, &r.AutoName, &r.Slug); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.AutoName, &r.Slug, &r.CreatedAt, &r.ArchivedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -481,19 +587,13 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 			out = append(out, r)
 		}
 	}
-	// Worst first, then repos that exist on a device, then forge-only ones.
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Severity != out[j].Severity {
-			return out[i].Severity > out[j].Severity
-		}
-		return (out[i].Count > 0) && (out[j].Count == 0)
-	})
+	sortRepos(out, "attention")
 	return out, nil
 }
 
 func (s *Server) repoByID(ctx context.Context, id int64) (*Repo, error) {
 	r := &Repo{ID: id}
-	err := s.DB.QueryRowContext(ctx, `SELECT `+repoLabelSQL+`, name, slug FROM repos WHERE id = ?`, id).Scan(&r.Name, &r.AutoName, &r.Slug)
+	err := s.DB.QueryRowContext(ctx, `SELECT `+repoLabelSQL+`, name, slug, created_at, archived_at FROM repos WHERE id = ?`, id).Scan(&r.Name, &r.AutoName, &r.Slug, &r.CreatedAt, &r.ArchivedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
