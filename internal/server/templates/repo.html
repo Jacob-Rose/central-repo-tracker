@@ -47,7 +47,7 @@
   </ul>
   {{end}}
   {{with .Graph}}
-  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit messages appear for copies at privacy level <code>paths</code> or above.{{end}} Hover a point for details.</p>
+  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit messages appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
   <div class="graph graph-v" id="graph">
     <svg class="graph-svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}">
       {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}

@@ -50,15 +50,44 @@
     tip.style.top = Math.max(8, top) + "px";
   }
   function hideTip() { if (tip) tip.hidden = true; }
+  function tipTarget(e) { return e.target.closest ? e.target.closest("[data-tip]") : null; }
+  // Hover is for mice and pens; a finger taps instead (below), and its
+  // pointerout on lifting would hide the tip at once.
+  function hovers(e) { return e.pointerType !== "touch"; }
   document.addEventListener("pointerover", function (e) {
-    var el = e.target.closest && e.target.closest("[data-tip]");
-    if (el) showTip(el, e.clientX, e.clientY);
+    var el = tipTarget(e);
+    if (el && hovers(e)) showTip(el, e.clientX, e.clientY);
   });
   document.addEventListener("pointermove", function (e) {
-    if (tip && !tip.hidden && e.target.closest && e.target.closest("[data-tip]")) showTip(e.target.closest("[data-tip]"), e.clientX, e.clientY);
+    var el = tipTarget(e);
+    if (el && hovers(e) && tip && !tip.hidden) showTip(el, e.clientX, e.clientY);
   });
   document.addEventListener("pointerout", function (e) {
-    if (e.target.closest && e.target.closest("[data-tip]")) hideTip();
+    if (tipTarget(e) && hovers(e)) hideTip();
+  });
+
+  // Tap a point to show its details; tap anywhere else to hide them. Points
+  // are small for a finger, so a tap near one counts.
+  var lastPointer = "mouse";
+  document.addEventListener("pointerdown", function (e) { lastPointer = e.pointerType; }, true);
+  function nearestPoint(e) {
+    var svg = e.target.closest && e.target.closest("svg.graph-svg");
+    if (!svg) return null;
+    var best = null, bestD = 22 * 22;
+    svg.querySelectorAll("[data-tip]").forEach(function (c) {
+      var r = c.getBoundingClientRect(), dx = r.x + r.width / 2 - e.clientX, dy = r.y + r.height / 2 - e.clientY;
+      if (dx * dx + dy * dy < bestD) { bestD = dx * dx + dy * dy; best = c; }
+    });
+    return best;
+  }
+  document.addEventListener("click", function (e) {
+    if (lastPointer !== "touch") return;
+    var el = tipTarget(e) || nearestPoint(e);
+    if (!el) { hideTip(); return; }
+    if (tip && !tip.hidden && tip.dataset.for === el.getAttribute("data-tip")) { hideTip(); return; } // second tap closes
+    var r = el.getBoundingClientRect();
+    showTip(el, r.x + r.width / 2, r.y + r.height / 2);
+    tip.dataset.for = el.getAttribute("data-tip");
   });
   document.addEventListener("focusin", function (e) {
     if (!e.target.getAttribute || !e.target.getAttribute("data-tip")) return;

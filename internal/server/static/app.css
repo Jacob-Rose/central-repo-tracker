@@ -197,3 +197,4 @@ details.rename form { display: flex; flex-wrap: wrap; align-items: center; gap: 
 @media (prefers-reduced-motion: reduce) {
   .ref-agent.is-working::before, .ref-wip.is-working::before, .graph-svg circle.wip.is-working { animation: none; }
 }
+.graph-svg { -webkit-tap-highlight-color: transparent; }
