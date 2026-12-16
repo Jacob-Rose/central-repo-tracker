@@ -63,13 +63,21 @@ type Checkout struct {
 	Refs       []proto.Branch
 	Remotes    []proto.RemoteInfo // as this device sees them (main checkouts)
 	FetchedAt  int64
-	Forge      *ForgeCompare // set when the forge has this branch (Phase 1)
+	// Forge compares the current branch with every connected forge that
+	// hosts one of its remotes, the tracked one first.
+	Forge []*ForgeCompare
+
+	// What each remote (by this device's name for it) points at: a key
+	// shared by every URL of one repository, and its display name.
+	remoteKey   map[string]string
+	remoteLabel map[string]string
 
 	Children []*Checkout // linked worktrees (main checkouts only)
 }
 
 // ForgeCompare is the forge-side view of the checkout's current branch.
 type ForgeCompare struct {
+	Remote      string // this device's name for it
 	Forge       string // e.g. "github.com/me/repo"
 	Branch      string
 	OID         string
@@ -78,6 +86,29 @@ type ForgeCompare struct {
 	LocalBehind int // commits on the forge this machine lacks
 	Known       bool
 	Missing     bool // branch does not exist on the forge
+}
+
+// resolveRemotes records what each of the checkout's remotes points at.
+func (c *Checkout) resolveRemotes(ix *remoteIndex) {
+	c.remoteKey, c.remoteLabel = map[string]string{}, map[string]string{}
+	add := func(name, url string) {
+		if url == "" {
+			return
+		}
+		k, f := ix.Resolve(url)
+		c.remoteKey[name] = k
+		if f != nil {
+			c.remoteLabel[name] = f.Label()
+		} else {
+			c.remoteLabel[name] = k
+		}
+	}
+	for _, r := range c.Snap.RepoHints.Remotes {
+		add(r.Name, r.URL)
+	}
+	for _, r := range c.Remotes {
+		add(r.Name, r.URL)
+	}
 }
 
 func (c *Checkout) DeviceStale() bool { return time.Since(time.Unix(c.DeviceLast, 0)) > StaleAfter }
@@ -144,16 +175,16 @@ func (c *Checkout) Badges() []Badge {
 	} else if !s.Head.Detached && len(s.RepoHints.Remotes) > 0 && s.Head.Branch != "" {
 		add("warn", "branch never pushed", "")
 	}
-	if f := c.Forge; f != nil && f.Known && !f.InSync {
-		if f.LocalBehind > 0 {
-			add("info", fmt.Sprintf("↓%d behind %s", f.LocalBehind, hostOf(f.Forge)), "the forge has commits this machine lacks")
+	for _, f := range c.Forge {
+		if f.Known && !f.InSync && f.LocalBehind > 0 {
+			add("info", fmt.Sprintf("↓%d behind %s", f.LocalBehind, hostOf(f.Forge)), f.Forge+" has commits this machine lacks")
 		}
 	}
 	// Pushed to the upstream but not to another remote (e.g. a Gitea mirror).
 	// The upstream remote is already covered by the badges above.
 	for _, rs := range c.RemoteStatuses() {
-		if s.Upstream != nil && s.Upstream.Remote == rs.Name {
-			continue
+		if s.Upstream != nil && (s.Upstream.Remote == rs.Name || rs.Key() == c.remoteKey[s.Upstream.Remote]) {
+			continue // the upstream, or another name for the same repository
 		}
 		if rs.Present > 0 && rs.HeadClass == "warn" {
 			add("info", rs.Head+" "+rs.Name, rs.Title())

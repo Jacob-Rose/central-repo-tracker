@@ -192,6 +192,19 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 	for _, r := range snap.RepoHints.Remotes {
 		urls = append(urls, r.URL)
 	}
+	if len(urls) > 0 {
+		// Also the key of the repository each URL points at (another host
+		// name for a connected forge, a differently cased path).
+		ix, err := loadRemoteIndex(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
+		for _, u := range urls {
+			if k, _ := ix.Resolve(u); k != u && k != "" {
+				urls = append(urls, k)
+			}
+		}
+	}
 	slices.Sort(urls)
 	urls = slices.Compact(urls)
 

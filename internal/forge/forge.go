@@ -30,7 +30,10 @@ type Repo struct {
 	Fork          bool
 	Mirror        bool
 	OriginalURL   string // what a mirror mirrors (Gitea), if known
-	PushedAt      int64
+	// MirrorInterval is how often a pull mirror fetches its original
+	// (Gitea), so lagging behind it for that long is expected.
+	MirrorInterval time.Duration
+	PushedAt       int64
 }
 
 type Branch struct {

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
@@ -62,5 +63,159 @@ func TestPerRemoteStatus(t *testing.T) {
 	}
 	if !strings.Contains(h.get(h.login(), "/"), "not pushed gitea") {
 		t.Error("dashboard lacks the gitea badge")
+	}
+}
+
+// Two remotes no forge covers (bare repos here): the server compares them
+// from the device's remote-tracking refs, shows it on the repo page, and
+// raises remotes_diverged once they've disagreed past the grace period.
+func TestRemotesInSync(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	d := h.device("laptop", proto.PrivacyMeta)
+	clone, _ := fixtures.WithUpstream(t, d.root, "proj")
+	nas := filepath.Join(t.TempDir(), "nas.git")
+	fixtures.Git(t, d.root, "init", "-q", "--bare", nas)
+	fixtures.Git(t, clone, "remote", "add", "nas", nas)
+	fixtures.Git(t, clone, "push", "-q", "nas", "main")
+	// A feature branch only on origin is not a problem.
+	fixtures.Git(t, clone, "push", "-q", "origin", "main:feature")
+	fixtures.Commit(t, clone, "README.md", "one")
+	fixtures.Commit(t, clone, "README.md", "two")
+	fixtures.Commit(t, clone, "README.md", "three")
+	fixtures.Git(t, clone, "push", "-q", "origin", "main")
+	d.sync(t)
+
+	id := h.repoOf(t, "proj")
+	cos, err := h.srv.loadCheckouts(ctx, id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, err := loadRemoteIndex(ctx, h.srv.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ri := range cos[0].Remotes {
+		if ri.Heads["main"] == "" {
+			t.Errorf("device didn't report %s's tips: %+v", ri.Name, ri)
+		}
+	}
+	rs := h.srv.remoteSync(ctx, ix, id, cos)
+	if rs == nil || len(rs.Remotes) != 2 || rs.Default != "main" {
+		t.Fatalf("remote sync: %+v", rs)
+	}
+	out := rs.OutOfSync()
+	if len(out) != 1 || out[0].Name != "main" {
+		t.Fatalf("out of sync: %+v", out)
+	}
+	var nasCell SyncCell
+	for i, r := range rs.Remotes {
+		if r.Name() == "nas" {
+			nasCell = out[0].Cells[i]
+		}
+	}
+	if nasCell.Behind != 3 || nasCell.Text != "↓3" || nasCell.Hint != "git push nas main" {
+		t.Errorf("nas cell: %+v", nasCell)
+	}
+
+	page := h.get(h.login(), "/repos/"+itoa(id))
+	for _, want := range []string{"Remotes in sync", "↓3", "git push nas main"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("repo page missing %q", want)
+		}
+	}
+
+	// Within the grace period: nothing yet. Past it: flagged.
+	items, err := h.srv.evaluate(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := findRule(items, "remotes_diverged"); it != nil {
+		t.Fatalf("raised inside the grace period: %+v", it)
+	}
+	h.srv.DB.Exec(`UPDATE remote_divergence SET since = since - 13*3600`)
+	items, _ = h.srv.evaluate(ctx)
+	it := findRule(items, "remotes_diverged")
+	if it == nil || it.Severity != "warn" || !strings.Contains(it.Title, "nas") || !strings.Contains(it.Title, "is 3 behind") ||
+		it.Hint != "git push nas main" {
+		t.Fatalf("remotes_diverged: %+v", it)
+	}
+
+	// Pushed: in sync, the item and its tracking row go away.
+	fixtures.Git(t, clone, "push", "-q", "nas", "main")
+	d.sync(t)
+	items, _ = h.srv.evaluate(ctx)
+	if it := findRule(items, "remotes_diverged"); it != nil {
+		t.Errorf("still raised after pushing: %+v", it)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM remote_divergence`); n != 0 {
+		t.Errorf("%d divergence rows left", n)
+	}
+}
+
+func TestShortDur(t *testing.T) {
+	for d, want := range map[time.Duration]string{8 * time.Hour: "8h", 90 * time.Minute: "1h30m", 45 * time.Minute: "45m"} {
+		if got := shortDur(d); got != want {
+			t.Errorf("%v: %q", d, got)
+		}
+	}
+}
+
+func findRule(items []Item, rule string) *Item {
+	for i := range items {
+		if items[i].Rule == rule {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+// Diverged remotes, a lagging pull mirror, and a missing default branch, from
+// forge data alone.
+func TestBuildRemoteSyncForges(t *testing.T) {
+	ix := &remoteIndex{repos: []*forgeRef{
+		{id: 1, account: 1, host: "github.com", fullName: "me/p", norm: "github.com/me/p", defaultBranch: "main", repoID: 7, branchesAt: 1},
+		{id: 2, account: 2, host: "nas", fullName: "me/p", norm: "nas/me/p", repoID: 7, branchesAt: 1, mirror: true, mirrorInterval: 3600},
+		{id: 3, account: 3, host: "gitlab.com", fullName: "me/p", norm: "gitlab.com/me/p", repoID: 7, branchesAt: 1},
+	}}
+	rel := map[[2]string]relation{{"c3", "c1"}: {2, 0}, {"c3", "x9"}: {1, 4}}
+	rs := buildRemoteSync(syncInput{
+		ix: ix, repoID: 7,
+		branches: map[int64]map[string]string{
+			1: {"main": "c3", "dev": "d1", "only-gh": "z"},
+			2: {"main": "c1", "dev": "d1"},
+			3: {"dev": "x9"},
+		},
+		relate: func(a, b string) (relation, bool) {
+			if r, ok := rel[[2]string{a, b}]; ok {
+				return r, true
+			}
+			if r, ok := rel[[2]string{b, a}]; ok {
+				return relation{r.behind, r.ahead}, true
+			}
+			return relation{}, false
+		},
+	})
+	if rs == nil || rs.Default != "main" || len(rs.Branches) != 2 {
+		t.Fatalf("%+v", rs)
+	}
+	main := rs.Branches[0]
+	if main.Name != "main" || main.Lead != 0 {
+		t.Fatalf("main: %+v", main)
+	}
+	// Originals first, mirrors last: github, gitlab, nas.
+	if c := main.Cells[2]; c.Text != "↓2" || c.Class != "info" || !strings.Contains(c.Title, "every 1h)") {
+		t.Errorf("lagging mirror: %+v", c)
+	}
+	if c := main.Cells[1]; !c.Missing || !c.Counted {
+		t.Errorf("default branch missing on gitlab: %+v", c)
+	}
+	dev := rs.Branches[1]
+	if dev.Name != "dev" || dev.InSync {
+		t.Fatalf("dev: %+v", dev)
+	}
+	// d1 vs x9 unrelated in the data: not compared yet.
+	if c := dev.Cells[1]; !strings.HasPrefix(c.Text, "≠") {
+		t.Errorf("dev on gitlab: %+v", c)
 	}
 }

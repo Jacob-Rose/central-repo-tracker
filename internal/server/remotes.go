@@ -17,6 +17,7 @@ type RemoteStatus struct{ proto.RemoteStatus }
 func (c *Checkout) RemoteStatuses() []RemoteStatus {
 	var out []RemoteStatus
 	for _, rs := range proto.RemoteStatuses(c.Snap.Head, c.Refs, c.Remotes) {
+		rs.Canon = c.remoteKey[rs.Name]
 		out = append(out, RemoteStatus{rs})
 	}
 	return out
@@ -76,11 +77,20 @@ func buildRemoteSummaries(cos []*Checkout) []*RemoteSummary {
 			seenDev[c.DeviceName] = true
 			devices = append(devices, c.DeviceName)
 		}
+		done := map[string]bool{} // two names for one repository count once
 		for _, st := range c.RemoteStatuses() {
 			k := st.Key()
+			if done[k] {
+				names[k][st.Name] = true
+				continue
+			}
+			done[k] = true
 			sum := idx[k]
 			if sum == nil {
-				sum = &RemoteSummary{Label: st.URL}
+				sum = &RemoteSummary{Label: c.remoteLabel[st.Name]}
+				if sum.Label == "" {
+					sum.Label = st.URL
+				}
 				if sum.Label == "" {
 					sum.Label = st.Name
 				}

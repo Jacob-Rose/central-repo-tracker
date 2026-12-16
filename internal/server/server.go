@@ -103,6 +103,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /forges", s.requireLogin(s.addForge))
 	mux.HandleFunc("POST /forges/{id}/delete", s.requireLogin(s.deleteForge))
 	mux.HandleFunc("POST /forges/{id}/sync", s.requireLogin(s.syncForgeNow))
+	mux.HandleFunc("POST /forges/{id}/aliases", s.requireLogin(s.addAlias))
+	mux.HandleFunc("POST /forges/{id}/aliases/delete", s.requireLogin(s.deleteAlias))
+	mux.HandleFunc("POST /forges/{id}/aliases/reject", s.requireLogin(s.rejectAlias))
 	mux.HandleFunc("GET /settings", s.requireLogin(s.settingsPage))
 	mux.HandleFunc("POST /settings", s.requireLogin(s.saveSettings))
 

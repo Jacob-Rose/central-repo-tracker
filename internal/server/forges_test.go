@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -22,11 +23,13 @@ type fakeForge struct {
 	branches map[string]string // name → sha
 	known    map[string]bool   // commits the forge has
 	ahead    map[string]int    // "base...head" → commits in head not in base
+	gitea    map[string]string // Gitea's branches: name → sha
 	calls    atomic.Int32
 }
 
 func newFakeForge(t *testing.T) *fakeForge {
-	f := &fakeForge{branches: map[string]string{}, known: map[string]bool{}, ahead: map[string]int{}}
+	f := &fakeForge{branches: map[string]string{}, known: map[string]bool{}, ahead: map[string]int{},
+		gitea: map[string]string{"main": "abc"}}
 	mux := http.NewServeMux()
 	j := func(w http.ResponseWriter, v any) { json.NewEncoder(w).Encode(v) }
 	auth := func(w http.ResponseWriter, r *http.Request, want string) bool {
@@ -90,13 +93,19 @@ func newFakeForge(t *testing.T) *fakeForge {
 		if !auth(w, r, "token gt-token") {
 			return
 		}
+		// Gitea without SSH_DOMAIN reports ssh URLs on localhost.
 		j(w, []map[string]any{{"full_name": "me/proj", "html_url": "https://git.home.lan/me/proj",
-			"default_branch": "main", "updated_at": "2026-12-01T00:00:00Z", "mirror": true,
+			"clone_url": "http://192.168.1.5:3000/me/proj.git", "ssh_url": "git@localhost:me/proj.git",
+			"default_branch": "main", "updated_at": "2026-12-01T00:00:00Z", "mirror": true, "mirror_interval": "2h0m0s",
 			"original_url": "https://github.example/me/proj.git"}})
 	})
 	mux.HandleFunc("/api/v1/user/orgs", func(w http.ResponseWriter, r *http.Request) { j(w, []any{}) })
 	mux.HandleFunc("/api/v1/repos/me/proj/branches", func(w http.ResponseWriter, r *http.Request) {
-		j(w, []map[string]any{{"name": "main", "commit": map[string]string{"id": "abc"}}})
+		var out []map[string]any
+		for n, sha := range f.gitea {
+			out = append(out, map[string]any{"name": n, "commit": map[string]string{"id": sha}})
+		}
+		j(w, out)
 	})
 	f.ts = httptest.NewServer(mux)
 	t.Cleanup(f.ts.Close)
@@ -163,8 +172,8 @@ func TestForgeSyncAndCompare(t *testing.T) {
 	}
 	var fc *ForgeCompare
 	for _, c := range cos {
-		if c.Name == "proj" {
-			fc = c.Forge
+		if c.Name == "proj" && len(c.Forge) == 1 {
+			fc = c.Forge[0]
 		}
 	}
 	if fc == nil || !fc.Known || fc.InSync || fc.LocalAhead != 2 || fc.LocalBehind != 1 {
@@ -203,5 +212,104 @@ func TestForgeSyncAndCompare(t *testing.T) {
 	h.srv.DB.QueryRow(`SELECT last_error FROM forge_accounts WHERE id = ?`, gh).Scan(&lastErr)
 	if !strings.Contains(lastErr, "decrypt") {
 		t.Errorf("expected decrypt error, got %q", lastErr)
+	}
+}
+
+// One Gitea reached by several names: its own URLs, a LAN address in its clone
+// URLs, and an ssh name the user confirms from a suggestion.
+func TestForgeHostAliases(t *testing.T) {
+	h := newHarness(t)
+	ff := newFakeForge(t)
+	ctx := context.Background()
+	d := h.device("laptop", proto.PrivacyMeta)
+	clone, _ := fixtures.WithUpstream(t, d.root, "proj")
+	head := fixtures.Git(t, clone, "rev-parse", "HEAD")
+	ff.gitea["main"] = head
+
+	gt := h.addForge(t, "gitea", ff.ts.URL, "gt-token")
+	h.srv.syncAccountLogged(ctx, gt)
+	if n := h.count(`SELECT COUNT(*) FROM forge_host_aliases WHERE account_id = ? AND host IN ('git.home.lan', '192.168.1.5')`, gt); n != 2 {
+		t.Errorf("api aliases: %d", n)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM forge_host_aliases WHERE host = 'localhost'`) +
+		h.count(`SELECT COUNT(*) FROM repo_identities WHERE value LIKE 'localhost/%'`); n != 0 {
+		t.Error("Gitea's localhost ssh URL was taken as a name for it")
+	}
+
+	// The LAN address, path in another case: still the forge's repo.
+	fixtures.Git(t, clone, "remote", "set-url", "origin", "http://192.168.1.5:3000/Me/Proj.git")
+	// An ssh name nobody told the server about, with the same commits.
+	fixtures.Git(t, clone, "remote", "add", "nas", "ssh://git@jake-nas/me/proj.git")
+	fixtures.Git(t, clone, "update-ref", "refs/remotes/nas/main", "HEAD")
+	d.sync(t)
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM (SELECT repo_id FROM forge_repos UNION ALL
+		SELECT repo_id FROM checkouts WHERE name = 'proj')`); n != 1 {
+		t.Fatalf("checkout not joined with the forge repo: %d repos", n)
+	}
+
+	web := h.login()
+	page := h.get(web, "/forges")
+	if !strings.Contains(page, "Is jake-nas the same server as test?") {
+		t.Fatalf("no alias suggestion on /forges")
+	}
+	resp, err := web.PostForm(h.http.URL+fmt.Sprintf("/forges/%d/aliases", gt), url.Values{"host": {"jake-nas"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if strings.Contains(h.get(web, "/forges"), "Is jake-nas") {
+		t.Error("suggestion still shown after accepting it")
+	}
+
+	cos, err := h.srv.loadCheckouts(ctx, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c *Checkout
+	for _, x := range cos {
+		if x.Name == "proj" {
+			c = x
+		}
+	}
+	if c.remoteKey["nas"] != "git.home.lan/me/proj" || c.remoteKey["origin"] != "git.home.lan/me/proj" {
+		t.Errorf("remote keys: %v", c.remoteKey)
+	}
+	if len(c.Forge) != 1 || !c.Forge[0].InSync {
+		t.Errorf("forge compares: %+v", c.Forge)
+	}
+	sums := buildRemoteSummaries(cos)
+	if len(sums) != 1 || sums[0].Names != "nas, origin" || len(sums[0].InSync) != 1 {
+		t.Errorf("one repository under two names should be one remote: %+v", sums)
+	}
+}
+
+// A checkout is compared with every forge that hosts one of its remotes, not
+// only the one it tracks.
+func TestCompareWithEveryForge(t *testing.T) {
+	h := newHarness(t)
+	ff := newFakeForge(t)
+	ctx := context.Background()
+	d := h.device("laptop", proto.PrivacyMeta)
+	clone, _ := fixtures.WithUpstream(t, d.root, "proj")
+	head := fixtures.Git(t, clone, "rev-parse", "HEAD")
+	fixtures.Git(t, clone, "remote", "set-url", "origin", "git@github.example:me/proj.git")
+	fixtures.Git(t, clone, "remote", "add", "home", "https://git.home.lan/me/proj")
+	fixtures.Git(t, clone, "update-ref", "refs/remotes/home/main", "HEAD")
+	d.sync(t)
+	ff.branches["main"] = head
+	ff.gitea["main"] = head
+	h.srv.syncAccountLogged(ctx, h.addForge(t, "github", ff.ts.URL, "gh-token"))
+	h.srv.syncAccountLogged(ctx, h.addForge(t, "gitea", ff.ts.URL, "gt-token"))
+	cos, _ := h.srv.loadCheckouts(ctx, 0, false)
+	for _, c := range cos {
+		if c.Name != "proj" {
+			continue
+		}
+		if len(c.Forge) != 2 || c.Forge[0].Remote != "origin" || c.Forge[1].Remote != "home" || !c.Forge[1].InSync {
+			for _, f := range c.Forge {
+				t.Logf("%+v", f)
+			}
+			t.Fatalf("want origin then home, both compared")
+		}
 	}
 }

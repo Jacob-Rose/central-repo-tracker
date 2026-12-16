@@ -69,7 +69,14 @@ type RemoteInfo struct {
 	Name      string `json:"name"`
 	URL       string `json:"url,omitempty"`        // normalized host/owner/name; empty if unparseable
 	UpdatedAt int64  `json:"updated_at,omitempty"` // last time any refs/remotes/<name>/* changed (fetch or push)
+	// Heads are the remote's branch tips as of that fetch or push (its
+	// remote-tracking refs), so the server can compare remotes that no
+	// connected forge covers. At most MaxRemoteHeads.
+	Heads map[string]string `json:"heads,omitempty"`
 }
+
+// MaxRemoteHeads bounds RemoteInfo.Heads.
+const MaxRemoteHeads = 500
 
 // BranchRemote is a local branch's position relative to the same-named branch
 // on one remote, from the device's remote-tracking refs. Pushing updates those

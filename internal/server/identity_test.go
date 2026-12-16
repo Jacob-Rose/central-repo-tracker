@@ -120,3 +120,22 @@ func TestSameProjectByHistory(t *testing.T) {
 		t.Fatal("projects sharing only a starter were joined")
 	}
 }
+
+// GitHub paths are case-insensitive: two spellings of one URL are one repo,
+// even for checkouts that share no history.
+func TestRemoteURLCase(t *testing.T) {
+	h := newHarness(t)
+	a := h.device("laptop", proto.PrivacyMeta)
+	b := h.device("desktop", proto.PrivacyMeta)
+	ca := fixtures.Init(t, a.root, "Tool")
+	cb := fixtures.Init(t, b.root, "tool")
+	fixtures.Commit(t, ca, "a.txt", "laptop's start")
+	fixtures.Commit(t, cb, "b.txt", "desktop's start")
+	fixtures.Git(t, ca, "remote", "add", "origin", "git@github.com:Me/Tool.git")
+	fixtures.Git(t, cb, "remote", "add", "origin", "https://github.com/me/tool")
+	a.sync(t)
+	b.sync(t)
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM checkouts WHERE name IN ('Tool', 'tool')`); n != 1 {
+		t.Fatalf("one GitHub repo, two spellings: %d repos", n)
+	}
+}

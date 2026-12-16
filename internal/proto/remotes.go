@@ -8,10 +8,14 @@ import (
 // RemoteStatus is one checkout's push state against one remote, computed
 // from RepoRefs. Shared by the server UI and the local `rt ui`.
 type RemoteStatus struct {
-	Name      string
-	URL       string // normalized host/owner/name
-	UpdatedAt int64  // last fetch/push that moved one of its refs
-	Present   int    // local branches that exist on this remote
+	Name string
+	URL  string // normalized host/owner/name
+	// Canon identifies the repository the remote points at when the server
+	// knows more than the URL (another host name for the same forge, a
+	// differently cased path). Empty in the local UI.
+	Canon     string
+	UpdatedAt int64 // last fetch/push that moved one of its refs
+	Present   int   // local branches that exist on this remote
 	InSync    int
 	Unpushed  []string // "main ↑2"
 	Ahead     int      // commits not pushed, summed over branches
@@ -21,9 +25,13 @@ type RemoteStatus struct {
 	HeadClass string   // clean|warn|info|muted
 }
 
-// Key identifies a remote across devices: by URL when known (devices may
-// name the same remote differently), else by name.
+// Key identifies a remote across devices: by the repository it points at
+// when known, else by URL (devices may name the same remote differently),
+// else by name.
 func (r RemoteStatus) Key() string {
+	if r.Canon != "" {
+		return r.Canon
+	}
 	if r.URL != "" {
 		return r.URL
 	}

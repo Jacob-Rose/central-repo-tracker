@@ -3,12 +3,25 @@
 <h1>Forges &amp; remotes</h1>
 <p class="small muted">Connecting a host is optional: devices already report every remote they have and whether it's pushed. A connected host adds repos you haven't cloned anywhere, branches pushed from elsewhere, and server-side comparisons.</p>
 {{if .Error}}<p class="flash error">{{.Error}}</p>{{end}}
+{{range .Suggestions}}
+<div class="card">
+  <p><strong>Is {{.Host}} the same server as {{.AccountHost}}?</strong>
+  <span class="small muted">Remotes on {{.Host}} name repos that {{.AccountHost}} has, with the same commits:</span></p>
+  <ul class="small plain">{{range .Evidence}}<li>{{.}}</li>{{end}}</ul>
+  <p class="small muted">If so, those remotes are the forge's repos under another name (a LAN address, a Tailscale or ssh name). If {{.Host}} is a separate server that mirrors it, say no: it stays its own remote and is checked for sync.</p>
+  <form class="inline" method="post" action="/forges/{{.AccountID}}/aliases"><input type="hidden" name="host" value="{{.Host}}"><button class="small">Same server</button></form>
+  <form class="inline" method="post" action="/forges/{{.AccountID}}/aliases/reject"><input type="hidden" name="host" value="{{.Host}}"><button class="small">No, a different server</button></form>
+</div>
+{{end}}
 <table class="list">
   <thead><tr><th>Forge</th><th>Account</th><th>Repos</th><th>Last sync</th><th></th></tr></thead>
   <tbody>
-  {{range .Accounts}}
+  {{range .Accounts}}{{$acc := .}}
   <tr>
-    <td>{{if eq .Kind "git"}}{{.BaseURL}}{{else}}{{.Host}}{{end}} <span class="muted small">{{.Kind}}</span></td>
+    <td>{{if eq .Kind "git"}}{{.BaseURL}}{{else}}{{.Host}}{{end}} <span class="muted small">{{.Kind}}</span>
+      <div class="small muted">{{with .Aliases}}also: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Host}}{{if eq $a.Source "user"}} <form class="inline" method="post" action="/forges/{{$acc.ID}}/aliases/delete"><input type="hidden" name="host" value="{{$a.Host}}"><button class="link small" title="Remove this alias">×</button></form>{{end}}{{end}}{{end}}</div>
+      <form class="inline small" method="post" action="/forges/{{.ID}}/aliases"><input name="host" placeholder="other name, e.g. jake-nas" size="18" aria-label="Another host name for this server"> <button class="small">Add name</button></form>
+    </td>
     <td>{{.Username}}</td>
     <td>{{.Repos}}</td>
     <td>{{if .LastSync}}{{age .LastSync}} ago{{else}}pending{{end}}{{if .LastError}}<div class="small error">{{.LastError}}</div>{{end}}</td>

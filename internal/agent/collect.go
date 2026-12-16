@@ -404,6 +404,15 @@ func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64) (*
 	dirs, _ := gitx.ResolveDirs(ctx, dir)
 	for _, r := range remotes {
 		ri := proto.RemoteInfo{Name: r.Name, URL: gitx.NormalizeRemote(r.URL, c.Resolve)}
+		for b, oid := range tracking[r.Name] {
+			if b == "HEAD" || len(ri.Heads) >= proto.MaxRemoteHeads {
+				continue
+			}
+			if ri.Heads == nil {
+				ri.Heads = map[string]string{}
+			}
+			ri.Heads[b] = oid
+		}
 		if dirs.CommonDir != "" {
 			ri.UpdatedAt = newestMtime(filepath.Join(dirs.CommonDir, "logs", "refs", "remotes", r.Name))
 		}

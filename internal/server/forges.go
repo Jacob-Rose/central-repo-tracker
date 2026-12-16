@@ -17,7 +17,6 @@ import (
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
 // --- token encryption (AES-256-GCM) ---
@@ -67,6 +66,7 @@ type ForgeAccount struct {
 	LastSync  int64
 	LastError string
 	Repos     int
+	Aliases   []ForgeAlias
 }
 
 func (s *Server) forgeAccounts(ctx context.Context) ([]ForgeAccount, error) {
@@ -109,7 +109,20 @@ func (s *Server) forgesPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.render(w, r, "forges", "Forges", map[string]any{"Accounts": accs, "Error": r.URL.Query().Get("error")})
+	aliases, err := s.forgeAliases(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	for i := range accs {
+		accs[i].Aliases = aliases[accs[i].ID]
+	}
+	sugg, err := s.aliasSuggestions(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.render(w, r, "forges", "Forges", map[string]any{"Accounts": accs, "Suggestions": sugg, "Error": r.URL.Query().Get("error")})
 }
 
 func (s *Server) addForge(w http.ResponseWriter, r *http.Request) {
@@ -213,14 +226,22 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 	}
 	defer tx.Rollback()
 	keep := map[string]bool{}
+	hosts := map[string]bool{}
 	for _, r := range repos {
 		keep[r.FullName] = true
 		norm := gitx.NormalizeRemote(r.HTMLURL, nil)
 		if norm == "" {
 			continue
 		}
+		// The hosts the forge itself puts in its URLs are names for it.
+		for _, u := range []string{r.HTMLURL, r.CloneURL, r.SSHURL} {
+			if h := hostOfURL(u); h != "" {
+				hosts[h] = true
+			}
+		}
 		urls := []string{norm}
-		if ssh := gitx.NormalizeRemote(r.SSHURL, nil); ssh != "" && ssh != norm {
+		// Skip ssh://localhost-style URLs: Gitea without SSH_DOMAIN reports them.
+		if ssh := gitx.NormalizeRemote(r.SSHURL, nil); ssh != "" && ssh != norm && hostOfURL(r.SSHURL) != "" {
 			urls = append(urls, ssh)
 		}
 		// A pull mirror is the same project as what it mirrors.
@@ -233,20 +254,33 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		}
 		var frID, branchesAt int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO forge_repos (account_id, repo_id, full_name, norm_url, html_url, default_branch,
-				description, private, archived, fork, mirror, pushed_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				description, private, archived, fork, mirror, mirror_interval, pushed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(account_id, full_name) DO UPDATE SET repo_id = excluded.repo_id, norm_url = excluded.norm_url,
 				html_url = excluded.html_url, default_branch = excluded.default_branch, description = excluded.description,
 				private = excluded.private, archived = excluded.archived, fork = excluded.fork, mirror = excluded.mirror,
-				pushed_at = excluded.pushed_at
+				mirror_interval = excluded.mirror_interval, pushed_at = excluded.pushed_at
 			RETURNING id, branches_at`,
 			acc.ID, repoID, r.FullName, norm, r.HTMLURL, r.DefaultBranch, r.Description,
-			boolInt(r.Private), boolInt(r.Archived), boolInt(r.Fork), boolInt(r.Mirror), r.PushedAt).Scan(&frID, &branchesAt)
+			boolInt(r.Private), boolInt(r.Archived), boolInt(r.Fork), boolInt(r.Mirror), int64(r.MirrorInterval.Seconds()),
+			r.PushedAt).Scan(&frID, &branchesAt)
 		if err != nil {
 			return err
 		}
 		if branchesAt == 0 || branchesAt != r.PushedAt {
 			refresh = append(refresh, need{frID, r.FullName, r.PushedAt})
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM forge_host_aliases WHERE account_id = ? AND source = 'api'`, acc.ID); err != nil {
+		return err
+	}
+	for h := range hosts {
+		if h == acc.Host {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO forge_host_aliases (account_id, host, source) VALUES (?, ?, 'api')`,
+			acc.ID, h); err != nil {
+			return err
 		}
 	}
 	// Forget repos that are gone from the account.
@@ -359,174 +393,9 @@ func (s *Server) pollForges(ctx context.Context) {
 	}
 }
 
-// --- compare local branches with the forge ---
-
-type forgeRef struct {
-	id       int64
-	account  int64
-	host     string
-	fullName string
-	norm     string
-}
-
-func (s *Server) forgeRefsByURL(ctx context.Context) (map[string]forgeRef, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT fr.id, fr.account_id, a.host, fr.full_name, fr.norm_url
-		FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	m := map[string]forgeRef{}
-	for rows.Next() {
-		var f forgeRef
-		if err := rows.Scan(&f.id, &f.account, &f.host, &f.fullName, &f.norm); err != nil {
-			return nil, err
-		}
-		m[f.norm] = f
-	}
-	return m, rows.Err()
-}
-
-func upstreamURL(s *proto.Snapshot) string {
-	if s.Upstream == nil {
-		return ""
-	}
-	for _, r := range s.RepoHints.Remotes {
-		if r.Name == s.Upstream.Remote {
-			return r.URL
-		}
-	}
-	return ""
-}
-
-func (s *Server) branchOID(ctx context.Context, frID int64, name string) (string, bool) {
-	var oid string
-	err := s.DB.QueryRowContext(ctx, `SELECT oid FROM forge_branches WHERE forge_repo_id = ? AND name = ?`, frID, name).Scan(&oid)
-	return oid, err == nil
-}
-
-type cmpResult struct {
-	ahead, behind int
-	found         bool
-	ok            bool // cached
-}
-
-func (s *Server) cachedCompare(ctx context.Context, frID int64, base, head string) cmpResult {
-	var r cmpResult
-	var found int
-	err := s.DB.QueryRowContext(ctx, `SELECT ahead, behind, found FROM compare_cache WHERE forge_repo_id = ? AND base = ? AND head = ?`,
-		frID, base, head).Scan(&r.ahead, &r.behind, &found)
-	r.found, r.ok = found == 1, err == nil
-	return r
-}
-
-// attachForge fills Checkout.Forge from cached forge data (no API calls).
-func (s *Server) attachForge(ctx context.Context, cos []*Checkout) error {
-	refs, err := s.forgeRefsByURL(ctx)
-	if err != nil || len(refs) == 0 {
-		return err
-	}
-	for _, c := range cos {
-		u := upstreamURL(&c.Snap)
-		fr, ok := refs[u]
-		if !ok || c.Snap.Head.OID == "" {
-			continue
-		}
-		fc := &ForgeCompare{Forge: fr.host + "/" + fr.fullName, Branch: c.Snap.Upstream.Branch, Known: true}
-		c.Forge = fc
-		f, ok := s.branchOID(ctx, fr.id, fc.Branch)
-		if !ok {
-			fc.Missing = true
-			continue
-		}
-		fc.OID = f
-		local := c.Snap.Head.OID
-		if local == f {
-			fc.InSync = true
-			continue
-		}
-		r := s.cachedCompare(ctx, fr.id, f, local)
-		switch {
-		case !r.ok:
-			fc.Known = false // compare job hasn't run yet
-		case r.found:
-			fc.LocalAhead, fc.LocalBehind = r.ahead, r.behind
-		default:
-			// The local commit isn't on the forge: it's ahead by its unpushed
-			// commits; behind by what the forge gained since the last fetch.
-			fc.LocalAhead = c.Snap.Upstream.Ahead
-			if up := c.Snap.Upstream.OID; up != "" && up != f {
-				if r2 := s.cachedCompare(ctx, fr.id, up, f); r2.ok && r2.found {
-					fc.LocalBehind = r2.ahead + c.Snap.Upstream.Behind
-				}
-			} else {
-				fc.LocalBehind = c.Snap.Upstream.Behind
-			}
-		}
-	}
-	return nil
-}
-
-// runCompares fills compare_cache for checkouts whose branch differs from the
-// forge. Bounded per run to stay gentle on API rate limits.
-func (s *Server) runCompares(ctx context.Context) {
-	refs, err := s.forgeRefsByURL(ctx)
-	if err != nil || len(refs) == 0 {
-		return
-	}
-	cos, err := s.loadCheckouts(ctx, 0, false)
-	if err != nil {
-		return
-	}
-	clients := map[int64]forge.Forge{}
-	budget := 30
-	call := func(fr forgeRef, base, head string) {
-		if budget <= 0 || base == "" || head == "" || base == head {
-			return
-		}
-		if r := s.cachedCompare(ctx, fr.id, base, head); r.ok {
-			return
-		}
-		cl, ok := clients[fr.account]
-		if !ok {
-			cl, _, err = s.forgeClient(ctx, fr.account)
-			if err != nil {
-				return
-			}
-			clients[fr.account] = cl
-		}
-		budget--
-		cmp, err := cl.Compare(ctx, fr.fullName, base, head)
-		found := 1
-		if errors.Is(err, forge.ErrNotFound) {
-			found = 0
-		} else if err != nil {
-			s.Log.Warn("compare", "repo", fr.fullName, "err", err)
-			return
-		}
-		_, _ = s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO compare_cache (forge_repo_id, base, head, ahead, behind, found, fetched_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, fr.id, base, head, cmp.Ahead, cmp.Behind, found, time.Now().Unix())
-	}
-	for _, c := range cos {
-		fr, ok := refs[upstreamURL(&c.Snap)]
-		if !ok {
-			continue
-		}
-		f, ok := s.branchOID(ctx, fr.id, c.Snap.Upstream.Branch)
-		if !ok || f == c.Snap.Head.OID {
-			continue
-		}
-		call(fr, f, c.Snap.Head.OID)
-		if r := s.cachedCompare(ctx, fr.id, f, c.Snap.Head.OID); r.ok && !r.found {
-			call(fr, c.Snap.Upstream.OID, f)
-		}
-	}
-	_, _ = s.DB.ExecContext(ctx, `DELETE FROM compare_cache WHERE fetched_at < ?`, time.Now().Add(-30*24*time.Hour).Unix())
-}
-
 func (s *Server) attachForgeRepos(ctx context.Context, repos map[int64]*Repo) error {
 	rows, err := s.DB.QueryContext(ctx, `SELECT fr.repo_id, a.host, fr.full_name, fr.html_url, fr.default_branch,
-		fr.private, fr.archived, fr.fork, fr.pushed_at
+		fr.private, fr.archived, fr.fork, fr.mirror, fr.pushed_at
 		FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id WHERE fr.repo_id IS NOT NULL ORDER BY a.host`)
 	if err != nil {
 		return err
@@ -535,11 +404,11 @@ func (s *Server) attachForgeRepos(ctx context.Context, repos map[int64]*Repo) er
 	for rows.Next() {
 		var id int64
 		var f ForgeRepo
-		var priv, arch, fork int
-		if err := rows.Scan(&id, &f.Host, &f.FullName, &f.URL, &f.DefaultBranch, &priv, &arch, &fork, &f.PushedAt); err != nil {
+		var priv, arch, fork, mirror int
+		if err := rows.Scan(&id, &f.Host, &f.FullName, &f.URL, &f.DefaultBranch, &priv, &arch, &fork, &mirror, &f.PushedAt); err != nil {
 			return err
 		}
-		f.Private, f.Archived, f.Fork = priv == 1, arch == 1, fork == 1
+		f.Private, f.Archived, f.Fork, f.Mirror = priv == 1, arch == 1, fork == 1, mirror == 1
 		if r := repos[id]; r != nil {
 			r.Forge = append(r.Forge, f)
 		}

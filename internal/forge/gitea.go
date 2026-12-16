@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"time"
 )
 
 // Gitea also covers Forgejo (API-compatible).
@@ -22,19 +23,20 @@ func (g *Gitea) Whoami(ctx context.Context) (string, error) {
 }
 
 type giteaRepo struct {
-	FullName      string `json:"full_name"`
-	HTMLURL       string `json:"html_url"`
-	CloneURL      string `json:"clone_url"`
-	SSHURL        string `json:"ssh_url"`
-	DefaultBranch string `json:"default_branch"`
-	Description   string `json:"description"`
-	Private       bool   `json:"private"`
-	Archived      bool   `json:"archived"`
-	Fork          bool   `json:"fork"`
-	Mirror        bool   `json:"mirror"`
-	OriginalURL   string `json:"original_url"`
-	UpdatedAt     string `json:"updated_at"`
-	Empty         bool   `json:"empty"`
+	FullName       string `json:"full_name"`
+	HTMLURL        string `json:"html_url"`
+	CloneURL       string `json:"clone_url"`
+	SSHURL         string `json:"ssh_url"`
+	DefaultBranch  string `json:"default_branch"`
+	Description    string `json:"description"`
+	Private        bool   `json:"private"`
+	Archived       bool   `json:"archived"`
+	Fork           bool   `json:"fork"`
+	Mirror         bool   `json:"mirror"`
+	OriginalURL    string `json:"original_url"`
+	MirrorInterval string `json:"mirror_interval"`
+	UpdatedAt      string `json:"updated_at"`
+	Empty          bool   `json:"empty"`
 }
 
 // ListRepos returns the user's own repos plus repos of orgs they belong to.
@@ -47,11 +49,15 @@ func (g *Gitea) ListRepos(ctx context.Context) ([]Repo, error) {
 				continue
 			}
 			seen[r.FullName] = true
-			out = append(out, Repo{
+			repo := Repo{
 				FullName: r.FullName, HTMLURL: r.HTMLURL, CloneURL: r.CloneURL, SSHURL: r.SSHURL,
 				DefaultBranch: r.DefaultBranch, Description: r.Description, Private: r.Private,
 				Archived: r.Archived, Fork: r.Fork, Mirror: r.Mirror, OriginalURL: r.OriginalURL, PushedAt: parseTime(r.UpdatedAt),
-			})
+			}
+			if r.Mirror {
+				repo.MirrorInterval, _ = time.ParseDuration(r.MirrorInterval)
+			}
+			out = append(out, repo)
 		}
 	}
 	own, err := pages[giteaRepo](ctx, g.c, "/user/repos")

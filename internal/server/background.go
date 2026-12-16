@@ -11,7 +11,7 @@ import (
 
 type ForgeRepo struct {
 	Host, FullName, URL, DefaultBranch string
-	Private, Archived, Fork            bool
+	Private, Archived, Fork, Mirror    bool
 	PushedAt                           int64
 }
 

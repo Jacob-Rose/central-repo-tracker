@@ -121,3 +121,6 @@ ul.plain li { padding: 0.25rem 0; }
 details.install > summary { cursor: pointer; font-weight: 600; }
 details.install[open] > summary { margin-bottom: 0.6rem; }
 details.install pre.copy { margin-top: 0.2rem; }
+.sync-wrap { overflow-x: auto; }
+table.sync th, table.sync td { text-align: left; vertical-align: top; padding: 4px 10px 4px 0; }
+table.sync th { font-weight: 600; }

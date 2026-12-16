@@ -7,7 +7,7 @@
   <ul class="plain">
   {{range .Repo.Forge}}
     <li><a href="{{.URL}}" rel="noreferrer">{{.Host}}/{{.FullName}}</a>
-      {{if .Private}}<span class="tag">private</span>{{end}}{{if .Archived}}<span class="tag">archived</span>{{end}}{{if .Fork}}<span class="tag">fork</span>{{end}}
+      {{if .Private}}<span class="tag">private</span>{{end}}{{if .Archived}}<span class="tag">archived</span>{{end}}{{if .Fork}}<span class="tag">fork</span>{{end}}{{if .Mirror}}<span class="tag">mirror</span>{{end}}
       <span class="muted">default {{.DefaultBranch}} · pushed {{age .PushedAt}} ago</span></li>
   {{end}}
   </ul>
@@ -18,6 +18,22 @@
 <div class="card">
   <h2>CI</h2>
   <ul class="plain">{{range .CI}}<li><span class="badge {{if eq .Status "success"}}clean{{else if eq .Status "failure"}}alert{{else}}info{{end}}">{{.Status}}</span> {{.Branch}}{{if .Workflow}} · {{.Workflow}}{{end}}{{if .SHA}} @ {{short .SHA}}{{end}} {{if .URL}}<a href="{{.URL}}" rel="noreferrer">run</a>{{end}} <span class="muted">{{age .At}} ago</span></li>{{end}}</ul>
+</div>
+{{end}}
+
+{{with .Sync}}
+<div class="card">
+  <h2>Remotes in sync</h2>
+  <p class="small muted">Whether the remotes hold the same commits: the default branch, which every remote should have, and branches on two or more of them. Tips come from connected forges, otherwise from devices' last fetch.{{if .SharedInSync}} {{.SharedInSync}} other shared branch{{if gt .SharedInSync 1}}es{{end}} in sync.{{end}}</p>
+  <div class="sync-wrap"><table class="list sync">
+    <thead><tr><th>Branch</th>{{range .Remotes}}<th title="{{.Label}}{{if .AsOf}} · as of {{age .AsOf}} ago{{end}}{{if not .Forge}} · from devices' remote-tracking refs{{end}}">{{.Label}}{{with .Names}}<div class="small muted">{{join . ", "}}</div>{{end}}{{if .Mirror}}<span class="tag">mirror</span>{{end}}</th>{{end}}</tr></thead>
+    <tbody>
+    {{range .Branches}}
+      <tr><td>{{.Name}}{{if .Default}} <span class="small muted">default</span>{{end}}</td>
+      {{range .Cells}}<td><span class="badge {{.Class}}" title="{{.Title}}">{{.Text}}</span>{{with .Hint}}<div><code class="small">{{.}}</code></div>{{end}}</td>{{end}}</tr>
+    {{end}}
+    </tbody>
+  </table></div>
 </div>
 {{end}}
 

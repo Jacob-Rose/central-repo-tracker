@@ -21,7 +21,7 @@
     {{with .Snap.Upstream}}<span class="muted">→ {{.Ref}}</span>{{end}}
     {{template "badges" .}}
   </div>
-  {{with .Forge}}{{if .Known}}
+  {{range .Forge}}{{if .Known}}
   <div class="co-line muted">
     {{if .InSync}}in sync with {{.Forge}}{{else if .Missing}}branch {{.Branch}} not on {{.Forge}}{{else}}{{.Forge}}: {{if .LocalAhead}}{{.LocalAhead}} only here{{end}}{{if and .LocalAhead .LocalBehind}}, {{end}}{{if .LocalBehind}}{{.LocalBehind}} on forge not here{{end}}{{end}}
   </div>

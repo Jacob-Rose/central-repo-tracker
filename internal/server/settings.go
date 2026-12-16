@@ -20,6 +20,7 @@ var settingOrder = []struct{ key, label, help, typ string }{
 	{"device_stale_days", "Device with unfinished work is stale after (days)", "", "number"},
 	{"worktree_sprawl", "Flag this many worktrees of one repo on one device", "", "number"},
 	{"forge_poll_minutes", "Poll forges every (minutes)", "Webhooks make this nearly irrelevant.", "number"},
+	{"remote_sync_hours", "Remotes may disagree for (hours)", "Before a repo whose remotes hold different commits (GitHub vs a Gitea copy) is flagged. Pull mirrors also get their own sync interval.", "number"},
 	{"ntfy_url", "ntfy topic URL for push notifications", "e.g. https://ntfy.sh/my-secret-topic or your own ntfy server. Empty = off.", "url"},
 	{"public_url", "Public URL of this server", "Used for links in notifications, e.g. https://repos.example.lan", "url"},
 	{"notify_min", "Notify for", "alert = only the important things; warn = also warnings.", "text"},

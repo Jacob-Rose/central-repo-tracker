@@ -25,6 +25,7 @@ var settingDefaults = map[string]string{
 	"webhook_secret":      "",
 	"ci_token":            "",
 	"forge_poll_minutes":  "15",
+	"remote_sync_hours":   "12", // remotes may disagree this long before remotes_diverged
 }
 
 func (s *Server) setting(ctx context.Context, k string) string {
@@ -131,6 +132,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 		})
 	}
 	items = append(items, s.ciRules(ctx, rc.repoNames)...)
+	items = append(items, s.remoteRules(ctx, cos, rc.repoNames, rc.now)...)
 	for id, d := range rc.devices {
 		if n := devDirty[id]; n > 0 && rc.now.Sub(time.Unix(d.LastSeen, 0)) > rc.deviceStale {
 			items = append(items, Item{
@@ -231,8 +233,19 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	if isWT && !dirty && ahead == 0 && s.Op == "" && s.Upstream != nil && !s.Upstream.Gone && (s.Worktree == nil || !s.Worktree.Locked) {
 		add("worktree_clean", "info", "Safe to remove worktree: "+where, "Clean, and its branch is pushed.", "git worktree remove "+c.Path)
 	}
-	if f := c.Forge; f != nil && f.Known && f.LocalBehind > 0 && !dirty {
-		add("behind_forge", "info", fmt.Sprintf("%d commit%s on %s not pulled: %s", f.LocalBehind, plural(f.LocalBehind, "", "s"), hostOf(f.Forge), where), "", "git pull")
+	// One item for the forge furthest ahead of this checkout.
+	var behind *ForgeCompare
+	for _, f := range c.Forge {
+		if f.Known && f.LocalBehind > 0 && (behind == nil || f.LocalBehind > behind.LocalBehind) {
+			behind = f
+		}
+	}
+	if f := behind; f != nil && !dirty {
+		hint := "git pull"
+		if s.Upstream == nil || s.Upstream.Remote != f.Remote {
+			hint = "git pull " + f.Remote + " " + f.Branch
+		}
+		add("behind_forge", "info", fmt.Sprintf("%d commit%s on %s not pulled: %s", f.LocalBehind, plural(f.LocalBehind, "", "s"), hostOf(f.Forge), where), "", hint)
 	}
 	return out
 }
