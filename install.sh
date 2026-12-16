@@ -34,8 +34,40 @@ mkdir -p "$DIR"
 mv -f "$tmp/rt" "$DIR/rt.new" && chmod 755 "$DIR/rt.new" && mv -f "$DIR/rt.new" "$DIR/rt"
 echo "Installed $("$DIR/rt" version | head -1) to $DIR/rt"
 
-case ":$PATH:" in
-  *":$DIR:"*) ;;
-  *) echo "Add $DIR to your PATH, e.g.: echo 'export PATH=\"$DIR:\$PATH\"' >> ~/.profile" ;;
+# Offer (never force) to put $DIR on PATH in the user's shell startup file.
+# Reads the answer from the terminal, since stdin is this script under curl | sh.
+case "$DIR" in "$HOME"/*) shown="\$HOME/${DIR#"$HOME"/}" ;; *) shown=$DIR ;; esac
+case "$(basename "${SHELL:-sh}")" in
+  zsh)  rc="$HOME/.zshrc";  line="export PATH=\"$shown:\$PATH\"" ;;
+  bash) if [ "$os" = darwin ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi
+        line="export PATH=\"$shown:\$PATH\"" ;;
+  fish) rc="$HOME/.config/fish/config.fish"; line="fish_add_path \"$shown\"" ;;
+  *)    rc="$HOME/.profile"; line="export PATH=\"$shown:\$PATH\"" ;;
 esac
+on_path=0
+case ":$PATH:" in *":$DIR:"*) on_path=1 ;; esac
+if [ "$on_path" = 0 ]; then
+  if [ -f "$rc" ] && grep -qF "$line" "$rc"; then
+    echo "$DIR is set up in $rc; open a new terminal to use rt."
+  else
+    echo
+    echo "$DIR is not on your PATH. To fix it, this line goes in $rc:"
+    echo "  $line"
+    answer=""
+    if (: </dev/tty >/dev/tty) 2>/dev/null; then
+      printf "Add it now? [y/N] " >/dev/tty
+      read -r answer </dev/tty || answer=""
+    fi
+    case "$answer" in
+      y|Y|yes|YES)
+        mkdir -p "$(dirname "$rc")"
+        printf '\n# rt (repo-tracker)\n%s\n' "$line" >>"$rc"
+        echo "Added to $rc. Open a new terminal (or: source $rc) to use rt." ;;
+      *)
+        echo "Not changed. Add it yourself with:"
+        echo "  echo '$line' >> $rc" ;;
+    esac
+  fi
+  echo
+fi
 echo "Next: rt enroll <server-url> <code>; cd <repos folder>; rt add; rt service install"
