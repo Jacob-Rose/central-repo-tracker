@@ -124,10 +124,16 @@ func cmdConfig(st *agent.Store, args []string) error {
 		if _, ok := configKeys[args[0]]; !ok {
 			return fmt.Errorf("unknown key %q", args[0])
 		}
+		var err error
 		if args[1] == "" {
-			return st.Unset(args[0])
+			err = st.Unset(args[0])
+		} else {
+			err = st.Set(args[0], args[1])
 		}
-		return st.Set(args[0], args[1])
+		if err == nil {
+			st.ConfigChanged()
+		}
+		return err
 	}
 }
 

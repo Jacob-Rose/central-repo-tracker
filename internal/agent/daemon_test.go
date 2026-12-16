@@ -146,3 +146,42 @@ func drain(c chan struct{}) int {
 		}
 	}
 }
+
+// Config changes made while the daemon runs (`rt add`, `rt privacy`, `rt
+// config`) take effect without a restart.
+func TestDaemonPicksUpConfigChanges(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	fixtures.Clean(t, e.root, "first")
+
+	d := NewDaemon(e.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	d.Coll = e.c
+	d.Quiet, d.MaxWait, d.BackstopEvery = 150*time.Millisecond, time.Second, 0
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = d.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	waitFor(t, "initial scan", func() bool { return pendingFor(t, e.st, "first") != nil })
+
+	// A root added after startup (what `rt add` does) is scanned.
+	other := realPath(t.TempDir())
+	repo := fixtures.Clean(t, other, "added-later")
+	fixtures.Write(t, filepath.Join(repo, "notes.txt"), "x\n")
+	if err := e.st.AddRoot(Root{Path: other, Privacy: proto.PrivacyMeta}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "new root", func() bool {
+		s := pendingFor(t, e.st, "added-later")
+		return s != nil && s.Counts.Untracked == 1 && len(s.Files) == 0
+	})
+
+	// A privacy override (`rt privacy <path> paths`) reaches the collector.
+	if err := e.st.SetOverride(repo, proto.PrivacyPaths); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "override", func() bool {
+		s := pendingFor(t, e.st, "added-later")
+		return s != nil && s.Privacy == proto.PrivacyPaths && len(s.Files) == 1
+	})
+}

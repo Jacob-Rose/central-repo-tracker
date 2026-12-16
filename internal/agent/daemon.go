@@ -36,9 +36,10 @@ type Daemon struct {
 	Coll   *Collector // optional; built from the store when nil
 	OnIdle func()     // tests: called after each batch of collects is queued
 
-	coll   *Collector
-	client *Client
-	w      *fsnotify.Watcher
+	coll      *Collector // guarded by mu: replaced when the config changes
+	client    *Client
+	w         *fsnotify.Watcher
+	signalDir string // the CLI writes Store.ConfigChanged's file here
 
 	mu          sync.Mutex
 	byPath      map[string]*watched // worktree path → state
@@ -49,6 +50,7 @@ type Daemon struct {
 	offline     map[string]bool     // ancestor dirs watched for an unplugged root to return
 	pending     map[string]*pend
 	fullAt      time.Time // a debounced full rescan is due (new clone, new worktree…)
+	reload      bool      // the config changed: rebuild the collector at the next full scan
 	treeWatches int
 	budget      int
 
@@ -108,6 +110,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.full = make(chan struct{}, 1)
 	d.budget = watchBudget()
 
+	// `rt add`, `rt ignore`, `rt config` … signal through this directory.
+	d.signalDir = d.St.SignalDir()
+	if err := os.MkdirAll(d.signalDir, 0o700); err == nil {
+		if err := d.w.Add(d.signalDir); err != nil {
+			d.Log.Warn("can't watch for config changes; restart the service after changing roots", "err", err)
+		}
+	}
+
 	if err := d.fullScan(ctx); err != nil {
 		return err
 	}
@@ -130,7 +140,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 func (d *Daemon) fullScan(ctx context.Context) error {
 	start := time.Now()
-	rep, err := FullScan(ctx, d.St, d.coll, true)
+	if err := d.reloadConfig(); err != nil {
+		return err
+	}
+	rep, err := FullScan(ctx, d.St, d.collector(), true)
 	if err != nil {
 		return err
 	}
@@ -181,6 +194,36 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 	d.Log.Info("scan complete", "checkouts", len(rep.Found), "queued", rep.Queued,
 		"tree_watches", d.treeWatches, "budget", d.budget, "took", time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+// reloadConfig rebuilds the collector from the store when the CLI changed the
+// config (overrides, deny list, path hashing are read once per collector).
+// Roots need no reload: every full scan reads them.
+func (d *Daemon) reloadConfig() error {
+	d.mu.Lock()
+	reload, old := d.reload, d.coll
+	d.reload = false
+	d.mu.Unlock()
+	if !reload {
+		return nil
+	}
+	c, err := NewCollector(d.St)
+	if err != nil {
+		return err
+	}
+	// Keep what isn't configuration (tests inject these).
+	c.Resolve, c.Now, c.LocalView = old.Resolve, old.Now, old.LocalView
+	d.mu.Lock()
+	d.coll = c
+	d.mu.Unlock()
+	d.Log.Info("config changed; rescanning")
+	return nil
+}
+
+func (d *Daemon) collector() *Collector {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.coll
 }
 
 func rootFor(dir string, rep *ScanReport) Root {
@@ -392,6 +435,16 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 	name := ev.Name
 	base := filepath.Base(name)
 	dir := filepath.Dir(name)
+
+	if dir == d.signalDir {
+		if base == configChanged && (ev.Has(fsnotify.Create) || ev.Has(fsnotify.Write) || ev.Has(fsnotify.Rename)) {
+			d.mu.Lock()
+			d.reload = true
+			d.mu.Unlock()
+			d.rescanSoon() // debounced: `rt add` may change several things at once
+		}
+		return
+	}
 
 	d.mu.Lock()
 	_, isContainer := d.containers[dir]
@@ -628,7 +681,7 @@ func (d *Daemon) collectOne(ctx context.Context, path string) {
 		d.rescanSoon() // checkout vanished
 		return
 	}
-	res, err := d.coll.Collect(ctx, w.f)
+	res, err := d.collector().Collect(ctx, w.f)
 	if err != nil {
 		d.Log.Warn("collect", "path", path, "err", err)
 		return

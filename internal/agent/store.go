@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,8 @@ import (
 // Store is the agent's local SQLite database. It holds configuration, the
 // path→key mapping, last-sent state per checkout, and the outbox.
 type Store struct {
-	db *sql.DB
+	db  *sql.DB
+	dir string
 }
 
 const storeSchema = `
@@ -99,10 +101,33 @@ func OpenStore(dir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("agent db schema: %w", err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, dir: dir}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// Configuration changes made by the CLI (roots, overrides, config keys) reach a
+// running daemon through a signal file: the CLI rewrites it, the daemon watches
+// its directory (fsnotify, so no polling) and rescans with the new settings.
+// It sits in its own directory so the database's constant writes don't wake
+// the watcher.
+const (
+	signalDir     = "signals"
+	configChanged = "config-changed"
+)
+
+// SignalDir is the directory the daemon watches for signals from the CLI.
+func (s *Store) SignalDir() string { return filepath.Join(s.dir, signalDir) }
+
+// ConfigChanged tells a running daemon to reload its settings and rescan.
+// Best effort: with no daemon running, nothing is listening and that's fine.
+func (s *Store) ConfigChanged() {
+	d := s.SignalDir()
+	if os.MkdirAll(d, 0o700) != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(d, configChanged), []byte(strconv.FormatInt(time.Now().UnixNano(), 10)), 0o600)
+}
 
 // --- meta ---
 
@@ -135,6 +160,9 @@ func (s *Store) AddRoot(r Root) error {
 	_, err := s.db.Exec(`INSERT INTO roots (path, privacy, volume_uuid, volume_root, added_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(path) DO UPDATE SET privacy = excluded.privacy, volume_uuid = excluded.volume_uuid, volume_root = excluded.volume_root`,
 		r.Path, r.Privacy.String(), r.VolumeUUID, r.VolumeRoot, time.Now().Unix())
+	if err == nil {
+		s.ConfigChanged()
+	}
 	return err
 }
 
@@ -144,6 +172,9 @@ func (s *Store) RemoveRoot(path string) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.ConfigChanged()
+	}
 	return n > 0, nil
 }
 
@@ -169,6 +200,9 @@ func (s *Store) Roots() ([]Root, error) {
 func (s *Store) SetOverride(path string, p proto.PrivacyLevel) error {
 	_, err := s.db.Exec(`INSERT INTO overrides (path, privacy) VALUES (?, ?)
 		ON CONFLICT(path) DO UPDATE SET privacy = excluded.privacy`, path, p.String())
+	if err == nil {
+		s.ConfigChanged()
+	}
 	return err
 }
 
