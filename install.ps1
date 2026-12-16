@@ -1,6 +1,6 @@
 # Install the latest rt (repo-tracker agent) for this user on Windows.
 #   irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
-# Installs to %LOCALAPPDATA%\Programs\rt and adds it to the user PATH.
+# Installs to %LOCALAPPDATA%\Programs\rt and offers to add it to the user PATH.
 $ErrorActionPreference = 'Stop'
 $repo = if ($env:RT_UPDATE_REPO) { $env:RT_UPDATE_REPO } else { 'Jacob-Rose/central-repo-tracker' }
 $dir = if ($env:RT_INSTALL_DIR) { $env:RT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rt' }
@@ -21,12 +21,29 @@ try {
   $exe = Join-Path $dir 'rt.exe'
   if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }   # a running rt.exe can be renamed, not overwritten
   Copy-Item "$tmp\x\rt.exe" $exe
-  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  if (($userPath -split ';') -notcontains $dir) {
-    [Environment]::SetEnvironmentVariable('Path', "$userPath;$dir", 'User')
-    Write-Host "Added $dir to your PATH (open a new terminal)."
-  }
   & $exe version
+  # Offer (never force) to add $dir to the user PATH. Only typing `rt` in a
+  # terminal needs it: the background task and git hooks use rt.exe's full path.
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if (($userPath -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $dir.TrimEnd('\')) {
+    Write-Host ""
+    Write-Host "$dir is not on your PATH, so 'rt' won't work as a command yet."
+    $answer = ''
+    if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+      $answer = Read-Host "Add it to your user PATH? [y/N]"
+    }
+    if ($answer -match '^(y|yes)$') {
+      $new = if ($userPath) { "$($userPath.TrimEnd(';'));$dir" } else { $dir }
+      [Environment]::SetEnvironmentVariable('Path', $new, 'User')
+      $env:Path = "$env:Path;$dir"   # this window too
+      Write-Host "Added. New terminals will find rt (this one already does)."
+    } else {
+      Write-Host "Not changed. To add it later, run:"
+      Write-Host "  [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';$dir', 'User')"
+      Write-Host "or use the full path: & '$exe'"
+    }
+    Write-Host ""
+  }
   Write-Host "Next: rt enroll <server-url> <code>; cd <repos folder>; rt add; rt service install"
 } finally {
   Remove-Item -Recurse -Force $tmp
