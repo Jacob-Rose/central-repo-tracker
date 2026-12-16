@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"time"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
@@ -40,13 +39,10 @@ func cmdUpdate(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("Updated rt %s → %s (%s).\n", cur, tag, exe)
-	switch runtime.GOOS {
-	case "linux":
-		fmt.Println("If the background service runs, restart it: systemctl --user restart repo-tracker")
-	case "darwin":
-		fmt.Println("If the background service runs, restart it: launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent")
-	case "windows":
-		fmt.Println("If the background service runs, restart it: schtasks /End /TN repo-tracker && schtasks /Run /TN repo-tracker")
+	if restarted, hint, err := restartServiceIfRunning(); err != nil {
+		fmt.Printf("Couldn't restart the background service: %v\nRestart it by hand: %s\n", err, hint)
+	} else if restarted {
+		fmt.Println("Restarted the background service.")
 	}
 	return nil
 }

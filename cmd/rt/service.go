@@ -198,3 +198,34 @@ func writeTemplate(path string, t *template.Template, d svcData) error {
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
+
+// restartServiceIfRunning restarts the background service so it picks up a
+// newly installed binary. It reports whether a restart was attempted; when
+// the service isn't installed or isn't running, it does nothing. hint is the
+// command to run by hand if the restart fails.
+func restartServiceIfRunning() (restarted bool, hint string, err error) {
+	switch runtime.GOOS {
+	case "linux":
+		hint = "systemctl --user restart " + serviceName
+		if exec.Command("systemctl", "--user", "is-active", "--quiet", serviceName).Run() != nil {
+			return false, hint, nil
+		}
+		return true, hint, run("systemctl", "--user", "restart", serviceName)
+	case "darwin":
+		target := fmt.Sprintf("gui/%d/dev.repo-tracker.agent", os.Getuid())
+		hint = "launchctl kickstart -k " + target
+		if exec.Command("launchctl", "print", target).Run() != nil {
+			return false, hint, nil
+		}
+		return true, hint, run("launchctl", "kickstart", "-k", target)
+	case "windows":
+		hint = "schtasks /End /TN " + serviceName + " && schtasks /Run /TN " + serviceName
+		out, qerr := exec.Command("schtasks", "/Query", "/TN", serviceName, "/FO", "CSV", "/NH").Output()
+		if qerr != nil || !strings.Contains(string(out), "Running") {
+			return false, hint, nil
+		}
+		_ = run("schtasks", "/End", "/TN", serviceName)
+		return true, hint, run("schtasks", "/Run", "/TN", serviceName)
+	}
+	return false, "", nil
+}
