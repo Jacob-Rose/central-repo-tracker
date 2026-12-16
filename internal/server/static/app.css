@@ -112,3 +112,6 @@ ul.plain li { padding: 0.25rem 0; }
 .agent-row > .small { margin-bottom: 0.2rem; }
 .remote { margin-right: 0.8rem; white-space: nowrap; }
 .matrix.remotes td, .matrix.remotes th { padding: 0.3rem 0.6rem; text-align: left; }
+details.install > summary { cursor: pointer; font-weight: 600; }
+details.install[open] > summary { margin-bottom: 0.6rem; }
+details.install pre.copy { margin-top: 0.2rem; }
