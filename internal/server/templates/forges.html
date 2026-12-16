@@ -20,6 +20,13 @@
   <tr>
     <td>{{if eq .Kind "git"}}{{.BaseURL}}{{else}}{{.Host}}{{end}} <span class="muted small">{{.Kind}}</span>
       <div class="small muted">{{with .Aliases}}also: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Host}}{{if eq $a.Source "user"}} <form class="inline" method="post" action="/forges/{{$acc.ID}}/aliases/delete"><input type="hidden" name="host" value="{{$a.Host}}"><button class="link small" title="Remove this alias">×</button></form>{{end}}{{end}}{{end}}</div>
+      {{with .Owners}}<details class="small"><summary>Also track repos of other owners</summary>
+        <form method="post" action="/forges/{{$acc.ID}}/owners">
+          <p class="muted">Your own repos are always tracked, and so is any repo a device has checked out. Repos owned by orgs you only belong to are left out unless you pick them here.</p>
+          {{range .}}<label class="inline"><input type="checkbox" name="owner" value="{{.Name}}"{{if .Include}} checked{{end}}> {{.Name}} <span class="muted">({{.Repos}})</span></label><br>{{end}}
+          <button class="small">Save</button>
+        </form>
+      </details>{{end}}
       <form class="inline small" method="post" action="/forges/{{.ID}}/aliases"><input name="host" placeholder="other name, e.g. jake-nas" size="18" aria-label="Another host name for this server"> <button class="small">Add name</button></form>
     </td>
     <td>{{.Username}}</td>

@@ -67,6 +67,14 @@ type ForgeAccount struct {
 	LastError string
 	Repos     int
 	Aliases   []ForgeAlias
+	Owners    []ForgeOwner // other owners the forge lists repos for
+}
+
+// ForgeOwner is an org (or another user) whose repos an account can see.
+type ForgeOwner struct {
+	Name    string
+	Include bool
+	Repos   int
 }
 
 func (s *Server) forgeAccounts(ctx context.Context) ([]ForgeAccount, error) {
@@ -114,8 +122,14 @@ func (s *Server) forgesPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	owners, err := s.forgeOwners(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	for i := range accs {
 		accs[i].Aliases = aliases[accs[i].ID]
+		accs[i].Owners = owners[accs[i].ID]
 	}
 	sugg, err := s.aliasSuggestions(r.Context())
 	if err != nil {
@@ -173,6 +187,59 @@ func (s *Server) addForge(w http.ResponseWriter, r *http.Request) {
 	id, _ := res.LastInsertId()
 	go s.syncAccountLogged(context.WithoutCancel(ctx), id)
 	http.Redirect(w, r, "/forges?flash="+url.QueryEscape("Connected as "+user+" on "+host+". Syncing…"), http.StatusSeeOther)
+}
+
+func (s *Server) forgeOwners(ctx context.Context) (map[int64][]ForgeOwner, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT account_id, owner, include, repos FROM forge_account_owners
+		WHERE repos > 0 OR include = 1 ORDER BY include DESC, repos DESC, owner`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]ForgeOwner{}
+	for rows.Next() {
+		var id int64
+		var o ForgeOwner
+		if err := rows.Scan(&id, &o.Name, &o.Include, &o.Repos); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], o)
+	}
+	return out, rows.Err()
+}
+
+// setForgeOwners saves which other owners' repos an account tracks, then
+// syncs so the change shows.
+func (s *Server) setForgeOwners(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE forge_account_owners SET include = 0 WHERE account_id = ?`, id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	for _, o := range r.PostForm["owner"] {
+		if _, err := tx.ExecContext(ctx, `UPDATE forge_account_owners SET include = 1 WHERE account_id = ? AND owner = ?`,
+			id, strings.ToLower(o)); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	go s.syncAccountLogged(context.WithoutCancel(ctx), id)
+	http.Redirect(w, r, "/forges?flash=Saved.+Syncing…", http.StatusSeeOther)
 }
 
 func (s *Server) deleteForge(w http.ResponseWriter, r *http.Request) {
@@ -234,10 +301,14 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	included, err := includedOwners(ctx, tx, acc)
+	if err != nil {
+		return err
+	}
+	owners := map[string]int{}
 	keep := map[string]bool{}
 	hosts := map[string]bool{}
 	for _, r := range repos {
-		keep[r.FullName] = true
 		norm := gitx.NormalizeRemote(r.HTMLURL, nil)
 		if norm == "" {
 			continue
@@ -257,6 +328,18 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		if orig := gitx.NormalizeRemote(r.OriginalURL, nil); orig != "" && orig != norm {
 			urls = append(urls, orig)
 		}
+		// Other owners' repos (orgs the user merely belongs to) only when
+		// opted in, or when some device has the repo checked out.
+		if acc.Kind != "git" {
+			owner := repoOwner(r.FullName)
+			if owner != strings.ToLower(acc.Username) {
+				owners[owner]++
+				if !included[owner] && !checkedOut(ctx, tx, urls) {
+					continue
+				}
+			}
+		}
+		keep[r.FullName] = true
 		mirrorOf := gitx.NormalizeRemote(r.OriginalURL, nil)
 		repoID, err := s.repoForURLs(ctx, tx, urls, nameFromFull(r.FullName), mirrorOf)
 		if err != nil {
@@ -293,7 +376,16 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	// Forget repos that are gone from the account.
+	if _, err := tx.ExecContext(ctx, `UPDATE forge_account_owners SET repos = 0 WHERE account_id = ?`, acc.ID); err != nil {
+		return err
+	}
+	for o, n := range owners {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO forge_account_owners (account_id, owner, repos) VALUES (?, ?, ?)
+			ON CONFLICT(account_id, owner) DO UPDATE SET repos = excluded.repos`, acc.ID, o, n); err != nil {
+			return err
+		}
+	}
+	// Forget repos that are gone from the account (or no longer tracked).
 	rows, err := tx.QueryContext(ctx, `SELECT id, full_name FROM forge_repos WHERE account_id = ?`, acc.ID)
 	if err != nil {
 		return err
@@ -310,6 +402,14 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 	rows.Close()
 	for _, fid := range drop {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM forge_repos WHERE id = ?`, fid); err != nil {
+			return err
+		}
+	}
+	if len(drop) > 0 {
+		// Repos that only existed because a forge listed them.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE
+			NOT EXISTS (SELECT 1 FROM checkouts c WHERE c.repo_id = repos.id) AND
+			NOT EXISTS (SELECT 1 FROM forge_repos f WHERE f.repo_id = repos.id)`); err != nil {
 			return err
 		}
 	}
@@ -386,6 +486,46 @@ func (s *Server) repoForURLs(ctx context.Context, tx *sql.Tx, urls []string, nam
 		}
 	}
 	return target, nil
+}
+
+// repoOwner is the owner part of a full name, lowercase: "epicgames" for
+// "EpicGames/UGCExample", "group/sub" for a nested GitLab project.
+func repoOwner(full string) string {
+	if i := strings.LastIndex(full, "/"); i >= 0 {
+		return strings.ToLower(full[:i])
+	}
+	return ""
+}
+
+// includedOwners are the owners the user opted in for an account.
+func includedOwners(ctx context.Context, tx *sql.Tx, acc *ForgeAccount) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT owner FROM forge_account_owners WHERE account_id = ? AND include = 1`, acc.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := map[string]bool{}
+	for rows.Next() {
+		var o string
+		if err := rows.Scan(&o); err != nil {
+			return nil, err
+		}
+		m[o] = true
+	}
+	return m, rows.Err()
+}
+
+// checkedOut reports whether a device has a checkout of the repo behind any
+// of these URLs (devices record GitHub paths case-folded too).
+func checkedOut(ctx context.Context, tx *sql.Tx, urls []string) bool {
+	for _, u := range urls {
+		var one int
+		if tx.QueryRowContext(ctx, `SELECT 1 FROM repo_identities i JOIN checkouts c ON c.repo_id = i.repo_id
+			WHERE i.kind = 'remote_url' AND i.value IN (?, ?) LIMIT 1`, u, strings.ToLower(u)).Scan(&one) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func nameFromFull(full string) string {

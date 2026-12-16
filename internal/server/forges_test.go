@@ -51,8 +51,11 @@ func newFakeForge(t *testing.T) *fakeForge {
 			return
 		}
 		if r.URL.Query().Get("page") == "2" {
+			// Org repos the user can see but never touched.
 			j(w, []map[string]any{{"full_name": "me/forge-only", "html_url": "https://github.example/me/forge-only",
-				"default_branch": "main", "pushed_at": "2026-01-01T00:00:00Z", "archived": true}})
+				"default_branch": "main", "pushed_at": "2026-01-01T00:00:00Z", "archived": true},
+				{"full_name": "EpicGames/UGCExample", "html_url": "https://github.example/EpicGames/UGCExample", "default_branch": "main"},
+				{"full_name": "EpicGames/Shave-And-A-Haircut", "html_url": "https://github.example/EpicGames/Shave-And-A-Haircut", "default_branch": "main"}})
 			return
 		}
 		w.Header().Set("Link", fmt.Sprintf(`<%s/api/v3/user/repos?page=2>; rel="next"`, f.ts.URL))
@@ -118,7 +121,7 @@ func (h *harness) addForge(t *testing.T, kind, base, token string) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := h.srv.DB.Exec(`INSERT INTO forge_accounts (kind, base_url, host, token_enc, created_at) VALUES (?, ?, ?, ?, ?)`,
+	res, err := h.srv.DB.Exec(`INSERT INTO forge_accounts (kind, base_url, host, username, token_enc, created_at) VALUES (?, ?, ?, 'me', ?, ?)`,
 		kind, base, "test", enc, time.Now().Unix())
 	if err != nil {
 		t.Fatal(err)
@@ -311,5 +314,67 @@ func TestCompareWithEveryForge(t *testing.T) {
 			}
 			t.Fatalf("want origin then home, both compared")
 		}
+	}
+}
+
+// Repos of orgs the user only belongs to stay out unless a device has them
+// checked out or the user opts the org in.
+func TestForgeOtherOwners(t *testing.T) {
+	h := newHarness(t)
+	ff := newFakeForge(t)
+	ctx := context.Background()
+	gh := h.addForge(t, "github", ff.ts.URL, "gh-token")
+	tracked := func() []string {
+		var out []string
+		rows, _ := h.srv.DB.Query(`SELECT full_name FROM forge_repos ORDER BY full_name`)
+		defer rows.Close()
+		for rows.Next() {
+			var n string
+			rows.Scan(&n)
+			out = append(out, n)
+		}
+		return out
+	}
+	h.srv.syncAccountLogged(ctx, gh)
+	if got := strings.Join(tracked(), ","); got != "me/forge-only,me/proj" {
+		t.Fatalf("tracked %s", got)
+	}
+	if n := h.count(`SELECT repos FROM forge_account_owners WHERE owner = 'epicgames' AND include = 0`); n != 2 {
+		t.Errorf("epicgames listed with %d repos", n)
+	}
+	web := h.login()
+	if !strings.Contains(h.get(web, "/forges"), "epicgames") {
+		t.Error("forges page doesn't offer the org")
+	}
+
+	// A device clones one of them (spelled in lowercase): that one is tracked.
+	d := h.device("laptop", proto.PrivacyMeta)
+	clone := fixtures.Clean(t, d.root, "ugcexample")
+	fixtures.Git(t, clone, "remote", "add", "origin", "git@github.example:epicgames/ugcexample.git")
+	d.sync(t)
+	h.srv.syncAccountLogged(ctx, gh)
+	if got := strings.Join(tracked(), ","); got != "EpicGames/UGCExample,me/forge-only,me/proj" {
+		t.Fatalf("after checkout: %s", got)
+	}
+
+	// Opting the org in tracks all of it; opting out drops what isn't checked out.
+	post := func(form url.Values) {
+		resp, err := web.PostForm(h.http.URL+fmt.Sprintf("/forges/%d/owners", gh), form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		h.srv.syncAccountLogged(ctx, gh)
+	}
+	post(url.Values{"owner": {"epicgames"}})
+	if n := len(tracked()); n != 4 {
+		t.Fatalf("opted in: %v", tracked())
+	}
+	post(url.Values{})
+	if got := strings.Join(tracked(), ","); got != "EpicGames/UGCExample,me/forge-only,me/proj" {
+		t.Fatalf("opted out: %s", got)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM repos WHERE name = 'Shave-And-A-Haircut'`); n != 0 {
+		t.Error("dropped org repo left an empty repo behind")
 	}
 }
