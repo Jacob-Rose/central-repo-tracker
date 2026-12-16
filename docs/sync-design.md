@@ -391,7 +391,12 @@ attention_items(id, rule, subject_id, severity, first_seen, last_seen, resolved_
 1. Check the device token and that it isn't revoked.
 2. For each item, upsert `checkouts` where `seq > last_seq`. Resolve `repo_id` through
    `repo_identities`: any matching root commit or remote merges into an existing repo,
-   otherwise a new repo is created.
+   otherwise a new repo is created. Copies whose names and remotes differ are joined by
+   history: each snapshot carries `repo_hints.history` (sampled fingerprints of recent
+   first-parent commits plus a Bloom filter of the last 10,000; see `proto.History`), and
+   two checkouts are one project when one's newest commits are in the other's history,
+   however far behind it is. Projects that merely started from the same template have
+   commits of their own past it, so they stay apart.
 3. If `state_hash` changed, insert a `checkout_events` row holding only the changed
    fields. That is the history timeline.
 4. Update the derived columns (`is_dirty`, `has_unpushed`, …) so the UI's queries are

@@ -37,6 +37,14 @@ type Collector struct {
 	// worktrees can reference their parent.
 	mu       sync.Mutex
 	mainKeys map[string]string
+	// history caches each checkout's history fingerprints by HEAD OID: the
+	// walk is the costliest part of a collection and only changes with HEAD.
+	history map[string]historyAt
+}
+
+type historyAt struct {
+	oid string
+	h   *proto.History
 }
 
 func NewCollector(st *Store) (*Collector, error) {
@@ -52,6 +60,7 @@ func NewCollector(st *Store) (*Collector, error) {
 		HidePaths: st.Get("hide_paths") == "1",
 		Now:       time.Now,
 		mainKeys:  map[string]string{},
+		history:   map[string]historyAt{},
 	}
 	if k := st.Get("path_hash_key"); k != "" {
 		c.Privacy.HashKey = []byte(k)
@@ -219,6 +228,9 @@ func (c *Collector) fill(ctx context.Context, f Found, row *CheckoutRow, snap *p
 		}
 	}
 	snap.RepoHints.RootCommits = roots
+	if !st.Unborn && st.OID != "" {
+		snap.RepoHints.History = c.historyFor(ctx, f.Path, row, st.OID)
+	}
 
 	// Stash is shared by all worktrees of a repo: report it on the main only.
 	if f.Kind == proto.KindMain && st.StashEntries > 0 {
@@ -467,4 +479,30 @@ func isTemp(p string) bool {
 		}
 	}
 	return false
+}
+
+// historyFor returns the history fingerprints at HEAD oid, reusing the last
+// computed (or last sent) ones while HEAD hasn't moved.
+func (c *Collector) historyFor(ctx context.Context, dir string, row *CheckoutRow, oid string) *proto.History {
+	c.mu.Lock()
+	cached, ok := c.history[row.Key]
+	c.mu.Unlock()
+	if ok && cached.oid == oid {
+		return cached.h
+	}
+	var h *proto.History
+	var last proto.Snapshot
+	if row.LastSnapshot != "" && json.Unmarshal([]byte(row.LastSnapshot), &last) == nil &&
+		last.Head.OID == oid && last.RepoHints.History != nil {
+		h = last.RepoHints.History
+	} else {
+		var err error
+		if h, err = gitx.History(ctx, dir); err != nil {
+			return nil
+		}
+	}
+	c.mu.Lock()
+	c.history[row.Key] = historyAt{oid, h}
+	c.mu.Unlock()
+	return h
 }

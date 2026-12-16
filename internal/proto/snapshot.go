@@ -64,6 +64,10 @@ type Snapshot struct {
 type RepoHints struct {
 	RootCommits []string `json:"root_commits,omitempty"` // sorted
 	Remotes     []Remote `json:"remotes,omitempty"`      // sorted by name
+	// History summarizes HEAD's recent first-parent history. The server uses
+	// it to join copies of one project whose names and hosts differ,
+	// including a copy far behind the other.
+	History *History `json:"history,omitempty"`
 }
 
 // Remote is a configured git remote with its URL normalized to host/owner/name.

@@ -91,8 +91,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /ui/events", s.requireLogin(s.uiEvents))
 	mux.HandleFunc("GET /{$}", s.requireLogin(s.dashboard))
 	mux.HandleFunc("GET /repos/{id}", s.requireLogin(s.repoPage))
-	mux.HandleFunc("POST /repos/{id}/link", s.requireLogin(s.linkRepo))
-	mux.HandleFunc("POST /repos/{id}/split", s.requireLogin(s.splitRepo))
 	mux.HandleFunc("GET /devices", s.requireLogin(s.devicesPage))
 	mux.HandleFunc("POST /devices/enroll-code", s.requireLogin(s.newEnrollCode))
 	mux.HandleFunc("POST /devices/{id}/revoke", s.requireLogin(s.revokeDevice))

@@ -211,8 +211,6 @@ type repoData struct {
 	Events    []Event
 	CI        []CIStatus
 	Remotes   []*RemoteSummary
-	URLs      []string     // remote URLs that identify this repo
-	LinkTo    []linkOption // other repos, same-name first
 }
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
@@ -238,8 +236,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ci, _ := s.repoCI(ctx, id)
-	s.render(w, r, "repo", repo.Name, repoData{Repo: repo, Checkouts: nest(cos), Events: ev, CI: ci, Remotes: buildRemoteSummaries(cos),
-		URLs: s.repoIdentities(ctx, id), LinkTo: s.linkOptions(ctx, repo)})
+	s.render(w, r, "repo", repo.Name, repoData{Repo: repo, Checkouts: nest(cos), Events: ev, CI: ci, Remotes: buildRemoteSummaries(cos)})
 }
 
 // --- devices ---

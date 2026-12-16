@@ -74,6 +74,9 @@ func applySnapshot(ctx context.Context, tx *sql.Tx, dev string, seq, skew int64,
 	if err != nil {
 		return false, err
 	}
+	if err := saveHistory(ctx, tx, dev, snap); err != nil {
+		return false, err
+	}
 
 	if !exists {
 		return true, addEvent(ctx, tx, dev, snap.CheckoutKey, "first reported")
@@ -204,6 +207,7 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 		if err != nil {
 			return 0, err
 		}
+		kin = append(kin, historyKin(ctx, tx, dev, snap)...)
 		var target int64
 		switch {
 		case len(ids) > 0:
@@ -241,20 +245,32 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 	// No remotes: match by root commit and name (unrelated repos can share a
 	// root commit, e.g. ones made from the same template), else by this
 	// checkout's previous repo.
+	// Shared recent history joins it with any other copy of the project.
 	ids, err := rootKin(ctx, tx, snap.RepoHints.RootCommits, snap.Name)
 	if err != nil {
 		return 0, err
 	}
 	if len(ids) > 0 {
+		if _, err := safeMerge(ctx, tx, ids[0], historyKin(ctx, tx, dev, snap)); err != nil {
+			return 0, err
+		}
 		return ids[0], nil
 	}
 	var prev sql.NullInt64
 	_ = tx.QueryRowContext(ctx, `SELECT repo_id FROM checkouts WHERE device_id = ? AND key = ?`, dev, snap.CheckoutKey).Scan(&prev)
 	target := prev.Int64
-	if !prev.Valid {
+	kin := historyKin(ctx, tx, dev, snap)
+	switch {
+	case prev.Valid:
+	case len(kin) > 0:
+		target = kin[0]
+	default:
 		if target, err = createRepo(ctx, tx, snap.Name); err != nil {
 			return 0, err
 		}
+	}
+	if _, err := safeMerge(ctx, tx, target, kin); err != nil {
+		return 0, err
 	}
 	for _, rc := range snap.RepoHints.RootCommits {
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO repo_identities (kind, value, repo_id) VALUES ('root_commit', ?, ?)`, rc, target); err != nil {
@@ -326,7 +342,81 @@ func rootKin(ctx context.Context, tx *sql.Tx, roots []string, name string) ([]in
 	return out, nil
 }
 
-// separated reports whether the user split these two repos apart.
+// historyKin finds repos with another checkout holding the same project's
+// history: one copy's newest commits are in the other's history, however far
+// behind it is (see proto.History). Checkouts sharing a history sample or a
+// root commit are candidates; their full summaries decide, which keeps
+// projects that only started from the same template apart.
+func historyKin(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapshot) []int64 {
+	hist := snap.RepoHints.History
+	if hist == nil {
+		return nil
+	}
+	seen := map[int64]bool{} // checkout ids
+	var out []int64
+	check := func(join, where string, vals []string, extra ...any) {
+		if len(vals) == 0 {
+			return
+		}
+		args := append([]any{dev, snap.CheckoutKey}, extra...)
+		for _, v := range vals {
+			args = append(args, v)
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT c.id, c.repo_id, c.state FROM checkouts c `+join+`
+			WHERE c.repo_id IS NOT NULL AND NOT (c.device_id = ? AND c.key = ?) AND `+where+
+			` IN (?`+strings.Repeat(",?", len(vals)-1)+`)`, args...)
+		if err != nil {
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var cid, rid int64
+			var state string
+			if rows.Scan(&cid, &rid, &state) != nil || seen[cid] {
+				continue
+			}
+			seen[cid] = true
+			var other proto.Snapshot
+			if json.Unmarshal([]byte(state), &other) == nil && hist.SameProject(other.RepoHints.History) &&
+				!slices.Contains(out, rid) {
+				out = append(out, rid)
+			}
+		}
+	}
+	for lv, fps := range hist.Samples {
+		check(`JOIN checkout_history h ON h.checkout_id = c.id`, `h.level = ? AND h.fp`, fps, lv)
+	}
+	check(`JOIN repo_identities i ON i.repo_id = c.repo_id AND i.kind = 'root_commit'`, `i.value`, snap.RepoHints.RootCommits)
+	slices.Sort(out)
+	return out
+}
+
+// saveHistory replaces the history samples indexed for this checkout.
+func saveHistory(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapshot) error {
+	var id int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM checkouts WHERE device_id = ? AND key = ?`, dev, snap.CheckoutKey).Scan(&id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM checkout_history WHERE checkout_id = ?`, id); err != nil {
+		return err
+	}
+	if snap.RepoHints.History == nil {
+		return nil
+	}
+	for lv, fps := range snap.RepoHints.History.Samples {
+		for _, fp := range fps {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO checkout_history (checkout_id, level, fp) VALUES (?, ?, ?)`,
+				id, lv, fp); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// separated reports whether the user split these two repos apart. Splitting
+// by hand is gone (history matching made it unnecessary), but splits made
+// with earlier versions still hold.
 func separated(ctx context.Context, tx *sql.Tx, a, b int64) bool {
 	var one int
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM repo_separations s
