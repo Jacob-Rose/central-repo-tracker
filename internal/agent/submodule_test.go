@@ -13,6 +13,7 @@ import (
 // the given origin URL.
 func subRepo(t *testing.T, superURL, subURL string) (root, super, sub string) {
 	t.Helper()
+	fixtures.Isolate(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

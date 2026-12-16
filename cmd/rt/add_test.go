@@ -202,6 +202,7 @@ func TestAddDropsRootsWhoseFolderIsGone(t *testing.T) {
 // rt add picks up submodules the user owns and says so.
 func TestAddDescribesOwnedSubmodules(t *testing.T) {
 	st, dir := setup(t)
+	fixtures.Isolate(t)
 	super := fixtures.Submodule(t, dir, "app")
 	fixtures.Git(t, super, "remote", "add", "origin", "git@github.com:me/app.git")
 	fixtures.Git(t, filepath.Join(super, "vendor", "sub"), "remote", "set-url", "origin", "https://github.com/me/lib")
