@@ -142,9 +142,9 @@ func TestRemoteURLCase(t *testing.T) {
 }
 
 // GitHub and Gitea copies of one project with no device linking them (as on
-// the live server: afterglow, tapos, a renamed postmaster, an empty
-// eclipse-os…) are joined on shared commits, whatever their names; the same
-// name alone never joins two repos that have commits.
+// the live server: afterglow, tapos, a renamed postmaster…) are joined on
+// shared commits, whatever their names. A name is never evidence: same-named
+// repos with unrelated commits, or an empty one, stay apart.
 func TestJoinForgeCopies(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -181,13 +181,17 @@ func TestJoinForgeCopies(t *testing.T) {
 	repo(gh, "Me/notes", map[string]string{"main": "n1"})
 	repo(gt, "me/notes", map[string]string{"main": "x1"}) // same name, unrelated
 	repo(gh, "Me/eclipse-os", map[string]string{"master": "e1"})
-	repo(gt, "me/eclipse-os", nil) // empty: joins the one repo with its name
+	repo(gt, "me/eclipse-os", nil) // empty: no commits, so no evidence; stays apart
 	// Renamed on one side (live: postmaster-mythos on GitHub, default dev).
 	db.Exec(`UPDATE forge_repos SET default_branch = 'dev' WHERE id = ?`,
 		repo(gh, "Me/postmaster-mythos", map[string]string{"dev": "p6", "main": "p6", "prod": "p0"}))
 	repo(gt, "me/postmaster-sync", map[string]string{"main": "p6", "prod": "p0"})
 	repo(gh, "Me/TransmissionScreensaver", map[string]string{"main": "s7"})
 	repo(gt, "me/transmission-screensaver", map[string]string{"main": "s7"})
+	// Renamed and behind: joined through a compare, whatever the names.
+	rGH := repo(gh, "Me/lights", map[string]string{"main": "l9"})
+	repo(gt, "me/stage-lamps", map[string]string{"main": "l2"})
+	db.Exec(`INSERT INTO compare_cache (forge_repo_id, base, head, ahead, behind, found, fetched_at) VALUES (?, 'l2', 'l9', 7, 0, 1, 0)`, rGH)
 	// Shares only a side branch with afterglow (a fork that moved on): apart.
 	repo(gt, "me/fork", map[string]string{"main": "f9", "old": "c31"})
 	db.Exec(`INSERT INTO compare_cache (forge_repo_id, base, head, ahead, behind, found, fetched_at) VALUES (?, 't4', 't9', 5, 0, 1, 0)`, tGH)
@@ -203,7 +207,8 @@ func TestJoinForgeCopies(t *testing.T) {
 		{"Me/afterglow", "me/afterglow", true},
 		{"Me/tapos", "me/tapos", true},
 		{"Me/notes", "me/notes", false},
-		{"Me/eclipse-os", "me/eclipse-os", true},
+		{"Me/eclipse-os", "me/eclipse-os", false},
+		{"Me/lights", "me/stage-lamps", true},
 		{"Me/postmaster-mythos", "me/postmaster-sync", true},
 		{"Me/TransmissionScreensaver", "me/transmission-screensaver", true},
 		{"Me/afterglow", "me/fork", false},
@@ -214,5 +219,34 @@ func TestJoinForgeCopies(t *testing.T) {
 	}
 	if n := h.count(`SELECT COUNT(*) FROM repo_merges WHERE reason LIKE 'forge_%'`); n != 5 {
 		t.Errorf("%d merges recorded", n)
+	}
+}
+
+// Joins v0.3.2 made because an empty copy had the same name are undone.
+func TestUndoNameJoins(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	db := h.srv.DB
+	db.Exec(`INSERT INTO forge_accounts (id, kind, base_url, host, username, token_enc, created_at) VALUES
+		(1, 'gitea', 'http://nas', 'nas', 'me', x'', 0), (2, 'github', 'https://github.com', 'github.com', 'me', x'', 0)`)
+	db.Exec(`INSERT INTO repos (id, name, created_at) VALUES (5, 'eclipse-os', 0)`)
+	db.Exec(`INSERT INTO forge_repos (id, account_id, repo_id, full_name, norm_url, html_url) VALUES
+		(1, 1, 5, 'me/eclipse-os', 'nas/me/eclipse-os', ''), (2, 2, 5, 'Me/eclipse-os', 'github.com/Me/eclipse-os', '')`)
+	db.Exec(`INSERT INTO repo_identities (kind, value, repo_id) VALUES ('remote_url', 'nas/me/eclipse-os', 5), ('remote_url', 'github.com/Me/eclipse-os', 5)`)
+	db.Exec(`INSERT INTO repo_merges (at, target, merged, name, reason, detail) VALUES
+		(0, 5, 9, 'eclipse-os', 'forge_empty_same_name', 'nas/me/eclipse-os is empty; same name as github.com/Me/eclipse-os')`)
+	h.srv.undoNameJoins(ctx)
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM forge_repos`); n != 2 {
+		t.Fatalf("not split: %d repos", n)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM repo_identities WHERE value = 'nas/me/eclipse-os' AND repo_id = 5`); n != 0 {
+		t.Error("the split repo's URL still points at the old repo")
+	}
+	if n := h.count(`SELECT COUNT(*) FROM repo_merges WHERE reason = 'forge_empty_same_name'`); n != 0 {
+		t.Error("merge row not marked undone")
+	}
+	h.srv.undoNameJoins(ctx) // once only
+	if n := h.count(`SELECT COUNT(*) FROM repos`); n != 2 {
+		t.Errorf("%d repos after a second run", n)
 	}
 }

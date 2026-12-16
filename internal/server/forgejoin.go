@@ -8,15 +8,15 @@ import (
 
 // joinForgeCopies merges repos that are one project hosted on several forges
 // (GitHub plus a Gitea copy, say) when no device links them: a checkout with
-// both remotes, or a pull mirror's original URL, already would. Evidence, for
-// repos on different forge accounts, whatever they're called:
-//   - one's default-branch tip is a branch tip on the other (no API calls);
-//   - for similar names (transmission-screensaver ~ TransmissionScreensaver),
-//     one's default tip is in the other's history: a forge compare,
-//     budgeted through j (nil: cached results only);
-//   - an empty copy joins the one non-empty repo with a similar name.
+// both remotes, or a pull mirror's original URL, already would. The only
+// evidence is commits, never names: two repos on different forge accounts
+// join when
+//   - one's default-branch tip is a branch tip on the other (no API calls), or
+//   - one's default-branch tip is in the other's history: a forge compare,
+//     budgeted through j (nil: cached results only) and cached per tip pair.
+//     Every pair gets compared in time; similar names only go first.
 //
-// Unrelated repos with the same name stay apart.
+// An empty repo has no commits, so it joins nothing.
 func (s *Server) joinForgeCopies(ctx context.Context, j *compareJob) {
 	ix, err := loadRemoteIndex(ctx, s.DB)
 	if err != nil {
@@ -25,7 +25,7 @@ func (s *Server) joinForgeCopies(ctx context.Context, j *compareJob) {
 	branches := s.forgeBranches(ctx, ix.repos)
 	var frs []*forgeRef
 	for _, f := range ix.repos {
-		if f.repoID != 0 {
+		if f.repoID != 0 && defaultTip(f, branches[f.id]) != "" {
 			frs = append(frs, f)
 		}
 	}
@@ -34,6 +34,11 @@ func (s *Server) joinForgeCopies(ctx context.Context, j *compareJob) {
 		reason, detail string
 	}
 	var joins []join
+	type pair struct {
+		a, b    *forgeRef
+		similar bool
+	}
+	var toCompare []pair
 	for x := 0; x < len(frs); x++ {
 		for y := x + 1; y < len(frs); y++ {
 			a, b := frs[x], frs[y]
@@ -50,43 +55,25 @@ func (s *Server) joinForgeCopies(ctx context.Context, j *compareJob) {
 				joins = append(joins, join{a, b, "forge_commits", a.Label() + " has " + b.Label() + "'s default tip " + shortOID(oid)})
 				continue
 			}
-			if !similarNames(a.fullName, b.fullName) || (ta == "" && tb == "") {
-				continue
-			}
-			if ta == "" || tb == "" {
-				continue // empty copies: below, once every pair is seen
-			}
-			// Whichever is ahead knows the other's tip.
-			for _, p := range [][3]any{{a, tb, ta}, {b, ta, tb}} {
-				fx, theirs, mine := p[0].(*forgeRef), p[1].(string), p[2].(string)
-				if j != nil {
-					j.call(ctx, fx, theirs, mine)
-				}
-				if r := s.cachedCompare(ctx, fx.id, theirs, mine); r.ok && r.found {
-					other := b
-					if fx == b {
-						other = a
-					}
-					joins = append(joins, join{a, b, "forge_commits", fx.Label() + " has " + other.Label() + "'s " + shortOID(theirs)})
-					break
-				}
-			}
+			toCompare = append(toCompare, pair{a, b, similarNames(a.fullName, b.fullName)})
 		}
 	}
-	// An empty repo can't share commits: join it to the one non-empty repo on
-	// another account with a similar name, if there is exactly one.
-	for _, e := range frs {
-		if len(branches[e.id]) > 0 || e.branchesAt == 0 {
-			continue
-		}
-		var match []*forgeRef
-		for _, f := range frs {
-			if f.account != e.account && len(branches[f.id]) > 0 && similarNames(e.fullName, f.fullName) {
-				match = append(match, f)
+	sort.SliceStable(toCompare, func(i, k int) bool { return toCompare[i].similar && !toCompare[k].similar })
+	for _, p := range toCompare {
+		a, b := p.a, p.b
+		ta, tb := defaultTip(a, branches[a.id]), defaultTip(b, branches[b.id])
+		// Whichever is ahead knows the other's tip.
+		for _, c := range []struct {
+			fx, other    *forgeRef
+			theirs, mine string
+		}{{a, b, tb, ta}, {b, a, ta, tb}} {
+			if j != nil {
+				j.call(ctx, c.fx, c.theirs, c.mine)
 			}
-		}
-		if len(match) == 1 && match[0].repoID != e.repoID {
-			joins = append(joins, join{match[0], e, "forge_empty_same_name", e.Label() + " is empty; same name as " + match[0].Label()})
+			if r := s.cachedCompare(ctx, c.fx.id, c.theirs, c.mine); r.ok && r.found {
+				joins = append(joins, join{a, b, "forge_commits", c.fx.Label() + " has " + c.other.Label() + "'s " + shortOID(c.theirs)})
+				break
+			}
 		}
 	}
 	if len(joins) == 0 {
@@ -128,8 +115,9 @@ func tipOn(oid string, bs map[string]string) string {
 	return ""
 }
 
-// similarNames compares repo names ignoring owner, case and punctuation:
-// transmission-screensaver ~ TransmissionScreensaver.
+// similarNames compares repo names ignoring owner, case and punctuation
+// (transmission-screensaver ~ TransmissionScreensaver). It only orders which
+// pairs get compared first; it is never evidence.
 func similarNames(a, b string) bool {
 	norm := func(s string) string {
 		var out []rune
@@ -161,4 +149,68 @@ func defaultTip(f *forgeRef, bs map[string]string) string {
 		return bs[names[0]]
 	}
 	return ""
+}
+
+// undoNameJoins splits off repos that v0.3.2 joined only because an empty
+// copy had the same name as another repo (reason forge_empty_same_name):
+// a name is no evidence. Each such forge repo gets its own repo again, with
+// its URL identities; the merge row is relabeled so this runs once.
+func (s *Server) undoNameJoins(ctx context.Context) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, detail FROM repo_merges WHERE reason = 'forge_empty_same_name'`)
+	if err != nil {
+		return
+	}
+	type undo struct {
+		id    int64
+		label string
+	}
+	var todo []undo
+	for rows.Next() {
+		var u undo
+		var detail string
+		if rows.Scan(&u.id, &detail) == nil {
+			u.label, _, _ = strings.Cut(detail, " is empty")
+			todo = append(todo, u)
+		}
+	}
+	rows.Close()
+	for _, u := range todo {
+		if err := s.splitForgeRepo(ctx, u.id, u.label); err != nil {
+			s.Log.Warn("undo name join", "merge", u.id, "err", err)
+		}
+	}
+}
+
+func (s *Server) splitForgeRepo(ctx context.Context, mergeID int64, label string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var frID, repoID int64
+	var full, norm string
+	err = tx.QueryRowContext(ctx, `SELECT fr.id, COALESCE(fr.repo_id, 0), fr.full_name, fr.norm_url FROM forge_repos fr
+		JOIN forge_accounts a ON a.id = fr.account_id WHERE a.host || '/' || fr.full_name = ?`, label).Scan(&frID, &repoID, &full, &norm)
+	if err == nil && repoID != 0 {
+		var others int
+		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM forge_repos WHERE repo_id = ? AND id != ?`, repoID, frID).Scan(&others)
+		if others > 0 {
+			nid, err := createRepo(ctx, tx, nameFromFull(full))
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE forge_repos SET repo_id = ? WHERE id = ?`, nid, frID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE repo_identities SET repo_id = ? WHERE kind = 'remote_url' AND repo_id = ?
+				AND lower(value) = lower(?)`, nid, repoID, norm); err != nil {
+				return err
+			}
+			s.Log.Info("split off a repo joined by name only", "forge_repo", label)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE repo_merges SET reason = 'forge_empty_same_name_undone' WHERE id = ?`, mergeID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

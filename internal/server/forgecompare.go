@@ -234,6 +234,8 @@ func (s *Server) runCompares(ctx context.Context) {
 		}
 	}
 	s.compareRemotes(ctx, ix, cos, j)
-	s.joinForgeCopies(ctx, j)
+	// Its own budget: comparing every pair of repos across forges takes a
+	// while the first time, and mustn't starve the checkout compares.
+	s.joinForgeCopies(ctx, &compareJob{s: s, clients: j.clients, budget: 40})
 	_, _ = s.DB.ExecContext(ctx, `DELETE FROM compare_cache WHERE fetched_at < ?`, time.Now().Add(-30*24*time.Hour).Unix())
 }
