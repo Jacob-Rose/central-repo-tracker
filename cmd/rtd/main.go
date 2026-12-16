@@ -11,6 +11,8 @@
 //	                   in enroll commands (default
 //	                   /var/run/tailscale/tailscaled.sock; unused if absent)
 //	RT_HOST_PORT       port published on the host, for that address
+//	RT_OFFLINE         1: no forge API calls, notifications or backups (for
+//	                   replaying a sanitized copy locally; docs/debug-access.md)
 package main
 
 import (
@@ -51,8 +53,10 @@ func main() {
 			return
 		}
 	}
-	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	if err := run(log); err != nil {
+	// Logs go to stdout and to an in-memory ring for GET /api/v1/logs.
+	ring := server.NewLogRing(server.LogRingSize)
+	log := slog.New(server.NewTeeHandler(slog.NewTextHandler(os.Stdout, nil), ring))
+	if err := run(log, ring); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -65,7 +69,7 @@ func env(k, def string) string {
 	return def
 }
 
-func run(log *slog.Logger) error {
+func run(log *slog.Logger, ring *server.LogRing) error {
 	dataDir := env("RT_DATA", "data")
 	listen := env("RT_LISTEN", ":8080")
 
@@ -85,10 +89,11 @@ func run(log *slog.Logger) error {
 		log.Info("migrations applied", "files", applied)
 	}
 
-	if keys, err := server.SettingsFromEnv(ctx, db, os.Getenv); err != nil {
+	envKeys, err := server.SettingsFromEnv(ctx, db, os.Getenv)
+	if err != nil {
 		return err
-	} else if len(keys) > 0 {
-		log.Info("settings from environment", "keys", keys)
+	} else if len(envKeys) > 0 {
+		log.Info("settings from environment", "keys", envKeys)
 	}
 	pw := os.Getenv("RT_ADMIN_PASSWORD")
 	if pw == "" {
@@ -96,6 +101,7 @@ func run(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		ring.Redact(pw) // stdout keeps it; the logs API must not
 		log.Warn("RT_ADMIN_PASSWORD not set; using generated password from " + filepath.Join(dataDir, "admin-password") + ": " + pw)
 	}
 	key, err := secretKey(dataDir)
@@ -103,8 +109,14 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	ring.Redact(pw)
+	offline := os.Getenv("RT_OFFLINE") == "1"
+	if offline {
+		log.Info("offline mode: no forge calls, notifications or backups")
+	}
 	s := &server.Server{DB: db, Log: log, AdminPassword: pw, SecretKey: key, DataDir: dataDir,
-		TailscaleSocket: env("RT_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("RT_HOST_PORT")}
+		TailscaleSocket: env("RT_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("RT_HOST_PORT"),
+		Logs: ring, Offline: offline, EnvSettings: envKeys, StartedAt: time.Now()}
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           s.Handler(),

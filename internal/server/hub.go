@@ -111,3 +111,10 @@ func (h *Hub) WaitHint(ctx context.Context, deviceID string, timeout time.Durati
 		return nil
 	}
 }
+
+// UICount is the number of open UI event streams.
+func (h *Hub) UICount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.ui)
+}

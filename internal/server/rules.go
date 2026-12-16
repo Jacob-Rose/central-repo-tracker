@@ -364,12 +364,15 @@ func nullInt(v int64) any {
 
 // runRules evaluates and stores attention items, then notifies.
 func (s *Server) runRules(ctx context.Context) {
+	done := s.jobs.start("rules")
 	items, err := s.evaluate(ctx)
 	if err != nil {
+		done(err, time.Time{})
 		s.Log.Error("rules", "err", err)
 		return
 	}
 	fresh, err := s.syncAttention(ctx, items)
+	done(err, time.Now().Add(5*time.Minute))
 	if err != nil {
 		s.Log.Error("attention", "err", err)
 		return

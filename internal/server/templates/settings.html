@@ -1,6 +1,7 @@
 {{define "content"}}
 {{with .Data}}
 <h1>Settings</h1>
+{{if .ReadOnly}}<p class="muted small">Read-only view (API token): secrets are shown as set or not set.</p>{{end}}
 <form class="card" method="post" action="/settings">
   {{range .Fields}}
   <label>{{.Label}}
@@ -16,10 +17,56 @@
     {{if .Help}}<span class="small muted">{{.Help}}</span>{{end}}
   </label>
   {{end}}
+  {{if not .ReadOnly}}
   <button>Save</button>
   <button name="gen" value="webhook_secret" class="small">Generate webhook secret</button>
   <button name="gen" value="ci_token" class="small">Generate CI token</button>
+  {{end}}
 </form>
+
+{{if not .ReadOnly}}
+<div class="card" id="tokens">
+  <h2>Read-only access</h2>
+  <p class="small muted">An API token for scripts and coding agents to inspect this server: the pages, <code>/api/v1/*</code> and a sanitized database copy. See <code>docs/debug-access.md</code>.</p>
+  {{if .NewToken}}
+  <p><strong>New token</strong> (shown once; copy it now):</p>
+  <pre class="copy">{{.NewToken}}</pre>
+  <p class="small">It can read everything the UI shows. It can't change anything. Hand it to an agent through a secret prompt, not in chat.</p>
+  {{end}}
+  <form method="post" action="/settings/tokens">
+    <label>Name <input name="name" placeholder="claude debugging" maxlength="100" autocomplete="off" required></label>
+    <label>Expires
+      <select name="expires">
+        <option value="1">in 1 day</option>
+        <option value="7">in 7 days</option>
+        <option value="30" selected>in 30 days</option>
+        <option value="never">never</option>
+      </select>
+    </label>
+    <button>Create token</button>
+  </form>
+  {{if .Tokens}}
+  <table class="list">
+    <thead><tr><th>Name</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+    <tbody>
+    {{range .Tokens}}
+    <tr{{if or .RevokedAt .Expired}} class="revoked"{{end}}>
+      <td>{{.Name}}</td>
+      <td>{{time .CreatedAt}}</td>
+      <td>{{if .ExpiresAt}}{{time .ExpiresAt}}{{if .Expired}} (expired){{end}}{{else}}never{{end}}</td>
+      <td>{{if .LastUsedAt}}{{time .LastUsedAt}} from {{.LastUsedIP}}{{else}}never{{end}}</td>
+      <td class="actions">
+        {{if .RevokedAt}}revoked {{time .RevokedAt}}{{else}}
+        <form class="inline" method="post" action="/settings/tokens/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Anything using it loses access at once."><button class="small danger">Revoke</button></form>
+        {{end}}
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</div>
+{{end}}
 
 <div class="card">
   <h2>Endpoints</h2>

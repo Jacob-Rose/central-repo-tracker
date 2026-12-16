@@ -35,6 +35,15 @@ type Server struct {
 	TailscaleSocket string
 	// HostPort is the port published on the host, for that address.
 	HostPort string
+	// Logs, if set, holds recent log records for GET /api/v1/logs.
+	Logs *LogRing
+	// Offline (RT_OFFLINE): no forge API calls, notifications or backups;
+	// for replaying a copy of real data on a local build.
+	Offline bool
+	// EnvSettings are the setting keys pinned by RT_<KEY> variables.
+	EnvSettings []string
+	// StartedAt is when the server started (default: first Handler call).
+	StartedAt time.Time
 
 	kick     chan struct{}
 	forgeMu  sync.Mutex
@@ -42,6 +51,10 @@ type Server struct {
 	initOnce sync.Once
 	tsOnce   sync.Once
 	tsClient *tailscale
+	jobs     jobStats
+
+	tokenMu   sync.Mutex
+	tokenSeen map[int64]time.Time // last last_used_at write per API token
 }
 
 func (s *Server) init() {
@@ -51,6 +64,10 @@ func (s *Server) init() {
 		}
 		s.kick = make(chan struct{}, 1)
 		s.pages = mustParsePages()
+		if s.StartedAt.IsZero() {
+			s.StartedAt = time.Now()
+		}
+		s.tokenSeen = map[int64]time.Time{}
 	})
 }
 
@@ -88,28 +105,39 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.loginSubmit)
 	mux.HandleFunc("POST /logout", s.logout)
-	mux.HandleFunc("GET /ui/events", s.requireLogin(s.uiEvents))
-	mux.HandleFunc("GET /{$}", s.requireLogin(s.dashboard))
-	mux.HandleFunc("GET /repos/{id}", s.requireLogin(s.repoPage))
-	mux.HandleFunc("GET /devices", s.requireLogin(s.devicesPage))
+	// GET pages also take a read-only API token (requireRead). GET handlers
+	// must never change state: TestReadTokenGETsChangeNothing checks.
+	mux.HandleFunc("GET /ui/events", s.requireRead(s.uiEvents))
+	mux.HandleFunc("GET /{$}", s.requireRead(s.dashboard))
+	mux.HandleFunc("GET /repos/{id}", s.requireRead(s.repoPage))
+	mux.HandleFunc("GET /devices", s.requireRead(s.devicesPage))
 	mux.HandleFunc("POST /devices/enroll-code", s.requireLogin(s.newEnrollCode))
 	mux.HandleFunc("POST /devices/{id}/revoke", s.requireLogin(s.revokeDevice))
 	mux.HandleFunc("POST /devices/{id}/rename", s.requireLogin(s.renameDevice))
 	mux.HandleFunc("POST /devices/{id}/rescan", s.requireLogin(s.rescanDevice))
-	mux.HandleFunc("GET /agents", s.requireLogin(s.agentsPage))
-	mux.HandleFunc("GET /attention", s.requireLogin(s.attentionPage))
+	mux.HandleFunc("GET /agents", s.requireRead(s.agentsPage))
+	mux.HandleFunc("GET /attention", s.requireRead(s.attentionPage))
 	mux.HandleFunc("POST /attention/{id}/dismiss", s.requireLogin(s.dismissAttention))
-	mux.HandleFunc("GET /forges", s.requireLogin(s.forgesPage))
+	mux.HandleFunc("GET /forges", s.requireRead(s.forgesPage))
 	mux.HandleFunc("POST /forges", s.requireLogin(s.addForge))
 	mux.HandleFunc("POST /forges/{id}/delete", s.requireLogin(s.deleteForge))
 	mux.HandleFunc("POST /forges/{id}/sync", s.requireLogin(s.syncForgeNow))
 	mux.HandleFunc("POST /forges/{id}/aliases", s.requireLogin(s.addAlias))
 	mux.HandleFunc("POST /forges/{id}/aliases/delete", s.requireLogin(s.deleteAlias))
 	mux.HandleFunc("POST /forges/{id}/aliases/reject", s.requireLogin(s.rejectAlias))
-	mux.HandleFunc("GET /settings", s.requireLogin(s.settingsPage))
+	mux.HandleFunc("GET /settings", s.requireRead(s.settingsPage))
 	mux.HandleFunc("POST /settings", s.requireLogin(s.saveSettings))
+	mux.HandleFunc("POST /settings/tokens", s.requireLogin(s.createAPIToken))
+	mux.HandleFunc("POST /settings/tokens/{id}/revoke", s.requireLogin(s.revokeAPIToken))
 
-	return logRequests(s.Log, securityHeaders(mux))
+	// Read-only debug API (session or read token). See docs/debug-access.md.
+	mux.HandleFunc("GET /api/v1/status", s.requireRead(s.apiStatus))
+	mux.HandleFunc("GET /api/v1/export", s.requireRead(s.apiExport))
+	mux.HandleFunc("GET /api/v1/export/db", s.requireRead(s.apiExportDB))
+	mux.HandleFunc("GET /api/v1/repos/{id}/explain", s.requireRead(s.apiExplain))
+	mux.HandleFunc("GET /api/v1/logs", s.requireRead(s.apiLogs))
+
+	return logRequests(s.Log, securityHeaders(refuseBearerWrites(mux)))
 }
 
 // Run starts background jobs; returns when ctx ends.

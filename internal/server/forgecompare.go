@@ -202,6 +202,9 @@ func (j *compareJob) call(ctx context.Context, fr *forgeRef, base, head string) 
 // runCompares fills compare_cache for checkouts whose branch differs from a
 // forge, then for remotes of one repo that disagree with each other.
 func (s *Server) runCompares(ctx context.Context) {
+	if s.Offline {
+		return // compare_cache stays as it is; pages still read it
+	}
 	ix, err := loadRemoteIndex(ctx, s.DB)
 	if err != nil || len(ix.repos) == 0 {
 		return
@@ -210,7 +213,13 @@ func (s *Server) runCompares(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	j := &compareJob{s: s, clients: map[int64]forge.Forge{}, budget: 30}
+	const maxBudget = 30
+	j := &compareJob{s: s, clients: map[int64]forge.Forge{}, budget: maxBudget}
+	done := s.jobs.start("compare")
+	defer func() {
+		done(nil, time.Time{})
+		s.jobs.setBudget("compare", maxBudget-j.budget)
+	}()
 	for _, c := range cos {
 		for _, t := range forgeTargets(ix, c) {
 			f, ok := s.branchOID(ctx, t.fr.id, t.branch)

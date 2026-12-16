@@ -142,6 +142,10 @@ func (s *Server) addForge(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/forges?error="+url.QueryEscape("Enter a valid URL and token."), http.StatusSeeOther)
 		return
 	}
+	if s.Offline {
+		http.Redirect(w, r, "/forges?error="+url.QueryEscape("Offline mode: forges can't be added."), http.StatusSeeOther)
+		return
+	}
 	f, err := forge.New(kind, base, token)
 	if err != nil {
 		http.Redirect(w, r, "/forges?error="+url.QueryEscape(err.Error()), http.StatusSeeOther)
@@ -189,9 +193,14 @@ func (s *Server) syncForgeNow(w http.ResponseWriter, r *http.Request) {
 // --- sync ---
 
 func (s *Server) syncAccountLogged(ctx context.Context, id int64) {
+	if s.Offline {
+		return
+	}
 	s.forgeMu.Lock()
 	defer s.forgeMu.Unlock()
+	done := s.jobs.start("forge_poll:" + itoa(id))
 	err := s.syncAccount(ctx, id)
+	done(err, time.Now().Add(time.Duration(s.settingInt(ctx, "forge_poll_minutes"))*time.Minute))
 	msg := ""
 	if err != nil {
 		msg = err.Error()
@@ -248,7 +257,8 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		if orig := gitx.NormalizeRemote(r.OriginalURL, nil); orig != "" && orig != norm {
 			urls = append(urls, orig)
 		}
-		repoID, err := s.repoForURLs(ctx, tx, urls, nameFromFull(r.FullName))
+		mirrorOf := gitx.NormalizeRemote(r.OriginalURL, nil)
+		repoID, err := s.repoForURLs(ctx, tx, urls, nameFromFull(r.FullName), mirrorOf)
 		if err != nil {
 			return err
 		}
@@ -341,11 +351,17 @@ func (s *Server) refreshBranches(ctx context.Context, f forge.Forge, frID int64,
 }
 
 // repoForURLs finds or creates the canonical repo for forge URLs, merging
-// repos that turn out to be the same, and records the identities.
-func (s *Server) repoForURLs(ctx context.Context, tx *sql.Tx, urls []string, name string) (int64, error) {
-	ids, err := lookupIdentities(ctx, tx, "remote_url", urls)
+// repos that turn out to be the same, and records the identities. mirrorOf
+// is the URL a pull mirror copies ("" if none), for the merge log.
+func (s *Server) repoForURLs(ctx context.Context, tx *sql.Tx, urls []string, name, mirrorOf string) (int64, error) {
+	ids, err := identityCands(ctx, tx, "remote_url", urls, "remote_url")
 	if err != nil {
 		return 0, err
+	}
+	for i := range ids {
+		if mirrorOf != "" && ids[i].detail == mirrorOf {
+			ids[i].reason = "forge_mirror"
+		}
 	}
 	var target int64
 	if len(ids) == 0 {
@@ -353,7 +369,7 @@ func (s *Server) repoForURLs(ctx context.Context, tx *sql.Tx, urls []string, nam
 			return 0, err
 		}
 	} else {
-		target = ids[0]
+		target = ids[0].id
 		if _, err := safeMerge(ctx, tx, target, ids[1:]); err != nil {
 			return 0, err
 		}
@@ -381,6 +397,9 @@ func nameFromFull(full string) string {
 
 // pollForges syncs every account whose poll interval has passed.
 func (s *Server) pollForges(ctx context.Context) {
+	if s.Offline {
+		return
+	}
 	every := int64(s.settingInt(ctx, "forge_poll_minutes")) * 60
 	accs, err := s.forgeAccounts(ctx)
 	if err != nil {

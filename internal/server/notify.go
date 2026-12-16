@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	neturl "net/url"
 	"strings"
 	"time"
 )
@@ -14,7 +16,7 @@ var sevRank = map[string]int{"info": 0, "warn": 1, "alert": 2}
 // in the background and never blocks rule evaluation.
 func (s *Server) notify(ctx context.Context, items []Item) {
 	url := s.setting(ctx, "ntfy_url")
-	if url == "" {
+	if url == "" || s.Offline {
 		return
 	}
 	min := sevRank[s.setting(ctx, "notify_min")]
@@ -54,7 +56,10 @@ func (s *Server) notify(ctx context.Context, items []Item) {
 		body = title
 	}
 	click := s.setting(ctx, "public_url")
+	done := s.jobs.start("attention_notify")
 	go func() {
+		var jobErr error
+		defer func() { done(jobErr, time.Time{}) }()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
@@ -69,11 +74,18 @@ func (s *Server) notify(ctx context.Context, items []Item) {
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
+			// The topic URL is a secret: keep it out of logs and status.
+			var ue *neturl.Error
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			jobErr = err
 			s.Log.Warn("ntfy", "err", err)
 			return
 		}
 		resp.Body.Close()
 		if resp.StatusCode >= 300 {
+			jobErr = fmt.Errorf("ntfy: HTTP %d", resp.StatusCode)
 			s.Log.Warn("ntfy", "status", resp.StatusCode)
 		}
 	}()

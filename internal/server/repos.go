@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -209,7 +210,7 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 	urls = slices.Compact(urls)
 
 	if len(urls) > 0 {
-		ids, err := lookupIdentities(ctx, tx, "remote_url", urls)
+		ids, err := identityCands(ctx, tx, "remote_url", urls, "remote_url")
 		if err != nil {
 			return 0, err
 		}
@@ -224,9 +225,9 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 		var target int64
 		switch {
 		case len(ids) > 0:
-			target = ids[0]
+			target = ids[0].id
 		case len(kin) > 0:
-			target = kin[0]
+			target = kin[0].id
 		default:
 			if target, err = createRepo(ctx, tx, name); err != nil {
 				return 0, err
@@ -264,10 +265,10 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 		return 0, err
 	}
 	if len(ids) > 0 {
-		if _, err := safeMerge(ctx, tx, ids[0], historyKin(ctx, tx, dev, snap)); err != nil {
+		if _, err := safeMerge(ctx, tx, ids[0].id, historyKin(ctx, tx, dev, snap)); err != nil {
 			return 0, err
 		}
-		return ids[0], nil
+		return ids[0].id, nil
 	}
 	var prev sql.NullInt64
 	_ = tx.QueryRowContext(ctx, `SELECT repo_id FROM checkouts WHERE device_id = ? AND key = ?`, dev, snap.CheckoutKey).Scan(&prev)
@@ -276,7 +277,7 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 	switch {
 	case prev.Valid:
 	case len(kin) > 0:
-		target = kin[0]
+		target = kin[0].id
 	default:
 		if target, err = createRepo(ctx, tx, snap.Name); err != nil {
 			return 0, err
@@ -293,9 +294,20 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 	return target, nil
 }
 
-func lookupIdentities(ctx context.Context, tx *sql.Tx, kind string, values []string) ([]int64, error) {
+// mergeCand is a repo that turned out to be the same project as another,
+// with why: reason is one of remote_url, root_commit+name, history or
+// forge_mirror, detail the URL, root commit or checkout that matched. Merges
+// are recorded in repo_merges with both.
+type mergeCand struct {
+	id             int64
+	reason, detail string
+}
+
+// identityCands returns the repos owning any of values, by id, each with the
+// first value that matched it.
+func identityCands(ctx context.Context, tx *sql.Tx, kind string, values []string, reason string) ([]mergeCand, error) {
 	seen := map[int64]bool{}
-	var ids []int64
+	var out []mergeCand
 	for _, v := range values {
 		var id int64
 		err := tx.QueryRowContext(ctx, `SELECT repo_id FROM repo_identities WHERE kind = ? AND value = ?`, kind, v).Scan(&id)
@@ -307,11 +319,11 @@ func lookupIdentities(ctx context.Context, tx *sql.Tx, kind string, values []str
 		}
 		if !seen[id] {
 			seen[id] = true
-			ids = append(ids, id)
+			out = append(out, mergeCand{id: id, reason: reason, detail: v})
 		}
 	}
-	slices.Sort(ids)
-	return ids, nil
+	slices.SortFunc(out, func(a, b mergeCand) int { return cmp.Compare(a.id, b.id) })
+	return out, nil
 }
 
 func createRepo(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
@@ -325,8 +337,15 @@ func createRepo(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
 // repoTables lists every table with a repo_id column that a merge must repoint.
 var repoTables = []string{"ci_status", "repo_identities", "checkouts", "forge_repos", "attention_items"}
 
-func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []int64) error {
-	for _, o := range others {
+func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []mergeCand) error {
+	for _, m := range others {
+		o := m.id
+		var name string
+		_ = tx.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, o).Scan(&name)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO repo_merges (at, target, merged, name, reason, detail) VALUES (?, ?, ?, ?, ?, ?)`,
+			time.Now().Unix(), target, o, name, m.reason, m.detail); err != nil {
+			return err
+		}
 		for _, t := range repoTables {
 			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+t+` SET repo_id = ? WHERE repo_id = ?`, target, o); err != nil {
 				return err
@@ -340,16 +359,16 @@ func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []int64) e
 }
 
 // rootKin finds repos sharing a root commit and a name (case-insensitive).
-func rootKin(ctx context.Context, tx *sql.Tx, roots []string, name string) ([]int64, error) {
-	ids, err := lookupIdentities(ctx, tx, "root_commit", roots)
+func rootKin(ctx context.Context, tx *sql.Tx, roots []string, name string) ([]mergeCand, error) {
+	ids, err := identityCands(ctx, tx, "root_commit", roots, "root_commit+name")
 	if err != nil {
 		return nil, err
 	}
-	var out []int64
-	for _, id := range ids {
+	var out []mergeCand
+	for _, c := range ids {
 		var n string
-		if tx.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, id).Scan(&n) == nil && strings.EqualFold(n, name) {
-			out = append(out, id)
+		if tx.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, c.id).Scan(&n) == nil && strings.EqualFold(n, name) {
+			out = append(out, c)
 		}
 	}
 	return out, nil
@@ -360,13 +379,13 @@ func rootKin(ctx context.Context, tx *sql.Tx, roots []string, name string) ([]in
 // behind it is (see proto.History). Checkouts sharing a history sample or a
 // root commit are candidates; their full summaries decide, which keeps
 // projects that only started from the same template apart.
-func historyKin(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapshot) []int64 {
+func historyKin(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapshot) []mergeCand {
 	hist := snap.RepoHints.History
 	if hist == nil {
 		return nil
 	}
 	seen := map[int64]bool{} // checkout ids
-	var out []int64
+	var out []mergeCand
 	check := func(join, where string, vals []string, extra ...any) {
 		if len(vals) == 0 {
 			return
@@ -391,8 +410,8 @@ func historyKin(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsho
 			seen[cid] = true
 			var other proto.Snapshot
 			if json.Unmarshal([]byte(state), &other) == nil && hist.SameProject(other.RepoHints.History) &&
-				!slices.Contains(out, rid) {
-				out = append(out, rid)
+				!slices.ContainsFunc(out, func(m mergeCand) bool { return m.id == rid }) {
+				out = append(out, mergeCand{id: rid, reason: "history", detail: "checkout " + itoa(cid) + " " + other.DisplayPath})
 			}
 		}
 	}
@@ -400,7 +419,7 @@ func historyKin(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsho
 		check(`JOIN checkout_history h ON h.checkout_id = c.id`, `h.level = ? AND h.fp`, fps, lv)
 	}
 	check(`JOIN repo_identities i ON i.repo_id = c.repo_id AND i.kind = 'root_commit'`, `i.value`, snap.RepoHints.RootCommits)
-	slices.Sort(out)
+	slices.SortFunc(out, func(a, b mergeCand) int { return cmp.Compare(a.id, b.id) })
 	return out
 }
 
@@ -440,15 +459,15 @@ func separated(ctx context.Context, tx *sql.Tx, a, b int64) bool {
 
 // safeMerge merges others into target, except repos the user separated from
 // it. Returns the ids actually merged.
-func safeMerge(ctx context.Context, tx *sql.Tx, target int64, others []int64) ([]int64, error) {
-	var ok []int64
+func safeMerge(ctx context.Context, tx *sql.Tx, target int64, others []mergeCand) ([]mergeCand, error) {
+	var ok []mergeCand
 	seen := map[int64]bool{target: true}
 	for _, o := range others {
-		if seen[o] {
+		if seen[o.id] {
 			continue
 		}
-		seen[o] = true
-		if !separated(ctx, tx, target, o) {
+		seen[o.id] = true
+		if !separated(ctx, tx, target, o.id) {
 			ok = append(ok, o)
 		}
 	}

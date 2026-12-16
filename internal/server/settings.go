@@ -28,17 +28,44 @@ var settingOrder = []struct{ key, label, help, typ string }{
 	{"ci_token", "CI token", "Bearer token the repo-tracker GitHub/Gitea action uses to post CI status.", "text"},
 }
 
-func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
+func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) { s.renderSettings(w, r, "") }
+
+// renderSettings shows the settings page; newToken is a just-created read
+// token to show once. A read token sees secrets masked, and no tokens.
+func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, newToken string) {
 	ctx := r.Context()
+	readOnly := isReadToken(r)
 	var fields []settingField
 	for _, f := range settingOrder {
-		fields = append(fields, settingField{Key: f.key, Label: f.label, Help: f.help, Type: f.typ, Value: s.setting(ctx, f.key)})
+		v := s.setting(ctx, f.key)
+		if readOnly && secretSettings[f.key] {
+			v = maskSecret(v)
+		}
+		fields = append(fields, settingField{Key: f.key, Label: f.label, Help: f.help, Type: f.typ, Value: v})
 	}
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"
 	}
-	s.render(w, r, "settings", "Settings", map[string]any{"Fields": fields, "Server": scheme + "://" + r.Host})
+	data := map[string]any{"Fields": fields, "Server": scheme + "://" + r.Host, "ReadOnly": readOnly}
+	if !readOnly {
+		toks, err := s.apiTokens(ctx)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		data["Tokens"] = toks
+		data["NewToken"] = newToken
+	}
+	s.render(w, r, "settings", "Settings", data)
+}
+
+// maskSecret is how a secret setting is shown to a read token.
+func maskSecret(v string) string {
+	if v == "" {
+		return "not set"
+	}
+	return "set"
 }
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {

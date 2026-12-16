@@ -16,7 +16,7 @@ import (
 const BackupKeep = 7
 
 func (s *Server) dailyBackup(ctx context.Context) {
-	if s.DataDir == "" {
+	if s.DataDir == "" || s.Offline {
 		return
 	}
 	dir := filepath.Join(s.DataDir, "backups")
@@ -28,14 +28,20 @@ func (s *Server) dailyBackup(ctx context.Context) {
 		s.Log.Warn("backup", "err", err)
 		return
 	}
+	tomorrow := time.Now().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	var jobErr error
+	done := s.jobs.start("backup")
+	defer func() { done(jobErr, tomorrow) }()
 	tmp := name + ".tmp"
 	_ = os.Remove(tmp)
 	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
+		jobErr = err
 		s.Log.Warn("backup", "err", err)
 		_ = os.Remove(tmp)
 		return
 	}
 	if err := os.Rename(tmp, name); err != nil {
+		jobErr = err
 		s.Log.Warn("backup", "err", err)
 		return
 	}

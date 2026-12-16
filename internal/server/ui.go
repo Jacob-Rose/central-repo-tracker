@@ -65,7 +65,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		return
 	}
 	var buf bytes.Buffer
-	pd := pageData{Title: title, Nav: name, Authed: s.loggedIn(r), Data: data, Flash: r.URL.Query().Get("flash")}
+	pd := pageData{Title: title, Nav: name, Authed: isReadToken(r) || s.loggedIn(r), Data: data, Flash: r.URL.Query().Get("flash")}
 	if err := t.Execute(&buf, pd); err != nil {
 		s.Log.Error("render", "page", name, "err", err)
 		http.Error(w, "render error", http.StatusInternalServerError)
@@ -262,10 +262,11 @@ func (s *Server) devicesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server, via := s.enrollServerURL(r)
-	s.render(w, r, "devices", "Devices", devicesData{
-		Devices: devs, Code: r.URL.Query().Get("code"), Expires: r.URL.Query().Get("exp"),
-		Server: server, Via: via,
-	})
+	d := devicesData{Devices: devs, Code: r.URL.Query().Get("code"), Expires: r.URL.Query().Get("exp"), Server: server, Via: via}
+	if isReadToken(r) {
+		d.Code, d.Expires = "", "" // enroll codes are for the admin only
+	}
+	s.render(w, r, "devices", "Devices", d)
 }
 
 func (s *Server) newEnrollCode(w http.ResponseWriter, r *http.Request) {

@@ -64,7 +64,7 @@ func (s *Server) handleCI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	repoID, err := s.repoForURLs(ctx, tx, []string{norm}, nameFromFull(norm))
+	repoID, err := s.repoForURLs(ctx, tx, []string{norm}, nameFromFull(norm), "")
 	if err == nil {
 		_, err = tx.ExecContext(ctx, `INSERT INTO ci_status (repo_id, norm_url, branch, workflow, sha, status, url, at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)

@@ -18,7 +18,8 @@ behind. So "did I forget to commit that on the other machine?" has an answer.
   Run `rt preview` to see exactly what would be sent.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
-[Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md)
+[Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·
+[Read-only debug access](docs/debug-access.md)
 
 ## Quick start
 

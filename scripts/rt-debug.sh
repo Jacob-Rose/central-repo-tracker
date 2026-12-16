@@ -1,0 +1,82 @@
+#!/bin/sh
+# rt-debug.sh: read-only debugging of a live repo-tracker server, and replay
+# of its (sanitized) data on a local build. See docs/debug-access.md.
+#
+#   RT_URL=https://repos.example.lan RT_READ_TOKEN=rtr_… scripts/rt-debug.sh <command>
+#
+# Commands:
+#   status            pretty-print /api/v1/status
+#   export [repo-id]  save /api/v1/export to ./debug/export-<ts>.json
+#   explain <repo-id> pretty-print /api/v1/repos/<id>/explain
+#   logs [since]      print recent server logs (since: unix seconds; LEVEL=warn to filter)
+#   pull-db           save the sanitized database to ./debug/rtd.db
+#   replay            run this checkout's rtd on a copy of ./debug/rtd.db at
+#                     http://127.0.0.1:18080 (password "local", offline mode)
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+mkdir -p debug
+
+need_server() {
+	: "${RT_URL:?set RT_URL to the server, e.g. https://repos.example.lan}"
+	: "${RT_READ_TOKEN:?set RT_READ_TOKEN to a read-only token (Settings → Read-only access)}"
+}
+
+# get PATH [curl args…]: authenticated GET; the token goes in a header read
+# from stdin so it never shows up in the process list.
+get() {
+	p=$1
+	shift
+	printf 'Authorization: Bearer %s\n' "$RT_READ_TOKEN" |
+		curl -fsS --proto '=http,https' -H @- "$@" "${RT_URL%/}$p"
+}
+
+pretty() {
+	if command -v jq >/dev/null 2>&1; then jq .; else python3 -m json.tool; fi
+}
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+case $cmd in
+status)
+	need_server
+	get /api/v1/status | pretty
+	;;
+export)
+	need_server
+	q=
+	[ -n "${1:-}" ] && q="?repo=$1"
+	out="debug/export-$(date +%Y%m%d-%H%M%S)${1:+-repo$1}.json"
+	get "/api/v1/export$q" -o "$out"
+	echo "$out"
+	;;
+explain)
+	need_server
+	: "${1:?usage: rt-debug.sh explain <repo-id>}"
+	get "/api/v1/repos/$1/explain" | pretty
+	;;
+logs)
+	need_server
+	get "/api/v1/logs?since=${1:-0}&level=${LEVEL:-debug}&limit=${LIMIT:-5000}" | pretty
+	;;
+pull-db)
+	need_server
+	get /api/v1/export/db -o debug/rtd.db.part
+	mv debug/rtd.db.part debug/rtd.db
+	echo "debug/rtd.db ($(wc -c <debug/rtd.db) bytes)"
+	;;
+replay)
+	[ -f debug/rtd.db ] || { echo "no debug/rtd.db: run pull-db first" >&2; exit 1; }
+	rm -rf debug/replay
+	mkdir -p debug/replay
+	cp debug/rtd.db debug/replay/rtd.db
+	go build -o debug/rtd ./cmd/rtd
+	echo "replay: http://127.0.0.1:18080 (password: local), offline; Ctrl-C to stop"
+	RT_DATA=./debug/replay RT_LISTEN=127.0.0.1:18080 RT_OFFLINE=1 RT_ADMIN_PASSWORD=local \
+		RT_TAILSCALE_SOCKET=/nonexistent exec ./debug/rtd
+	;;
+*)
+	sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+	[ "$cmd" = help ] || exit 2
+	;;
+esac
