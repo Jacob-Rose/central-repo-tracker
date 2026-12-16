@@ -7,6 +7,10 @@
 //	RT_ADMIN_PASSWORD  web UI password (if unset, one is generated and logged)
 //	RT_SECRET_KEY      key for encrypting forge tokens (if unset, generated
 //	                   into $RT_DATA/secret.key)
+//	RT_TAILSCALE_SOCKET tailscaled's LocalAPI socket, to put the tailnet name
+//	                   in enroll commands (default
+//	                   /var/run/tailscale/tailscaled.sock; unused if absent)
+//	RT_HOST_PORT       port published on the host, for that address
 package main
 
 import (
@@ -99,7 +103,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
-	s := &server.Server{DB: db, Log: log, AdminPassword: pw, SecretKey: key, DataDir: dataDir}
+	s := &server.Server{DB: db, Log: log, AdminPassword: pw, SecretKey: key, DataDir: dataDir,
+		TailscaleSocket: env("RT_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("RT_HOST_PORT")}
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           s.Handler(),

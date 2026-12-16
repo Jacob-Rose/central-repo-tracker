@@ -17,7 +17,8 @@ import (
 const usage = `rt - repo-tracker agent
 
 Setup:
-  rt roots add <path> [--privacy meta|paths|stats]   scan a folder for repos
+  rt add [path] [--privacy meta|paths|stats] [-y]    track this folder (or path): a repo or a folder of repos
+  rt roots add <path> [...]           the same, path required
   rt roots list | rt roots remove <path>
   rt ignore <path>                    never report this repo/folder (privacy off)
   rt privacy <path> <level>           per-repo privacy override
@@ -81,8 +82,10 @@ func withStore(fn func(*agent.Store) error) error {
 
 func dispatch(ctx context.Context, st *agent.Store, args []string) error {
 	switch args[0] {
+	case "add":
+		return cmdAdd(ctx, st, args[1:], false)
 	case "roots":
-		return cmdRoots(st, args[1:])
+		return cmdRoots(ctx, st, args[1:])
 	case "ignore":
 		if len(args) != 2 {
 			return fmt.Errorf("usage: rt ignore <path>")

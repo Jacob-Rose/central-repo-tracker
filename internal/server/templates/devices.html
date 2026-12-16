@@ -7,6 +7,7 @@
   {{if .Code}}
   <p>On the new computer, run (code valid until {{.Expires}}, single use):</p>
   <pre class="copy">rt enroll {{.Server}} {{.Code}}</pre>
+  {{if .Via}}<p class="muted small">Server address from the {{.Via}}.</p>{{end}}
   <p class="muted small">Then <code>rt roots add ~/code</code> and <code>rt service install</code>.</p>
   {{else}}
   <form method="post" action="/devices/enroll-code"><button>Create enrollment code</button></form>

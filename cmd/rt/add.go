@@ -1,0 +1,221 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+)
+
+// Overridable in tests.
+var (
+	stdin       io.Reader = os.Stdin
+	stdinIsTerm           = func() bool {
+		fi, err := os.Stdin.Stat()
+		return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	}
+)
+
+// rt add [path] [--privacy level] [-y]: add a folder (default: the current
+// one) as a root, after showing what's in it and asking. `rt roots add` is the
+// same thing with a required path.
+func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bool) error {
+	usage := "usage: rt add [path] [--privacy meta|paths|stats] [-y]"
+	if pathRequired {
+		usage = "usage: rt roots add <path> [--privacy meta|paths|stats] [-y]"
+	}
+	level := proto.DefaultPrivacy
+	yes := false
+	var paths []string
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; a {
+		case "-y", "--yes":
+			yes = true
+		case "--privacy":
+			if i+1 >= len(args) {
+				return fmt.Errorf("%s", usage)
+			}
+			l, err := proto.ParsePrivacyLevel(args[i+1])
+			if err != nil {
+				return err
+			}
+			level = l
+			i++
+		default:
+			if strings.HasPrefix(a, "-") && a != "-" {
+				return fmt.Errorf("unknown flag %s\n%s", a, usage)
+			}
+			paths = append(paths, a)
+		}
+	}
+	if pathRequired && len(paths) == 0 {
+		return fmt.Errorf("%s", usage)
+	}
+
+	target, err := resolveAddTarget(paths)
+	if err != nil {
+		return fmt.Errorf("%v\n%s", err, usage)
+	}
+	p, err := absPath(target)
+	if err != nil {
+		return err
+	}
+	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", p)
+	}
+
+	roots, err := st.Roots()
+	if err != nil {
+		return err
+	}
+	for _, r := range roots {
+		if r.Path == p {
+			return fmt.Errorf("%s is already a root", p)
+		}
+		if within(p, r.Path) {
+			return fmt.Errorf("%s is already tracked: it's inside the root %s", p, r.Path)
+		}
+	}
+
+	// A root must be a git checkout or contain some: otherwise it's almost
+	// certainly a typo or the wrong folder.
+	repos := agent.Discover(ctx, []agent.Root{{Path: p, Privacy: level}}).Checkouts
+	if len(repos) == 0 {
+		return fmt.Errorf("no git repositories in %s (a root must be a repo or a folder of repos)", p)
+	}
+
+	// Roots inside the new one are folded into it (the outer root would
+	// govern them anyway); a different privacy level is kept as an override.
+	var covered []agent.Root
+	for _, r := range roots {
+		if within(r.Path, p) {
+			covered = append(covered, r)
+		}
+	}
+
+	fmt.Printf("%s: %s\n", p, describeRepos(p, repos))
+	fmt.Printf("  privacy %s", level)
+	if mp := agent.RemovableMount(p); mp != "" {
+		fmt.Printf(", on removable volume %s", mp)
+	}
+	fmt.Println()
+	for _, c := range covered {
+		note := ""
+		if c.Privacy != level {
+			note = fmt.Sprintf(" (its privacy %s stays, as an override)", c.Privacy)
+		}
+		fmt.Printf("  takes over the root %s%s\n", c.Path, note)
+	}
+	if !yes {
+		ok, err := confirm("Track this folder?")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Println("Not added.")
+			return nil
+		}
+	}
+
+	uuid, mp := agent.EnsureVolume(p)
+	if err := st.AddRoot(agent.Root{Path: p, Privacy: level, VolumeUUID: uuid, VolumeRoot: mp}); err != nil {
+		return err
+	}
+	for _, c := range covered {
+		if c.Privacy != level {
+			if err := st.SetOverride(c.Path, c.Privacy); err != nil {
+				return err
+			}
+		}
+		if _, err := st.RemoveRoot(c.Path); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("Added %s (privacy %s)\n", p, level)
+	if uuid != "" {
+		fmt.Printf("  Removable volume at %s: checkouts keep their identity on any computer.\n", mp)
+	}
+	return nil
+}
+
+// resolveAddTarget turns the positional arguments into one folder. No path,
+// ".", or a literal "*" mean the current folder. When the shell expanded
+// `rt add *` into the folder's entries, that also means the current folder
+// (the confirmation that follows names it, so nothing happens by surprise).
+func resolveAddTarget(paths []string) (string, error) {
+	switch {
+	case len(paths) == 0:
+		return ".", nil
+	case len(paths) == 1 && paths[0] == "*":
+		return ".", nil
+	case len(paths) == 1:
+		return paths[0], nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for _, q := range paths {
+		a, err := filepath.Abs(q)
+		if err != nil || filepath.Dir(a) != cwd {
+			return "", fmt.Errorf("one folder at a time")
+		}
+	}
+	return ".", nil
+}
+
+// within reports whether p is strictly inside dir.
+func within(p, dir string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func describeRepos(root string, repos []agent.Found) string {
+	if len(repos) == 1 && repos[0].Path == root {
+		return "a git repository"
+	}
+	names := make([]string, 0, len(repos))
+	for _, r := range repos {
+		n, err := filepath.Rel(root, r.Path)
+		if err != nil || strings.HasPrefix(n, "..") {
+			n = r.Path
+		}
+		names = append(names, n)
+	}
+	const show = 6
+	s := fmt.Sprintf("%d git %s", len(repos), plural(len(repos), "repository", "repositories"))
+	if len(names) > show {
+		return fmt.Sprintf("%s (%s, … and %d more)", s, strings.Join(names[:show], ", "), len(names)-show)
+	}
+	return fmt.Sprintf("%s (%s)", s, strings.Join(names, ", "))
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func confirm(q string) (bool, error) {
+	if !stdinIsTerm() {
+		return false, fmt.Errorf("not a terminal: pass -y to add without asking")
+	}
+	fmt.Printf("%s [y/N] ", q)
+	line, err := bufio.NewReader(stdin).ReadString('\n')
+	if err != nil && line == "" {
+		fmt.Println()
+		return false, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes":
+		return true, nil
+	}
+	return false, nil
+}

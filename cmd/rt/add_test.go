@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+)
+
+// answer makes confirm() read s from a "terminal".
+func answer(t *testing.T, s string) {
+	t.Helper()
+	oldIn, oldTerm := stdin, stdinIsTerm
+	stdin = strings.NewReader(s)
+	stdinIsTerm = func() bool { return true }
+	t.Cleanup(func() { stdin, stdinIsTerm = oldIn, oldTerm })
+}
+
+func mkRepo(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setup(t *testing.T) (*agent.Store, string) {
+	t.Helper()
+	st, err := agent.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, dir
+}
+
+func rootPaths(t *testing.T, st *agent.Store) []string {
+	t.Helper()
+	rs, err := st.Roots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, r := range rs {
+		out = append(out, r.Path)
+	}
+	return out
+}
+
+func TestAddRefusesFolderWithoutRepos(t *testing.T) {
+	st, dir := setup(t)
+	os.MkdirAll(filepath.Join(dir, "notes"), 0o755)
+	answer(t, "y\n")
+	err := cmdAdd(context.Background(), st, []string{dir}, false)
+	if err == nil || !strings.Contains(err.Error(), "no git repositories") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := rootPaths(t, st); len(got) != 0 {
+		t.Fatalf("roots = %v", got)
+	}
+}
+
+func TestAddCurrentFolderAsks(t *testing.T) {
+	st, dir := setup(t)
+	mkRepo(t, filepath.Join(dir, "a"))
+	mkRepo(t, filepath.Join(dir, "b"))
+	t.Chdir(dir)
+
+	answer(t, "n\n")
+	if err := cmdAdd(context.Background(), st, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rootPaths(t, st); len(got) != 0 {
+		t.Fatalf("declined, but roots = %v", got)
+	}
+
+	answer(t, "y\n")
+	if err := cmdAdd(context.Background(), st, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rootPaths(t, st); len(got) != 1 || got[0] != dir {
+		t.Fatalf("roots = %v, want [%s]", got, dir)
+	}
+
+	answer(t, "y\n")
+	if err := cmdAdd(context.Background(), st, []string{"."}, false); err == nil || !strings.Contains(err.Error(), "already a root") {
+		t.Fatalf("second add: %v", err)
+	}
+}
+
+func TestAddShellExpandedStarMeansCurrentFolder(t *testing.T) {
+	st, dir := setup(t)
+	mkRepo(t, filepath.Join(dir, "a"))
+	os.MkdirAll(filepath.Join(dir, "b"), 0o755)
+	t.Chdir(dir)
+	answer(t, "y\n")
+	if err := cmdAdd(context.Background(), st, []string{"a", "b"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rootPaths(t, st); len(got) != 1 || got[0] != dir {
+		t.Fatalf("roots = %v, want [%s]", got, dir)
+	}
+	if _, err := resolveAddTarget([]string{"a", "/elsewhere"}); err == nil {
+		t.Fatal("unrelated paths should be refused")
+	}
+}
+
+func TestAddNeedsTerminalOrYes(t *testing.T) {
+	st, dir := setup(t)
+	mkRepo(t, dir)
+	old := stdinIsTerm
+	stdinIsTerm = func() bool { return false }
+	defer func() { stdinIsTerm = old }()
+	if err := cmdAdd(context.Background(), st, []string{dir}, true); err == nil {
+		t.Fatal("expected an error without a terminal")
+	}
+	if err := cmdAdd(context.Background(), st, []string{dir, "-y"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := rootPaths(t, st); len(got) != 1 {
+		t.Fatalf("roots = %v", got)
+	}
+}
+
+func TestAddFoldsNestedRoots(t *testing.T) {
+	st, dir := setup(t)
+	inner := filepath.Join(dir, "work")
+	mkRepo(t, filepath.Join(inner, "x"))
+	mkRepo(t, filepath.Join(dir, "y"))
+	answer(t, "y\n")
+	if err := cmdAdd(context.Background(), st, []string{inner, "--privacy", "paths"}, true); err != nil {
+		t.Fatal(err)
+	}
+	answer(t, "y\n")
+	if err := cmdAdd(context.Background(), st, []string{filepath.Join(inner, "x")}, false); err == nil || !strings.Contains(err.Error(), "inside the root") {
+		t.Fatalf("add inside a root: %v", err)
+	}
+	answer(t, "y\n")
+	if err := cmdAdd(context.Background(), st, []string{dir}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rootPaths(t, st); len(got) != 1 || got[0] != dir {
+		t.Fatalf("roots = %v, want [%s]", got, dir)
+	}
+	ov, _ := st.Overrides()
+	if ov[inner] != proto.PrivacyPaths {
+		t.Fatalf("overrides = %v, want %s kept at paths", ov, inner)
+	}
+}

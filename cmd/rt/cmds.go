@@ -26,14 +26,14 @@ func absPath(p string) (string, error) {
 	return a, nil
 }
 
-func cmdRoots(st *agent.Store, args []string) error {
+func cmdRoots(ctx context.Context, st *agent.Store, args []string) error {
 	if len(args) == 0 || args[0] == "list" {
 		roots, err := st.Roots()
 		if err != nil {
 			return err
 		}
 		if len(roots) == 0 {
-			fmt.Println("No roots yet. Add one with: rt roots add ~/code")
+			fmt.Println("No roots yet. In a folder of repos, run: rt add")
 			return nil
 		}
 		for _, r := range roots {
@@ -50,36 +50,7 @@ func cmdRoots(st *agent.Store, args []string) error {
 	}
 	switch args[0] {
 	case "add":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: rt roots add <path> [--privacy meta|paths|stats]")
-		}
-		level := proto.DefaultPrivacy
-		for i := 2; i < len(args); i++ {
-			if args[i] == "--privacy" && i+1 < len(args) {
-				l, err := proto.ParsePrivacyLevel(args[i+1])
-				if err != nil {
-					return err
-				}
-				level = l
-				i++
-			}
-		}
-		p, err := absPath(args[1])
-		if err != nil {
-			return err
-		}
-		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
-			return fmt.Errorf("%s is not a directory", p)
-		}
-		uuid, mp := agent.EnsureVolume(p)
-		if err := st.AddRoot(agent.Root{Path: p, Privacy: level, VolumeUUID: uuid, VolumeRoot: mp}); err != nil {
-			return err
-		}
-		fmt.Printf("Added %s (privacy %s)\n", p, level)
-		if uuid != "" {
-			fmt.Printf("  Removable volume at %s: checkouts keep their identity on any computer.\n", mp)
-		}
-		return nil
+		return cmdAdd(ctx, st, args[1:], true)
 	case "remove", "rm":
 		if len(args) != 2 {
 			return fmt.Errorf("usage: rt roots remove <path>")
@@ -166,7 +137,7 @@ func scanNow(ctx context.Context, st *agent.Store, enqueue bool) (*agent.ScanRep
 		return nil, err
 	}
 	if len(roots) == 0 {
-		return nil, fmt.Errorf("no roots configured; add one with: rt roots add <path>")
+		return nil, fmt.Errorf("no roots configured; in a folder of repos, run: rt add")
 	}
 	c, err := agent.NewCollector(st)
 	if err != nil {

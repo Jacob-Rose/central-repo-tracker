@@ -24,8 +24,14 @@ services:
       # RT_NTFY_URL: https://ntfy.sh/your-secret-topic
       # RT_WEBHOOK_SECRET: change-me
       # RT_CI_TOKEN: change-me
+      # Port published on the host, for the Tailscale address below.
+      RT_HOST_PORT: ${RT_PORT:-8080}
     volumes:
       - ./data:/data
+      # Optional, Synology Tailscale package: lets the Devices page put this
+      # NAS's tailnet name in the `rt enroll` command. Note this gives the
+      # container control of the NAS's Tailscale (rtd only reads its status).
+      # - /var/packages/Tailscale/var/tailscaled.sock:/var/run/tailscale/tailscaled.sock:ro
     ports:
       - "${RT_PORT:-8080}:8080"
     # Memory cap. No CPU cap: Synology kernels lack CFS quota support, so

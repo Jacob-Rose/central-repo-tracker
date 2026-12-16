@@ -27,7 +27,7 @@ try {
     Write-Host "Added $dir to your PATH (open a new terminal)."
   }
   & $exe version
-  Write-Host "Next: rt enroll <server-url> <code>; rt roots add <dir>; rt service install"
+  Write-Host "Next: rt enroll <server-url> <code>; cd <repos folder>; rt add; rt service install"
 } finally {
   Remove-Item -Recurse -Force $tmp
 }

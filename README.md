@@ -40,7 +40,7 @@ create an enrollment code under **Devices**.
 curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh
 # Windows (PowerShell): irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
 rt enroll http://<host>:8080 XXXX-XXXX
-rt roots add ~/code                 # add every folder you keep repos in (removable drives too)
+cd ~/code && rt add               # track this folder (asks first); repeat for every folder with repos, removable drives too
 rt status                           # what's dirty / unpushed right now, locally
 rt service install                  # watcher at login (systemd --user / launchd / Task Scheduler)
 rt ui                               # this machine's repos in the browser (localhost only)
@@ -50,7 +50,8 @@ rt hooks install                    # optional: tag commits made by coding agent
 ## Agent commands
 
 ```
-rt roots add <path> [--privacy meta|paths|stats]   rt roots list | remove <path>
+rt add [path] [--privacy meta|paths|stats] [-y]   track this folder (or path); asks first
+rt roots add <path> ...     the same      rt roots list | remove <path>
 rt ignore <path>            never report this repo/folder
 rt privacy <path> <level>   per-repo override
 rt config [key [value]]     hide_paths, deny_extra, path_hash_key

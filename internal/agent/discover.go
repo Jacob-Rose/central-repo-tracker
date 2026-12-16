@@ -21,6 +21,7 @@ var skipDirs = map[string]bool{
 	"target": true, "dist": true, "build": true, ".next": true, ".nuxt": true,
 	".cache": true, ".gradle": true, "Pods": true, ".terraform": true, ".tox": true,
 	".mypy_cache": true, ".pytest_cache": true, "vendor": true, ".git": true,
+	"_deps":        true, // CMake FetchContent clones of dependencies
 	"$RECYCLE.BIN": true, "System Volume Information": true, ".Trash": true, ".Trashes": true,
 }
 
@@ -226,6 +227,17 @@ func EnsureVolume(path string) (string, string) {
 		return "", ""
 	}
 	return v.UUID, mp
+}
+
+// RemovableMount returns the mount point of path when it's on a
+// removable-looking volume (what EnsureVolume would mark), without writing
+// anything.
+func RemovableMount(path string) string {
+	mp := mountPoint(path)
+	if mp == "" || !removableMount(mp) {
+		return ""
+	}
+	return mp
 }
 
 func removableMount(mp string) bool {

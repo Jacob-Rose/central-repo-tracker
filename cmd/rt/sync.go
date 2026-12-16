@@ -15,7 +15,7 @@ func cmdEnroll(ctx context.Context, st *agent.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Enrolled as device %s.\nNext: rt roots add <path>, then rt sync (or rt service install).\n", resp.DeviceID)
+	fmt.Printf("Enrolled as device %s.\nNext: rt add (in a folder of repos), then rt sync (or rt service install).\n", resp.DeviceID)
 	return nil
 }
 

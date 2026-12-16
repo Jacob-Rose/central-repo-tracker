@@ -38,4 +38,4 @@ case ":$PATH:" in
   *":$DIR:"*) ;;
   *) echo "Add $DIR to your PATH, e.g.: echo 'export PATH=\"$DIR:\$PATH\"' >> ~/.profile" ;;
 esac
-echo "Next: rt enroll <server-url> <code>; rt roots add <dir>; rt service install"
+echo "Next: rt enroll <server-url> <code>; cd <repos folder>; rt add; rt service install"

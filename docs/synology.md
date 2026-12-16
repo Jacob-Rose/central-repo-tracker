@@ -80,6 +80,17 @@ the server, so the NAS never connects to your machines.
 
 - **Tailscale** (recommended): install the Tailscale package on the NAS and on
   your machines; use `http://<nas-name>:8080` from anywhere.
+
+  To have the Devices page put the NAS's tailnet name in the `rt enroll`
+  command (instead of whatever address your browser used), uncomment the
+  `tailscaled.sock` line under `volumes:` in the compose file. Check the path
+  over SSH first: `ls -l /var/packages/Tailscale/var/tailscaled.sock`. Two
+  caveats: the socket gives the container full control of the NAS's
+  Tailscale (rtd only reads status, but `:ro` doesn't restrict a socket),
+  and after the Tailscale package updates or restarts, restart the project
+  so the mount picks up the new socket. Without it, or with Tailscale down,
+  the page falls back to your browser's address. A **Public URL** set under
+  Settings takes precedence over both.
 - **LAN + HTTPS:** Control Panel → Login Portal → Advanced → **Reverse Proxy**:
   source `https://repos.<your-domain>:443` → destination `http://localhost:8080`.
   No custom headers or WebSocket settings are needed (the UI uses Server-Sent

@@ -249,6 +249,7 @@ type devicesData struct {
 	Code    string
 	Expires string
 	Server  string
+	Via     string // where Server came from ("" = the browser's address)
 }
 
 func (s *Server) devicesPage(w http.ResponseWriter, r *http.Request) {
@@ -257,13 +258,10 @@ func (s *Server) devicesPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
+	server, via := s.enrollServerURL(r)
 	s.render(w, r, "devices", "Devices", devicesData{
 		Devices: devs, Code: r.URL.Query().Get("code"), Expires: r.URL.Query().Get("exp"),
-		Server: scheme + "://" + r.Host,
+		Server: server, Via: via,
 	})
 }
 

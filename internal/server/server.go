@@ -30,11 +30,18 @@ type Server struct {
 	Hub           *Hub
 	AdminPassword string
 	SecretKey     []byte // encrypts forge tokens at rest
+	// TailscaleSocket is tailscaled's LocalAPI socket, used to show the
+	// tailnet name in the enroll command ("" or missing: not used).
+	TailscaleSocket string
+	// HostPort is the port published on the host, for that address.
+	HostPort string
 
 	kick     chan struct{}
 	forgeMu  sync.Mutex
 	pages    *pages
 	initOnce sync.Once
+	tsOnce   sync.Once
+	tsClient *tailscale
 }
 
 func (s *Server) init() {
