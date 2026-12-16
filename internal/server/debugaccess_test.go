@@ -164,6 +164,30 @@ func TestReadTokenReadsPagesAndAPI(t *testing.T) {
 	resp.Body.Close()
 }
 
+// Stop ends open event streams, so http.Server.Shutdown doesn't wait out its
+// timeout on them.
+func TestStopEndsEventStream(t *testing.T) {
+	f := newDebugFixture(t)
+	req, _ := http.NewRequest("GET", f.h.http.URL+"/ui/events", nil)
+	req.Header.Set("Authorization", "Bearer "+f.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("ui/events: %v %v", err, resp)
+	}
+	defer resp.Body.Close()
+	done := make(chan error, 1)
+	go func() { _, err := io.Copy(io.Discard, resp.Body); done <- err }()
+	f.h.srv.Stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("stream ended with error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("event stream still open after Stop")
+	}
+}
+
 // Security 1: a read token reaches no POST route; every POST with one is 403.
 func TestReadTokenRefusedOnEveryPOST(t *testing.T) {
 	f := newDebugFixture(t)

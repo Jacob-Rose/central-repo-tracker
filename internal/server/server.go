@@ -55,6 +55,17 @@ type Server struct {
 
 	tokenMu   sync.Mutex
 	tokenSeen map[int64]time.Time // last last_used_at write per API token
+
+	stopping chan struct{} // closed by Stop: ends long-lived streams
+	stopOnce sync.Once
+}
+
+// Stop ends long-lived responses (the UI event stream) so http.Server's
+// Shutdown, which waits for active connections, finishes at once instead of
+// running out its timeout. Register it with http.Server.RegisterOnShutdown.
+func (s *Server) Stop() {
+	s.init()
+	s.stopOnce.Do(func() { close(s.stopping) })
 }
 
 func (s *Server) init() {
@@ -63,6 +74,7 @@ func (s *Server) init() {
 			s.Hub = NewHub()
 		}
 		s.kick = make(chan struct{}, 1)
+		s.stopping = make(chan struct{})
 		s.pages = mustParsePages()
 		if s.StartedAt.IsZero() {
 			s.StartedAt = time.Now()

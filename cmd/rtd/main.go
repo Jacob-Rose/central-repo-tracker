@@ -123,6 +123,9 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	// Shutdown waits for active connections; the UI event stream never ends
+	// on its own, so close it or every stop runs into the timeout below.
+	srv.RegisterOnShutdown(s.Stop)
 	go s.Run(ctx)
 
 	errc := make(chan error, 1)
@@ -136,7 +139,9 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 		}
 	case <-ctx.Done():
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	log.Info("shutting down")
+	// Under Docker's 10s grace period before SIGKILL.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
 }

@@ -133,6 +133,8 @@ func (s *Server) uiEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.stopping:
+			return // shutting down; the browser reconnects after retry
 		case <-ch:
 			fmt.Fprint(w, "data: changed\n\n")
 			fl.Flush()
