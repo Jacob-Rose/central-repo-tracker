@@ -1,15 +1,11 @@
 {{define "badges"}}{{range .Badges}}<span class="badge {{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}{{end}}
 
-{{define "cell"}}{{/* a list of checkouts of one repo on one device */}}
-{{- if . -}}
-{{- range . -}}
-<div class="cell sev-{{.Severity.Class}}" title="{{.Path}}">
-  <span class="br">{{if .Snap.Head.Detached}}@{{short .Snap.Head.OID}}{{else}}{{.Branch}}{{end}}</span>
-  {{if eq .Kind "linked-worktree"}}<span class="tag">wt</span>{{end}}
-  {{- with index .Badges 0}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}
-</div>
-{{- end -}}
-{{- else -}}<span class="none" title="not on this device">·</span>{{- end -}}
+{{define "callout"}}{{/* one checkout that needs a look, named by its device */}}
+<li class="callout sev-{{.Severity.Class}}" title="{{.Path}}">
+  <strong class="dev">{{.Device}}</strong>
+  <span class="br">{{.Branch}}</span>{{if .Worktree}} <span class="tag">wt</span>{{end}}
+  {{range .Badges}}<span class="badge {{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}
+</li>
 {{end}}
 
 {{define "checkout"}}

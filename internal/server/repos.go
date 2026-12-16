@@ -176,9 +176,9 @@ func shortOID(o string) string {
 // Root commits are weak: used only for repos with no remotes, because forks
 // and template-based repos share root commits.
 func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapshot) (int64, error) {
-	// A worktree whose state couldn't be read (e.g. its directory is gone)
-	// carries no hints; it belongs to its parent's repo.
-	if snap.ParentKey != "" && len(snap.RepoHints.Remotes) == 0 && len(snap.RepoHints.RootCommits) == 0 {
+	// A linked worktree always belongs to its parent's repo, whether or not
+	// its own state could be read (e.g. its directory is gone).
+	if snap.ParentKey != "" {
 		var pid sql.NullInt64
 		_ = tx.QueryRowContext(ctx, `SELECT repo_id FROM checkouts WHERE device_id = ? AND key = ?`, dev, snap.ParentKey).Scan(&pid)
 		if pid.Valid {
@@ -238,8 +238,10 @@ func resolveRepo(ctx context.Context, tx *sql.Tx, dev string, snap *proto.Snapsh
 		return target, nil
 	}
 
-	// No remotes: match by root commit, else by this checkout's previous repo.
-	ids, err := lookupIdentities(ctx, tx, "root_commit", snap.RepoHints.RootCommits)
+	// No remotes: match by root commit and name (unrelated repos can share a
+	// root commit, e.g. ones made from the same template), else by this
+	// checkout's previous repo.
+	ids, err := rootKin(ctx, tx, snap.RepoHints.RootCommits, snap.Name)
 	if err != nil {
 		return 0, err
 	}

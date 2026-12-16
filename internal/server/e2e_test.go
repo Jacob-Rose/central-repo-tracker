@@ -176,6 +176,10 @@ func TestEndToEnd(t *testing.T) {
 	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM checkouts WHERE name LIKE 'agentic%'`); n != 1 {
 		t.Fatalf("worktrees should share the main repo: %d", n)
 	}
+	// Same root commit but a different name and no remotes: not the same project.
+	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM checkouts WHERE name IN ('agentic', 'local-only')`); n != 2 {
+		t.Fatalf("unrelated remote-less repos merged on root commit alone: %d repos", n)
+	}
 
 	// A checkout that has both remotes merges the GitHub and Gitea repos.
 	fixtures.Git(t, gh, "remote", "add", "home", "https://git.home.lan/me/mirror")
@@ -236,6 +240,13 @@ func TestEndToEnd(t *testing.T) {
 			t.Errorf("dashboard missing %q", want)
 		}
 	}
+	// Problems are called out by device in one list, not as device columns.
+	if !strings.Contains(dash, `class="dev"`) || !strings.Contains(dash, "dir missing") {
+		t.Error("dashboard does not call out the device with the missing worktree")
+	}
+	if strings.Contains(dash, "<th") {
+		t.Error("dashboard still lays devices out as table columns")
+	}
 	var repoID int64
 	h.srv.DB.QueryRow(`SELECT repo_id FROM checkouts WHERE name = 'agentic'`).Scan(&repoID)
 	page := h.get(web, "/repos/"+itoa(repoID))
@@ -243,6 +254,10 @@ func TestEndToEnd(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("repo page missing %q", want)
 		}
+	}
+	shared := h.get(web, "/repos/"+itoa(h.repoOf(t, "shared")))
+	if !strings.Contains(shared, "Pushed to each remote") || !strings.Contains(shared, `class="dev"`) || strings.Contains(shared, "<th") {
+		t.Error("repo page should list each remote and call out devices by name, not a device table")
 	}
 	h.get(web, "/devices")
 
@@ -269,4 +284,13 @@ func TestHintLongPoll(t *testing.T) {
 
 func postJSON(c *agent.Client, path string, in, out any) error {
 	return agent.PostForTest(c, path, in, out)
+}
+
+func (h *harness) repoOf(t *testing.T, checkout string) int64 {
+	t.Helper()
+	var id int64
+	if err := h.srv.DB.QueryRow(`SELECT repo_id FROM checkouts WHERE name = ?`, checkout).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

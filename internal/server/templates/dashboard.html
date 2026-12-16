@@ -22,23 +22,25 @@
 {{end}}
 
 {{if .Repos}}
-<div class="matrix-wrap">
-<table class="matrix">
-  <thead><tr><th class="rn">Repo</th>{{range .Devices}}<th title="{{.OS}}/{{.Arch}} · seen {{age .LastSeen}} ago">{{.Name}}{{if .Stale}} <span class="muted">·{{age .LastSeen}}</span>{{end}}</th>{{end}}</tr></thead>
-  <tbody>
-  {{$devs := .Devices}}
+<ul class="repos">
   {{range .Repos}}
-  <tr class="sev-{{.Severity.Class}}">
-    <td class="rn"><a href="/repos/{{.ID}}">{{.Name}}</a>
+  <li class="repo sev-{{.Severity.Class}}">
+    <div class="repo-head">
+      <a class="rn" href="/repos/{{.ID}}">{{.Name}}</a>
       {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
-    </td>
-    {{$r := .}}
-    {{range $devs}}<td>{{template "cell" ($r.Cell .ID)}}</td>{{end}}
-  </tr>
+      <span class="where small muted">
+        {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
+        {{- else}}forge only{{end -}}
+      </span>
+    </div>
+    {{with .Callouts}}
+    <ul class="callouts">
+      {{range .}}{{template "callout" .}}{{end}}
+    </ul>
+    {{else}}{{if .Count}}<div class="callouts"><span class="badge clean">✓ clean everywhere</span></div>{{end}}{{end}}
+  </li>
   {{end}}
-  </tbody>
-</table>
-</div>
+</ul>
 {{else if .Devices}}
 <p class="muted">No repos match.</p>
 {{end}}

@@ -39,64 +39,84 @@ func (r RemoteStatus) Title() string {
 	return strings.Join(p, "\n")
 }
 
-// RemoteMatrix lays out every main checkout of a repo against every remote
-// any device has configured for it.
-type RemoteMatrix struct {
-	Cols []RemoteCol
-	Rows []RemoteMatrixRow
+// RemoteSummary is one remote that some device has configured for a repo,
+// with the devices that have something to say about it called out by name.
+type RemoteSummary struct {
+	Label    string // URL when known, else the remote name
+	Names    string // what devices call it, e.g. "origin, home"
+	InSync   []string
+	Callouts []RemoteCallout
+	Without  []string // devices with checkouts of the repo but no such remote
 }
 
-type RemoteCol struct{ Key, Label, Names string }
-
-type RemoteMatrixRow struct {
-	C     *Checkout
-	Cells []*RemoteStatus
+// RemoteCallout is one checkout whose work is not fully on the remote.
+type RemoteCallout struct {
+	Device string
+	Branch string
+	Status RemoteStatus
 }
 
-func buildRemoteMatrix(cos []*Checkout) *RemoteMatrix {
-	m := &RemoteMatrix{}
-	idx := map[string]int{}
+func (r RemoteStatus) needsLook() bool {
+	return r.HeadClass != "clean" || len(r.Unpushed) > 0
+}
+
+// buildRemoteSummaries groups every main checkout's push state by remote.
+func buildRemoteSummaries(cos []*Checkout) []*RemoteSummary {
+	var out []*RemoteSummary
+	idx := map[string]*RemoteSummary{}
 	names := map[string]map[string]bool{}
+	has := map[string]map[string]bool{} // remote key -> device names
+	var devices []string
+	seenDev := map[string]bool{}
 	for _, c := range cos {
 		if c.Kind == "linked-worktree" || len(c.Remotes) == 0 {
 			continue
 		}
-		row := RemoteMatrixRow{C: c}
-		statuses := c.RemoteStatuses()
-		for i := range statuses {
-			k := statuses[i].Key()
-			if _, ok := idx[k]; !ok {
-				idx[k] = len(m.Cols)
-				label := statuses[i].URL
-				if label == "" {
-					label = statuses[i].Name
-				}
-				m.Cols = append(m.Cols, RemoteCol{Key: k, Label: label})
-				names[k] = map[string]bool{}
-			}
-			names[k][statuses[i].Name] = true
+		if !seenDev[c.DeviceName] {
+			seenDev[c.DeviceName] = true
+			devices = append(devices, c.DeviceName)
 		}
-		m.Rows = append(m.Rows, row)
-		_ = statuses
+		for _, st := range c.RemoteStatuses() {
+			k := st.Key()
+			sum := idx[k]
+			if sum == nil {
+				sum = &RemoteSummary{Label: st.URL}
+				if sum.Label == "" {
+					sum.Label = st.Name
+				}
+				idx[k] = sum
+				names[k] = map[string]bool{}
+				has[k] = map[string]bool{}
+				out = append(out, sum)
+			}
+			names[k][st.Name] = true
+			has[k][c.DeviceName] = true
+			if st.needsLook() {
+				br := c.Branch
+				if c.Snap.Head.Detached {
+					br = "@" + shortOID(c.Snap.Head.OID)
+				}
+				sum.Callouts = append(sum.Callouts, RemoteCallout{Device: c.DeviceName, Branch: br, Status: st})
+			} else {
+				sum.InSync = append(sum.InSync, c.DeviceName)
+			}
+		}
 	}
-	if len(m.Cols) == 0 {
-		return nil
-	}
-	for i := range m.Cols {
+	sort.Strings(devices)
+	for k, sum := range idx {
 		var ns []string
-		for n := range names[m.Cols[i].Key] {
+		for n := range names[k] {
 			ns = append(ns, n)
 		}
 		sort.Strings(ns)
-		m.Cols[i].Names = strings.Join(ns, ", ")
-	}
-	for ri := range m.Rows {
-		cells := make([]*RemoteStatus, len(m.Cols))
-		for _, st := range m.Rows[ri].C.RemoteStatuses() {
-			st := st
-			cells[idx[st.Key()]] = &st
+		sum.Names = strings.Join(ns, ", ")
+		for _, d := range devices {
+			if !has[k][d] {
+				sum.Without = append(sum.Without, d)
+			}
 		}
-		m.Rows[ri].Cells = cells
+		sort.Strings(sum.InSync)
+		sort.SliceStable(sum.Callouts, func(i, j int) bool { return sum.Callouts[i].Device < sum.Callouts[j].Device })
 	}
-	return m
+	return out
 }

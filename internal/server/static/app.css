@@ -56,15 +56,20 @@ pre.copy { background: var(--info-bg); padding: 0.7rem; border-radius: 6px; over
 .filters a.on { border-color: var(--accent); }
 .filters .n { color: var(--muted); margin-left: 0.2rem; }
 
-.matrix-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 table { border-collapse: collapse; }
-.matrix { width: 100%; }
-.matrix th, .matrix td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.matrix th { font-weight: 600; white-space: nowrap; position: sticky; top: 0; background: var(--card); }
-.matrix td.rn, .matrix th.rn { position: sticky; left: 0; background: var(--card); min-width: 12rem; }
-.matrix tr:last-child td { border-bottom: 0; }
-.cell { display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; margin: 0.1rem 0; }
-.cell .br { font-family: ui-monospace, monospace; font-size: 0.85em; color: var(--muted); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+ul.repos { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.repo { padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--line); border-left: 4px solid transparent; }
+.repo:last-child { border-bottom: 0; }
+.repo.sev-alert { border-left-color: var(--alert); }
+.repo.sev-warn { border-left-color: var(--warn); }
+.repo-head { display: flex; gap: 0.3rem; align-items: baseline; flex-wrap: wrap; }
+.repo-head .rn { font-weight: 600; }
+.repo-head .where { margin-left: auto; }
+.callouts { list-style: none; margin: 0.3rem 0 0; padding: 0; }
+.callout { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; padding: 0.1rem 0; }
+.callout .dev { font-weight: 600; min-width: 6rem; }
+.callout .br { font-family: ui-monospace, monospace; font-size: 0.85em; color: var(--muted); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .none { color: var(--line); }
 .forge { font-size: 0.75em; color: var(--muted); margin-left: 0.3rem; }
 
@@ -106,12 +111,13 @@ ul.plain li { padding: 0.25rem 0; }
 
 @media (max-width: 640px) {
   main { padding: 0.6rem; }
-  .matrix td.rn, .matrix th.rn { min-width: 8rem; }
+  .repo-head .where { margin-left: 0; width: 100%; }
+  .callout .dev { min-width: 0; }
 }
 .agent-row { margin: 0.8rem 0; }
 .agent-row > .small { margin-bottom: 0.2rem; }
 .remote { margin-right: 0.8rem; white-space: nowrap; }
-.matrix.remotes td, .matrix.remotes th { padding: 0.3rem 0.6rem; text-align: left; }
+.card ul.repos { border-radius: 8px; }
 details.install > summary { cursor: pointer; font-weight: 600; }
 details.install[open] > summary { margin-bottom: 0.6rem; }
 details.install pre.copy { margin-top: 0.2rem; }

@@ -328,16 +328,77 @@ func nest(all []*Checkout) []*Checkout {
 }
 
 type Repo struct {
-	ID    int64
-	Name  string
-	Forge []ForgeRepo // Phase 1
-	// Cells maps device ID → checkouts of this repo on that device.
-	Cells    map[string][]*Checkout
-	Severity Severity
-	Count    int
+	ID        int64
+	Name      string
+	Forge     []ForgeRepo // Phase 1
+	Checkouts []*Checkout // every live checkout of this repo, across devices
+	Severity  Severity
+	Count     int
 }
 
-func (r *Repo) Cell(deviceID string) []*Checkout { return r.Cells[deviceID] }
+// Callout is one checkout that has something to say, named by its device.
+type Callout struct {
+	Device   string
+	Branch   string
+	Worktree bool
+	Path     string
+	Severity Severity
+	Badges   []Badge // only the ones worth reading: alert, warn, info
+}
+
+// Callouts lists the checkouts that need a look, worst first, so the
+// dashboard can name the device instead of laying devices out as columns.
+func (r *Repo) Callouts() []Callout {
+	var out []Callout
+	for _, c := range r.Checkouts {
+		var bs []Badge
+		for _, b := range c.Badges() {
+			if b.Class == "alert" || b.Class == "warn" || b.Class == "info" {
+				bs = append(bs, b)
+			}
+		}
+		if len(bs) == 0 {
+			continue
+		}
+		br := c.Branch
+		if c.Snap.Head.Detached {
+			br = "@" + shortOID(c.Snap.Head.OID)
+		} else if br == "" {
+			br = c.Name
+		}
+		out = append(out, Callout{Device: c.DeviceName, Branch: br, Worktree: c.Kind == "linked-worktree",
+			Path: c.Path, Severity: c.Severity(), Badges: bs})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Severity != out[j].Severity {
+			return out[i].Severity > out[j].Severity
+		}
+		return out[i].Device < out[j].Device
+	})
+	return out
+}
+
+// Where is a device that holds a checkout of the repo.
+type Where struct {
+	Name  string
+	Stale bool
+	Last  int64
+}
+
+// Where lists the devices holding this repo, by name, once each.
+func (r *Repo) Where() []Where {
+	seen := map[string]bool{}
+	var out []Where
+	for _, c := range r.Checkouts {
+		if seen[c.DeviceID] {
+			continue
+		}
+		seen[c.DeviceID] = true
+		out = append(out, Where{Name: c.DeviceName, Stale: c.DeviceStale(), Last: c.DeviceLast})
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out
+}
 
 func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, name FROM repos ORDER BY name COLLATE NOCASE`)
@@ -347,7 +408,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 	byID := map[int64]*Repo{}
 	var repos []*Repo
 	for rows.Next() {
-		r := &Repo{Cells: map[string][]*Checkout{}}
+		r := &Repo{}
 		if err := rows.Scan(&r.ID, &r.Name); err != nil {
 			rows.Close()
 			return nil, err
@@ -363,7 +424,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 	}
 	for _, c := range cos {
 		if r := byID[c.RepoID]; r != nil {
-			r.Cells[c.DeviceID] = append(r.Cells[c.DeviceID], c)
+			r.Checkouts = append(r.Checkouts, c)
 			r.Severity = max(r.Severity, c.Severity())
 			r.Count++
 		}
@@ -389,7 +450,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 }
 
 func (s *Server) repoByID(ctx context.Context, id int64) (*Repo, error) {
-	r := &Repo{ID: id, Cells: map[string][]*Checkout{}}
+	r := &Repo{ID: id}
 	err := s.DB.QueryRowContext(ctx, `SELECT name FROM repos WHERE id = ?`, id).Scan(&r.Name)
 	if err == sql.ErrNoRows {
 		return nil, nil
