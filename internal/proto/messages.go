@@ -62,7 +62,27 @@ type RepoRefs struct {
 	Remotes     []RemoteInfo `json:"remotes,omitempty"`    // sorted by name
 	FetchedAt   int64        `json:"fetched_at,omitempty"` // last git fetch of any remote (FETCH_HEAD)
 	ObservedAt  int64        `json:"observed_at"`
+	// Graph is the repo's newest commits across HEAD, its branches and its
+	// remote-tracking refs, newest first, for drawing its commit graph. At
+	// most MaxGraphCommits. Absent from agents that predate it.
+	Graph []GraphCommit `json:"graph,omitempty"`
 }
+
+// GraphCommit is one commit of RepoRefs.Graph. Subject is sent only at
+// PrivacyPaths and above; at PrivacyMeta the graph is shape, SHAs and times.
+type GraphCommit struct {
+	OID     string   `json:"oid"`
+	Parents []string `json:"parents,omitempty"`
+	At      int64    `json:"at"` // committer time
+	Subject string   `json:"subject,omitempty"`
+}
+
+const (
+	// MaxGraphCommits bounds RepoRefs.Graph.
+	MaxGraphCommits = 150
+	// MaxGraphSubject bounds GraphCommit.Subject, in bytes.
+	MaxGraphSubject = 120
+)
 
 // RemoteInfo is one configured remote as this device last saw it.
 type RemoteInfo struct {

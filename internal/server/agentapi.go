@@ -132,16 +132,17 @@ func (s *Server) ingest(r *http.Request, dev string, skew int64, items []proto.I
 			}
 			b, _ := json.Marshal(it.RepoRefs.Branches)
 			rm, _ := json.Marshal(it.RepoRefs.Remotes)
+			gr, _ := json.Marshal(capGraph(it.RepoRefs.Graph))
 			fetched := it.RepoRefs.FetchedAt
 			if fetched != 0 {
 				fetched += skew
 			}
-			res, err := tx.ExecContext(ctx, `INSERT INTO repo_refs (device_id, checkout_key, branches, remotes, fetched_at, last_seq, observed_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
+			res, err := tx.ExecContext(ctx, `INSERT INTO repo_refs (device_id, checkout_key, branches, remotes, graph, fetched_at, last_seq, observed_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(device_id, checkout_key) DO UPDATE SET branches = excluded.branches, remotes = excluded.remotes,
-					fetched_at = excluded.fetched_at, last_seq = excluded.last_seq, observed_at = excluded.observed_at
+					graph = excluded.graph, fetched_at = excluded.fetched_at, last_seq = excluded.last_seq, observed_at = excluded.observed_at
 				WHERE excluded.last_seq > repo_refs.last_seq`,
-				dev, it.RepoRefs.CheckoutKey, string(b), string(rm), fetched, it.Seq, it.RepoRefs.ObservedAt+skew)
+				dev, it.RepoRefs.CheckoutKey, string(b), string(rm), string(gr), fetched, it.Seq, it.RepoRefs.ObservedAt+skew)
 			if err != nil {
 				return 0, false, err
 			}

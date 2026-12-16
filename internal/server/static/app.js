@@ -35,7 +35,9 @@
         var doc = new DOMParser().parseFromString(html, "text/html");
         var next = doc.getElementById("main");
         if (!next) return;
+        var g = document.getElementById("graph"), top = g ? g.scrollTop : 0;
         document.getElementById("main").innerHTML = next.innerHTML;
+        if (top && (g = document.getElementById("graph"))) g.scrollTop = top;
         var ds = document.querySelectorAll("main details");
         keep.forEach(function (i) { if (ds[i]) ds[i].open = true; });
       })

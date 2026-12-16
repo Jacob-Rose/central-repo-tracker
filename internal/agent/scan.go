@@ -126,7 +126,8 @@ func QueueResult(st *Store, r *Result) (int, error) {
 			B []proto.Branch
 			R []proto.RemoteInfo
 			F int64
-		}{r.Refs.Branches, r.Refs.Remotes, r.Refs.FetchedAt})
+			G []proto.GraphCommit
+		}{r.Refs.Branches, r.Refs.Remotes, r.Refs.FetchedAt, r.Refs.Graph})
 		sum := sha256.Sum256(b)
 		h := hex.EncodeToString(sum[:])
 		if st.Get("refs:"+r.Key) != h {

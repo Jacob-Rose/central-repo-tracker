@@ -256,8 +256,8 @@ This runs on the agent, on the parsed structure, before anything else sees it.
 | Level | Kept |
 |---|---|
 | `off` | Checkout is dropped completely. The server never learns it exists |
-| `meta` | Branch, SHAs, upstream, ahead/behind, counts per category, stash count/age, op-in-progress, timestamps |
-| `paths` | + path and XY status per file |
+| `meta` | Branch, SHAs, upstream, ahead/behind, counts per category, stash count/age, op-in-progress, timestamps; the newest 150 commits' SHAs, parents and times (the repo page's commit graph) |
+| `paths` | + path and XY status per file; + those commits' subject lines |
 | `stats` | + per-file `+added/-deleted` |
 
 - **Deny list** (`.env*`, `*.pem`, `*.key`, `id_*`, `secrets.*`, plus your own): those

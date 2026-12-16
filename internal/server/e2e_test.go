@@ -262,6 +262,19 @@ func TestEndToEnd(t *testing.T) {
 	if !strings.Contains(shared, "Pushed to each remote") || !strings.Contains(shared, `class="dev"`) || strings.Contains(shared, "<th") {
 		t.Error("repo page should list each remote and call out devices by name, not a device table")
 	}
+	// The commit graph joins both copies' commits; messages only from the
+	// copy at privacy level paths (laptop), and its branch names the devices.
+	if !strings.Contains(shared, "Commit graph") || !strings.Contains(shared, `class="ref ref-current"`) ||
+		!strings.Contains(shared, "main · ") {
+		t.Error("repo page missing the commit graph or its branch labels")
+	}
+	if !strings.Contains(shared, `<span class="subj">initial</span>`) {
+		t.Error("commit graph missing the laptop copy's commit message")
+	}
+	if n := h.count(`SELECT COUNT(*) FROM repo_refs r JOIN checkouts c ON c.device_id = r.device_id AND c.key = r.checkout_key
+		WHERE c.name = 'shared-copy' AND r.graph LIKE '%"oid"%' AND r.graph NOT LIKE '%subject%'`); n != 1 {
+		t.Error("desk (privacy meta) should send a graph without commit messages")
+	}
 	h.get(web, "/devices")
 
 	// Not logged in: redirected to login.

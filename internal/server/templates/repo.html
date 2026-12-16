@@ -31,6 +31,37 @@
 </div>
 {{end}}
 
+{{if or .Graph .Agents}}
+<div class="card">
+  <h2>Commit graph</h2>
+  {{with .Agents}}
+  <ul class="plain agents-here">
+    {{range .}}<li><span class="ref ref-agent">{{.Tool}}</span> on <strong>{{.Branch}}</strong> <span class="muted">· {{.Device}} <code class="small">{{.Path}}</code></span>
+      {{if .Dirty}}<span class="badge warn">uncommitted</span>{{end}}{{if .Ahead}} <span class="badge info">{{.Ahead}} unpushed</span>{{end}}
+      {{if .LastAct}}<span class="small {{if .Active}}clean-text{{else}}muted{{end}}" title="last activity">· {{age .LastAct}} ago</span>{{end}}</li>{{end}}
+  </ul>
+  {{end}}
+  {{with .Graph}}
+  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents.{{if .Wip}} Dashed rows are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if not .Subjects}} Commit messages appear for copies at privacy level <code>paths</code> or above.{{end}} Updates live.</p>
+  <div class="graph" id="graph">
+    <svg class="graph-svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}" aria-hidden="true">
+      {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
+      {{range .Rows}}<circle class="lane-{{.Color}}{{if .Merge}} merge{{end}}{{if .Wip}} wip{{else if .Unpushed}} unpushed{{end}}" cx="{{.X}}" cy="{{.Y}}" r="{{if .Merge}}3.5{{else}}4.5{{end}}">{{if not .Wip}}<title>{{.OID}}</title>{{end}}</circle>{{end}}
+    </svg>
+    <ol class="graph-rows" style="padding-left: {{.Width}}px">
+      {{range .Rows}}<li{{if .Wip}} class="wip"{{end}}>
+        {{if .Short}}<code class="small muted" title="{{.OID}}{{if .Unpushed}} · on no remote{{end}}">{{.Short}}</code>{{end}}
+        {{range .Labels}}<span class="ref ref-{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}
+        <span class="subj">{{.Subject}}</span>
+        <span class="when small muted" title="{{time .At}}">{{age .At}}</span>
+      </li>{{end}}
+    </ol>
+    {{if .Truncated}}<p class="small muted graph-more">Older history not shown.</p>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+
 {{with .Sync}}
 <div class="card">
   <h2>Remotes in sync</h2>

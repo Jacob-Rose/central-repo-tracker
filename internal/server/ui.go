@@ -213,6 +213,8 @@ type repoData struct {
 	CI        []CIStatus
 	Remotes   []*RemoteSummary
 	Sync      *RemoteSync
+	Graph     *Graph
+	Agents    []GraphAgent
 }
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
@@ -245,8 +247,18 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 	if ix, err := loadRemoteIndex(ctx, s.DB); err == nil {
 		sync = s.remoteSync(ctx, ix, id, cos)
 	}
+	var live []*Checkout
+	for _, c := range cos {
+		if c.Status != "deleted" {
+			live = append(live, c)
+		}
+	}
+	graph, err := s.repoGraph(ctx, id, live)
+	if err != nil {
+		s.Log.Warn("repo graph", "repo", id, "err", err)
+	}
 	s.render(w, r, "repo", repo.Name, repoData{Repo: repo, Checkouts: nest(cos), Events: ev, CI: ci,
-		Remotes: buildRemoteSummaries(cos), Sync: sync})
+		Remotes: buildRemoteSummaries(cos), Sync: sync, Graph: graph, Agents: repoAgents(live)})
 }
 
 // --- devices ---

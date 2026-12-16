@@ -155,7 +155,7 @@ func (c *Collector) Collect(ctx context.Context, f Found) (*Result, error) {
 		snap.Error = err.Error()
 	}
 	if f.Kind == proto.KindMain {
-		if refs, err := c.repoRefs(ctx, f.Path, row.Key, now); err == nil {
+		if refs, err := c.repoRefs(ctx, f.Path, row.Key, now, level); err == nil {
 			res.Refs = refs
 		}
 	}
@@ -376,12 +376,14 @@ func splitUpstream(up string, remotes []gitx.Remote) (string, string) {
 // maxRemotePairs bounds rev-list calls per repo for per-remote status.
 const maxRemotePairs = 60
 
-func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64) (*proto.RepoRefs, error) {
+func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64, level proto.PrivacyLevel) (*proto.RepoRefs, error) {
 	refs, err := gitx.ListRefs(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
 	rr := &proto.RepoRefs{CheckoutKey: key, ObservedAt: now}
+	// Commit subjects are message text: only at the levels that share paths.
+	rr.Graph, _ = gitx.Graph(ctx, dir, proto.MaxGraphCommits, level >= proto.PrivacyPaths)
 
 	remotes, _ := gitx.ListRemotes(ctx, dir)
 	sort.Slice(remotes, func(i, j int) bool { return remotes[i].Name < remotes[j].Name })
