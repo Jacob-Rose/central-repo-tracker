@@ -142,8 +142,9 @@ func TestRemoteURLCase(t *testing.T) {
 }
 
 // GitHub and Gitea copies of one project with no device linking them (as on
-// the live server: afterglow, bytejake-store, tapos…) are joined by name plus
-// a shared commit; the same name alone never joins.
+// the live server: afterglow, tapos, a renamed postmaster, an empty
+// eclipse-os…) are joined on shared commits, whatever their names; the same
+// name alone never joins two repos that have commits.
 func TestJoinForgeCopies(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -179,24 +180,39 @@ func TestJoinForgeCopies(t *testing.T) {
 	repo(gt, "me/tapos", map[string]string{"main": "t4"}) // 5 behind: GitHub has t4
 	repo(gh, "Me/notes", map[string]string{"main": "n1"})
 	repo(gt, "me/notes", map[string]string{"main": "x1"}) // same name, unrelated
-	repo(gh, "Me/eclipse", map[string]string{"main": "e1"})
-	repo(gt, "me/eclipse", nil) // empty: proves nothing
-	repo(gh, "Me/other", map[string]string{"main": "c11"})
+	repo(gh, "Me/eclipse-os", map[string]string{"master": "e1"})
+	repo(gt, "me/eclipse-os", nil) // empty: joins the one repo with its name
+	// Renamed on one side (live: postmaster-mythos on GitHub, default dev).
+	db.Exec(`UPDATE forge_repos SET default_branch = 'dev' WHERE id = ?`,
+		repo(gh, "Me/postmaster-mythos", map[string]string{"dev": "p6", "main": "p6", "prod": "p0"}))
+	repo(gt, "me/postmaster-sync", map[string]string{"main": "p6", "prod": "p0"})
+	repo(gh, "Me/TransmissionScreensaver", map[string]string{"main": "s7"})
+	repo(gt, "me/transmission-screensaver", map[string]string{"main": "s7"})
+	// Shares only a side branch with afterglow (a fork that moved on): apart.
+	repo(gt, "me/fork", map[string]string{"main": "f9", "old": "c31"})
 	db.Exec(`INSERT INTO compare_cache (forge_repo_id, base, head, ahead, behind, found, fetched_at) VALUES (?, 't4', 't9', 5, 0, 1, 0)`, tGH)
 
 	h.srv.joinForgeCopies(ctx, nil)
-	repos := func(name string) int {
-		return h.count(`SELECT COUNT(DISTINCT repo_id) FROM forge_repos WHERE lower(full_name) = lower(?)`, name)
+	together := func(a, b string) bool {
+		return h.count(`SELECT COUNT(DISTINCT repo_id) FROM forge_repos WHERE full_name IN (?, ?)`, a, b) == 1
 	}
-	for name, want := range map[string]int{"me/afterglow": 1, "me/tapos": 1, "me/notes": 2, "me/eclipse": 2} {
-		if got := repos(name); got != want {
-			t.Errorf("%s: %d repos, want %d", name, got, want)
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"Me/afterglow", "me/afterglow", true},
+		{"Me/tapos", "me/tapos", true},
+		{"Me/notes", "me/notes", false},
+		{"Me/eclipse-os", "me/eclipse-os", true},
+		{"Me/postmaster-mythos", "me/postmaster-sync", true},
+		{"Me/TransmissionScreensaver", "me/transmission-screensaver", true},
+		{"Me/afterglow", "me/fork", false},
+	} {
+		if got := together(c.a, c.b); got != c.want {
+			t.Errorf("%s + %s joined: %v, want %v", c.a, c.b, got, c.want)
 		}
 	}
-	if n := h.count(`SELECT COUNT(DISTINCT repo_id) FROM forge_repos WHERE full_name IN ('Me/other', 'Me/afterglow')`); n != 2 {
-		t.Error("a different name joined on a shared commit")
-	}
-	if n := h.count(`SELECT COUNT(*) FROM repo_merges WHERE reason = 'forge_commits'`); n != 2 {
+	if n := h.count(`SELECT COUNT(*) FROM repo_merges WHERE reason LIKE 'forge_%'`); n != 5 {
 		t.Errorf("%d merges recorded", n)
 	}
 }

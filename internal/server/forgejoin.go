@@ -8,21 +8,25 @@ import (
 
 // joinForgeCopies merges repos that are one project hosted on several forges
 // (GitHub plus a Gitea copy, say) when no device links them: a checkout with
-// both remotes, or a pull mirror's original URL, already would. Candidates
-// share a repo name; proof is a shared commit: an identical branch tip, or
-// one forge's tip in the other's history (a forge compare, budgeted through
-// j; nil means cached results only). Same name alone never merges.
+// both remotes, or a pull mirror's original URL, already would. Evidence, for
+// repos on different forge accounts, whatever they're called:
+//   - one's default-branch tip is a branch tip on the other (no API calls);
+//   - for similar names (transmission-screensaver ~ TransmissionScreensaver),
+//     one's default tip is in the other's history: a forge compare,
+//     budgeted through j (nil: cached results only);
+//   - an empty copy joins the one non-empty repo with a similar name.
+//
+// Unrelated repos with the same name stay apart.
 func (s *Server) joinForgeCopies(ctx context.Context, j *compareJob) {
 	ix, err := loadRemoteIndex(ctx, s.DB)
 	if err != nil {
 		return
 	}
 	branches := s.forgeBranches(ctx, ix.repos)
-	groups := map[string][]*forgeRef{}
+	var frs []*forgeRef
 	for _, f := range ix.repos {
 		if f.repoID != 0 {
-			k := strings.ToLower(nameFromFull(f.fullName))
-			groups[k] = append(groups[k], f)
+			frs = append(frs, f)
 		}
 	}
 	type join struct {
@@ -30,40 +34,59 @@ func (s *Server) joinForgeCopies(ctx context.Context, j *compareJob) {
 		reason, detail string
 	}
 	var joins []join
-	keys := make([]string, 0, len(groups))
-	for k := range groups {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		g := groups[k]
-		for x := 0; x < len(g); x++ {
-			for y := x + 1; y < len(g); y++ {
-				a, b := g[x], g[y]
-				if a.account == b.account || a.repoID == b.repoID {
-					continue
+	for x := 0; x < len(frs); x++ {
+		for y := x + 1; y < len(frs); y++ {
+			a, b := frs[x], frs[y]
+			if a.account == b.account || a.repoID == b.repoID {
+				continue
+			}
+			ba, bb := branches[a.id], branches[b.id]
+			ta, tb := defaultTip(a, ba), defaultTip(b, bb)
+			if oid := tipOn(ta, bb); oid != "" {
+				joins = append(joins, join{a, b, "forge_commits", b.Label() + " has " + a.Label() + "'s default tip " + shortOID(oid)})
+				continue
+			}
+			if oid := tipOn(tb, ba); oid != "" {
+				joins = append(joins, join{a, b, "forge_commits", a.Label() + " has " + b.Label() + "'s default tip " + shortOID(oid)})
+				continue
+			}
+			if !similarNames(a.fullName, b.fullName) || (ta == "" && tb == "") {
+				continue
+			}
+			if ta == "" || tb == "" {
+				continue // empty copies: below, once every pair is seen
+			}
+			// Whichever is ahead knows the other's tip.
+			for _, p := range [][3]any{{a, tb, ta}, {b, ta, tb}} {
+				fx, theirs, mine := p[0].(*forgeRef), p[1].(string), p[2].(string)
+				if j != nil {
+					j.call(ctx, fx, theirs, mine)
 				}
-				if oid := sharedTip(branches[a.id], branches[b.id]); oid != "" {
-					joins = append(joins, join{a, b, "forge_commits", a.Label() + " and " + b.Label() + " both have " + shortOID(oid)})
-					continue
-				}
-				ta, tb := defaultTip(a, branches[a.id]), defaultTip(b, branches[b.id])
-				if ta == "" || tb == "" {
-					continue // an empty repo proves nothing
-				}
-				// Whichever is ahead knows the other's tip.
-				for _, p := range [][2]*forgeRef{{a, b}, {b, a}} {
-					x, other := p[0], p[1]
-					mine, theirs := defaultTip(x, branches[x.id]), defaultTip(other, branches[other.id])
-					if j != nil {
-						j.call(ctx, x, theirs, mine)
+				if r := s.cachedCompare(ctx, fx.id, theirs, mine); r.ok && r.found {
+					other := b
+					if fx == b {
+						other = a
 					}
-					if r := s.cachedCompare(ctx, x.id, theirs, mine); r.ok && r.found {
-						joins = append(joins, join{a, b, "forge_commits", x.Label() + " has " + other.Label() + "'s " + shortOID(theirs)})
-						break
-					}
+					joins = append(joins, join{a, b, "forge_commits", fx.Label() + " has " + other.Label() + "'s " + shortOID(theirs)})
+					break
 				}
 			}
+		}
+	}
+	// An empty repo can't share commits: join it to the one non-empty repo on
+	// another account with a similar name, if there is exactly one.
+	for _, e := range frs {
+		if len(branches[e.id]) > 0 || e.branchesAt == 0 {
+			continue
+		}
+		var match []*forgeRef
+		for _, f := range frs {
+			if f.account != e.account && len(branches[f.id]) > 0 && similarNames(e.fullName, f.fullName) {
+				match = append(match, f)
+			}
+		}
+		if len(match) == 1 && match[0].repoID != e.repoID {
+			joins = append(joins, join{match[0], e, "forge_empty_same_name", e.Label() + " is empty; same name as " + match[0].Label()})
 		}
 	}
 	if len(joins) == 0 {
@@ -92,19 +115,33 @@ func (s *Server) joinForgeCopies(ctx context.Context, j *compareJob) {
 	}
 }
 
-// sharedTip is a commit that is a branch tip on both, if any.
-func sharedTip(a, b map[string]string) string {
-	in := map[string]bool{}
-	for _, o := range a {
-		in[o] = true
+// tipOn returns oid if it is a branch tip in bs.
+func tipOn(oid string, bs map[string]string) string {
+	if oid == "" {
+		return ""
 	}
-	best := ""
-	for _, o := range b {
-		if in[o] && (best == "" || o < best) {
-			best = o
+	for _, o := range bs {
+		if o == oid {
+			return oid
 		}
 	}
-	return best
+	return ""
+}
+
+// similarNames compares repo names ignoring owner, case and punctuation:
+// transmission-screensaver ~ TransmissionScreensaver.
+func similarNames(a, b string) bool {
+	norm := func(s string) string {
+		var out []rune
+		for _, r := range strings.ToLower(nameFromFull(s)) {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				out = append(out, r)
+			}
+		}
+		return string(out)
+	}
+	na := norm(a)
+	return na != "" && na == norm(b)
 }
 
 // defaultTip is the tip of the repo's default branch, else of main or
