@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 LDFLAGS := -s -w -X github.com/Jacob-Rose/central-repo-tracker/internal/version.Version=$(VERSION) -X github.com/Jacob-Rose/central-repo-tracker/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test vet fmt cross clean docker up down run-server release
+.PHONY: all build test vet fmt cross clean docker up down run-server release hooks prune-worktrees
 
 all: fmt vet test build
 
@@ -56,3 +56,17 @@ release:
 	go test ./...
 	git tag -a $(V) -m "$(V)"
 	git push --atomic origin HEAD:refs/heads/stable refs/tags/$(V) || { git tag -d $(V); exit 1; }
+
+# Clean up agent worktrees once their work is on main: installs post-commit
+# and post-merge hooks that run scripts/prune-merged-worktrees.sh whenever
+# main moves (commit, cherry-pick, merge, pull). Hooks are shared by every
+# worktree, so they only act when the checkout is on main.
+hooks:
+	@for h in post-commit post-merge; do \
+		f="$$(git rev-parse --git-common-dir)/hooks/$$h"; \
+		cp scripts/main-hook.sh "$$f" && chmod +x "$$f" && echo "installed $$f"; \
+	done
+
+# Remove worktrees whose branches have landed on main (N=1 only lists them).
+prune-worktrees:
+	@scripts/prune-merged-worktrees.sh $(if $(N),-n)
