@@ -130,3 +130,65 @@ func TestDashboardSortRemembered(t *testing.T) {
 		t.Fatal("sort not remembered")
 	}
 }
+
+// The archive migration archives, once, projects that every forge has
+// archived and no device holds; later forge changes leave the status alone.
+func TestArchiveMigrationFromForges(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	db := h.srv.DB
+	d := h.device("laptop", proto.PrivacyMeta)
+	fixtures.Clean(t, d.root, "held")
+	d.sync(t)
+
+	// Back to before 0011.
+	if _, err := db.Exec(`ALTER TABLE repos DROP COLUMN archived_at`); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(`DELETE FROM schema_migrations WHERE name = '0011_repo_archive.sql'`)
+
+	res, _ := db.Exec(`INSERT INTO forge_accounts (kind, base_url, host, username, token_enc, created_at) VALUES ('github', 'https://github.com', 'github.com', 'me', x'', 0)`)
+	acc, _ := res.LastInsertId()
+	forge := func(repo int64, full string, archived int) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO forge_repos (account_id, repo_id, full_name, norm_url, html_url, archived)
+			VALUES (?, ?, ?, ?, '', ?)`, acc, repo, full, "github.com/"+full, archived); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := func(name string) int64 {
+		res, _ := db.Exec(`INSERT INTO repos (name, created_at) VALUES (?, 0)`, name)
+		id, _ := res.LastInsertId()
+		return id
+	}
+	gone, mixed, live := repo("gone"), repo("mixed"), repo("live")
+	forge(gone, "me/gone", 1)
+	forge(mixed, "me/mixed-a", 1)
+	forge(mixed, "me/mixed-b", 0)
+	forge(live, "me/live", 0)
+	forge(h.repoOf(t, "held"), "me/held", 1) // archived on the forge, but on a device
+
+	if _, err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	archived := func(id int64) bool {
+		var at int64
+		db.QueryRow(`SELECT archived_at FROM repos WHERE id = ?`, id).Scan(&at)
+		return at != 0
+	}
+	if !archived(gone) {
+		t.Error("repo archived on every forge was not archived")
+	}
+	if archived(mixed) || archived(live) || archived(h.repoOf(t, "held")) {
+		t.Error("archived a repo that is live on a forge or held on a device")
+	}
+
+	// Only once: unarchiving sticks through later migrations.
+	db.Exec(`UPDATE repos SET archived_at = 0 WHERE id = ?`, gone)
+	if _, err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if archived(gone) {
+		t.Error("migration archived again")
+	}
+}

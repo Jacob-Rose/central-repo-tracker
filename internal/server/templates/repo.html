@@ -2,7 +2,7 @@
 {{with .Data}}
 <div class="repo-title">
   <h1>{{.Repo.Name}}</h1>
-  {{if .Repo.Archived}}<span class="tag" title="archived {{age .Repo.ArchivedAt}} ago">archived</span>{{end}}
+  {{if .Repo.Archived}}<span class="tag" title="archived here {{age .Repo.ArchivedAt}} ago, separately from any forge">archived</span>{{end}}
   <details class="rename">
     <summary class="small muted">Rename</summary>
     <form class="inline" method="post" action="/repos/{{.Repo.Slug}}/rename">
@@ -13,7 +13,7 @@
   </details>
   <form class="inline" method="post" action="/repos/{{.Repo.Slug}}/archive">
     {{if .Repo.Archived}}<input type="hidden" name="archive" value="0"><button class="small" title="Show it on the dashboard again">Unarchive</button>
-    {{else}}<input type="hidden" name="archive" value="1"><button class="small" title="Hide it from the dashboard and stop its attention items">Archive</button>{{end}}
+    {{else}}<input type="hidden" name="archive" value="1"><button class="small" title="Hide it from the dashboard and stop its attention items. Separate from archiving on a forge.">Archive</button>{{end}}
   </form>
 </div>
 {{if .Repo.Forge}}
