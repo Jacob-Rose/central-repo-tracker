@@ -100,7 +100,7 @@ func (c *Checkout) resolveRemotes(ix *remoteIndex) {
 		if f != nil {
 			c.remoteLabel[name] = f.Label()
 		} else {
-			c.remoteLabel[name] = k
+			c.remoteLabel[name] = url // as the device wrote it, not folded
 		}
 	}
 	for _, r := range c.Snap.RepoHints.Remotes {

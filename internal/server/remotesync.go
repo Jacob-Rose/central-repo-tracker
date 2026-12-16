@@ -162,6 +162,9 @@ func buildRemoteSync(in syncInput) *RemoteSync {
 				}
 			}
 			heads[ri.Name] = h
+			if len(h) == 0 {
+				continue // never fetched here: nothing known about its branches
+			}
 			if !r.Forge && (r.heads == nil || (ri.Heads != nil && ri.UpdatedAt >= r.AsOf)) {
 				r.heads, r.AsOf = h, ri.UpdatedAt
 			}
@@ -283,42 +286,57 @@ func compareBranch(rs *RemoteSync, name string, isDefault bool, relate func(a, b
 	lead := rs.Remotes[sb.Lead]
 	leadTip := tips[sb.Lead]
 	for i, r := range rs.Remotes {
-		c := SyncCell{OID: tips[i]}
+		// A remote may carry the default branch under its own name (a NAS
+		// copy on master while GitHub moved to main): compare that.
+		as, tip := name, tips[i]
+		if tip == "" && isDefault && r.heads != nil {
+			if alt := altDefault(r, name); alt != "" {
+				as, tip = alt, r.heads[alt]
+			}
+		}
+		on := ""
+		if as != name {
+			on = as + " "
+		}
+		c := SyncCell{OID: tip}
 		switch {
 		case r.heads == nil:
 			c.Unknown, c.Text, c.Class, c.Title = true, "?", "muted", "no branch data from "+r.Label+" yet: no device has fetched it"
-		case tips[i] == "":
+		case tip == "":
 			c.Missing, c.Text, c.Class = true, "—", "muted"
 			c.Title = name + " is not on " + r.Label
 			if isDefault {
 				c.Text, c.Class, c.Counted = "missing", "warn", true
 				c.Title = "the default branch " + name + " is not on " + r.Label
-				c.Hint = pushHint(names, lead, r, name, leadTip)
+				c.Hint = pushHint(names, lead, r, name, name, leadTip)
 			}
 		case i == sb.Lead:
 			c.Lead, c.Text, c.Class, c.Title = true, "✓", "clean", "newest: "+shortOID(leadTip)
-		case tips[i] == leadTip:
+		case tip == leadTip && as != name:
+			c.Text, c.Class = "✓ as "+as, "info"
+			c.Title = fmt.Sprintf("has %s's commits, on branch %s", name, as)
+		case tip == leadTip:
 			c.Text, c.Class, c.Title = "✓", "clean", "same as "+lead.Label
 		default:
 			c.Counted = true
-			rel, ok := relate(leadTip, tips[i])
+			rel, ok := relate(leadTip, tip)
 			switch {
 			case !ok:
-				c.Text, c.Class = "≠ "+shortOID(tips[i]), "warn"
-				c.Title = fmt.Sprintf("%s differs from %s (%s); not compared yet", shortOID(tips[i]), lead.Label, shortOID(leadTip))
+				c.Text, c.Class = on+"≠ "+shortOID(tip), "warn"
+				c.Title = fmt.Sprintf("%s%s differs from %s (%s); not compared yet", on, shortOID(tip), lead.Label, shortOID(leadTip))
 			case rel.behind == 0:
 				c.Behind = rel.ahead
-				c.Text, c.Class = fmt.Sprintf("↓%d", rel.ahead), "warn"
-				c.Title = fmt.Sprintf("%d commit%s behind %s", rel.ahead, plural(rel.ahead, "", "s"), lead.Label)
-				c.Hint = pushHint(names, lead, r, name, leadTip)
+				c.Text, c.Class = fmt.Sprintf("%s↓%d", on, rel.ahead), "warn"
+				c.Title = fmt.Sprintf("%s%d commit%s behind %s", on, rel.ahead, plural(rel.ahead, "", "s"), lead.Label)
+				c.Hint = pushHint(names, lead, r, name, as, leadTip)
 				if r.Mirror {
 					c.Class = "info"
 					c.Title += fmt.Sprintf(" (a mirror: it fetches every %s)", shortDur(r.Grace-time.Hour))
 				}
 			default:
 				c.Behind, c.Ahead = rel.ahead, rel.behind
-				c.Text, c.Class = fmt.Sprintf("↑%d ↓%d", rel.behind, rel.ahead), "alert"
-				c.Title = fmt.Sprintf("diverged from %s: %d commit%s only here, %d only there", lead.Label,
+				c.Text, c.Class = fmt.Sprintf("%s↑%d ↓%d", on, rel.behind, rel.ahead), "alert"
+				c.Title = fmt.Sprintf("%sdiverged from %s: %d commit%s only here, %d only there", on, lead.Label,
 					rel.behind, plural(rel.behind, "", "s"), rel.ahead)
 			}
 		}
@@ -330,20 +348,37 @@ func compareBranch(rs *RemoteSync, name string, isDefault bool, relate func(a, b
 	return sb
 }
 
+// altDefault is the branch a remote holds the default branch as, when it
+// lacks it by name: its forge's own default, else main for master or back.
+func altDefault(r *SyncRemote, name string) string {
+	if r.fr != nil && r.fr.defaultBranch != "" && r.fr.defaultBranch != name && r.heads[r.fr.defaultBranch] != "" {
+		return r.fr.defaultBranch
+	}
+	other := map[string]string{"main": "master", "master": "main"}[name]
+	if other != "" && r.heads[other] != "" {
+		return other
+	}
+	return ""
+}
+
 // pushHint is the command that brings remote to the lead's tip of branch, if
 // a device knows both (or has the lead's commit checked out as branch).
-func pushHint(names map[string][]devRemote, lead, target *SyncRemote, branch, leadTip string) string {
+func pushHint(names map[string][]devRemote, lead, target *SyncRemote, branch, as, leadTip string) string {
+	dst := ""
+	if as != branch {
+		dst = ":" + as
+	}
 	for _, t := range names[target.Key] {
 		for _, b := range t.c.Refs {
 			if b.Name == branch && b.OID == leadTip {
-				return "git push " + t.name + " " + branch
+				return "git push " + t.name + " " + branch + dst
 			}
 		}
 	}
 	for _, t := range names[target.Key] {
 		for _, l := range names[lead.Key] {
 			if l.c == t.c {
-				return fmt.Sprintf("git fetch %s && git push %s %s/%s:refs/heads/%s", l.name, t.name, l.name, branch, branch)
+				return fmt.Sprintf("git fetch %s && git push %s %s/%s:refs/heads/%s", l.name, t.name, l.name, branch, as)
 			}
 		}
 	}
@@ -517,16 +552,16 @@ func (s *Server) remoteRules(ctx context.Context, cos []*Checkout, repoNames map
 				what := ""
 				switch {
 				case c.Missing:
-					what = "doesn't have it"
+					what = "doesn't have it (" + lead.Name() + " does)"
 				case c.Ahead > 0:
-					what = fmt.Sprintf("diverged (%d only there, %d behind)", c.Ahead, c.Behind)
+					what = fmt.Sprintf("has diverged from %s (%d commits only there, %d only on %s)", lead.Name(), c.Ahead, c.Behind, lead.Name())
 					sev = "warn"
 				case c.Behind > 0:
-					what = fmt.Sprintf("is %d behind", c.Behind)
+					what = fmt.Sprintf("is %d commit%s behind %s", c.Behind, plural(c.Behind, "", "s"), lead.Name())
 				default:
-					what = "differs (" + shortOID(c.OID) + ")"
+					what = "differs from " + lead.Name()
 				}
-				parts = append(parts, remoteDesc(r)+" "+what)
+				parts = append(parts, r.Name()+" "+what)
 				if c.Hint != "" {
 					hints = append(hints, c.Hint)
 				}
@@ -554,8 +589,7 @@ func (s *Server) remoteRules(ctx context.Context, cos []*Checkout, repoNames map
 			}
 			items = append(items, Item{
 				Rule: "remotes_diverged", Subject: "repo:" + strconv.FormatInt(repoID, 10) + ":" + b.Name, RepoID: repoID, Severity: sev,
-				Title: fmt.Sprintf("%s %s: %s %s", repoNames[repoID], b.Name, strings.Join(parts, "; "),
-					"vs "+remoteDesc(lead)),
+				Title:       fmt.Sprintf("%s %s: %s", repoNames[repoID], b.Name, strings.Join(parts, "; ")),
 				Detail:      fmt.Sprintf("Out of sync for %s. Tips: %s.", Age(d.since), tipList(rs, b)),
 				Hint:        strings.Join(hints, " && "),
 				Fingerprint: fp,
@@ -569,13 +603,6 @@ func (s *Server) remoteRules(ctx context.Context, cos []*Checkout, repoNames map
 		}
 	}
 	return items
-}
-
-func remoteDesc(r *SyncRemote) string {
-	if len(r.Names) > 0 && r.Names[0] != r.Label {
-		return r.Names[0] + " (" + r.Label + ")"
-	}
-	return r.Label
 }
 
 func tipList(rs *RemoteSync, b *SyncBranch) string {

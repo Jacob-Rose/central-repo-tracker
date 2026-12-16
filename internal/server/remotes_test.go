@@ -136,7 +136,7 @@ func TestRemotesInSync(t *testing.T) {
 	h.srv.DB.Exec(`UPDATE remote_divergence SET since = since - 13*3600`)
 	items, _ = h.srv.evaluate(ctx)
 	it := findRule(items, "remotes_diverged")
-	if it == nil || it.Severity != "warn" || !strings.Contains(it.Title, "nas") || !strings.Contains(it.Title, "is 3 behind") ||
+	if it == nil || it.Severity != "warn" || !strings.Contains(it.Title, "nas") || !strings.Contains(it.Title, "nas is 3 commits behind origin") ||
 		it.Hint != "git push nas main" {
 		t.Fatalf("remotes_diverged: %+v", it)
 	}
@@ -217,5 +217,31 @@ func TestBuildRemoteSyncForges(t *testing.T) {
 	// d1 vs x9 unrelated in the data: not compared yet.
 	if c := dev.Cells[1]; !strings.HasPrefix(c.Text, "≠") {
 		t.Errorf("dev on gitlab: %+v", c)
+	}
+}
+
+// A copy that holds the default branch under the old name (master on the NAS,
+// main on GitHub) is compared on that branch, not reported missing.
+func TestDefaultBranchUnderOtherName(t *testing.T) {
+	ix := &remoteIndex{repos: []*forgeRef{
+		{id: 1, host: "github.com", fullName: "me/p", norm: "github.com/me/p", defaultBranch: "main", repoID: 7, branchesAt: 1},
+		{id: 2, host: "nas", fullName: "me/p", norm: "nas/me/p", repoID: 7, branchesAt: 1},
+		{id: 3, host: "silo", fullName: "me/p", norm: "silo/me/p", repoID: 7, branchesAt: 1},
+	}}
+	rs := buildRemoteSync(syncInput{ix: ix, repoID: 7,
+		branches: map[int64]map[string]string{1: {"main": "c3"}, 2: {"master": "c3"}, 3: {"master": "c1"}},
+		relate: func(a, b string) (relation, bool) {
+			if a == "c3" && b == "c1" {
+				return relation{ahead: 2}, true
+			}
+			return relation{}, false
+		},
+	})
+	main := rs.Branches[0]
+	if c := main.Cells[1]; c.Text != "✓ as master" || c.Counted {
+		t.Errorf("same commits under master: %+v", c)
+	}
+	if c := main.Cells[2]; c.Text != "master ↓2" || !c.Counted {
+		t.Errorf("behind under master: %+v", c)
 	}
 }
