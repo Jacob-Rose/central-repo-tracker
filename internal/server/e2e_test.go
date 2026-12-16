@@ -2,13 +2,16 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -293,4 +296,28 @@ func (h *harness) repoOf(t *testing.T, checkout string) int64 {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// /version reports the newest database migration, so a deploy can be checked
+// without logging in.
+func TestVersionReportsMigration(t *testing.T) {
+	h := newHarness(t)
+	names, _ := fs.Glob(migrationsFS, "migrations/*.sql")
+	slices.Sort(names)
+	want := strings.TrimPrefix(names[len(names)-1], "migrations/")
+	resp, err := http.Get(h.http.URL + "/version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var v struct {
+		DBMigration  string `json:"db_migration"`
+		DBMigrations int    `json:"db_migrations"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	if v.DBMigration != want || v.DBMigrations != len(names) {
+		t.Errorf("version: %+v, want %s of %d", v, want, len(names))
+	}
 }

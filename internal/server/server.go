@@ -87,8 +87,14 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("POST /hooks/{kind}", s.handleHook)
+	// schema is the agent snapshot format; db_migration the newest database
+	// migration applied (migrations run at startup, before the server listens).
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"version": version.Version, "commit": version.Commit, "schema": proto.SchemaVersion})
+		var last string
+		var n int
+		_ = s.DB.QueryRowContext(r.Context(), `SELECT COALESCE(MAX(name), ''), COUNT(*) FROM schema_migrations`).Scan(&last, &n)
+		writeJSON(w, http.StatusOK, map[string]any{"version": version.Version, "commit": version.Commit,
+			"schema": proto.SchemaVersion, "db_migration": last, "db_migrations": n})
 	})
 
 	// Agent protocol (bearer device token).
