@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -186,19 +187,43 @@ func TestDaemonPicksUpConfigChanges(t *testing.T) {
 	})
 }
 
-// The daemon's watches go up before the scan queues anything, so a change
-// made once a snapshot is in the outbox can't slip between scan and watch.
-func TestScanWatchesBeforeQueueing(t *testing.T) {
+// Every checkout is watched before it is collected, on startup and on each
+// rescan. The other way round, an edit landing between a checkout's collect
+// and its watch was never seen: the snapshot was taken, and no event came.
+func TestScanWatchesBeforeCollecting(t *testing.T) {
 	e := setup(t, proto.PrivacyMeta)
-	fixtures.Clean(t, e.root, "watched")
-	called := false
-	_, err := fullScanThen(context.Background(), e.st, e.c, true, func(rep *ScanReport) {
-		called = true
-		if len(rep.Results) != 1 || pendingFor(t, e.st, "watched") != nil {
-			t.Errorf("callback saw %d results and a queued snapshot: %v", len(rep.Results), pendingFor(t, e.st, "watched") != nil)
+	repo := fixtures.Clean(t, e.root, "watched")
+
+	d := NewDaemon(e.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	d.Coll = e.c
+	d.Quiet, d.MaxWait, d.BackstopEvery = 150*time.Millisecond, time.Second, 0
+	var mu sync.Mutex
+	collects, unwatched := 0, 0
+	now := e.c.Now
+	e.c.Now = func() time.Time {
+		d.mu.Lock()
+		watched := len(d.dirOwners[repo]) > 0 && d.byPath[repo] != nil && d.byPath[repo].treeOK
+		d.mu.Unlock()
+		mu.Lock()
+		collects++
+		if !watched {
+			unwatched++
 		}
-	})
-	if err != nil || !called || pendingFor(t, e.st, "watched") == nil {
-		t.Fatalf("scan: err %v, called %v", err, called)
+		mu.Unlock()
+		return now()
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = d.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	waitFor(t, "initial scan", func() bool { return pendingFor(t, e.st, "watched") != nil })
+	d.requestFull() // a rescan rebuilds every watch: same rule
+	waitFor(t, "rescan", func() bool { mu.Lock(); defer mu.Unlock(); return collects >= 2 })
+	mu.Lock()
+	defer mu.Unlock()
+	if unwatched > 0 {
+		t.Errorf("%d of %d collects ran before the checkout was watched", unwatched, collects)
 	}
 }

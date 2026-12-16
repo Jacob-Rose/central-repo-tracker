@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -143,8 +144,8 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 	if err := d.reloadConfig(); err != nil {
 		return err
 	}
-	// Watches go up before anything is queued: an edit made after a
-	// snapshot reaches the outbox can't fall between scan and watch.
+	// Watches go up before anything is collected: a change is either in the
+	// snapshot or raises an event (at worst both: one extra collect).
 	rep, err := fullScanThen(ctx, d.St, d.collector(), true, func(rep *ScanReport) { d.rewatch(ctx, rep) })
 	if err != nil {
 		return err
@@ -155,7 +156,7 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 	return nil
 }
 
-// rewatch replaces every watch with ones for what a full scan found.
+// rewatch replaces every watch with ones for what a full scan discovered.
 func (d *Daemon) rewatch(ctx context.Context, rep *ScanReport) {
 	d.mu.Lock()
 	// Rebuild watches from scratch: simplest way to stay correct.
@@ -174,22 +175,23 @@ func (d *Daemon) rewatch(ctx context.Context, rep *ScanReport) {
 	d.treeWatches = 0
 	d.mu.Unlock()
 
-	// Most recently active checkouts get working-tree watches first, so if
-	// the budget runs out it's the dormant ones that only get git-level events.
-	act := map[string]int64{}
-	for _, r := range rep.Results {
-		if r.Snapshot != nil {
-			act[r.Key] = r.Snapshot.LastActivity
-		}
-	}
+	// Most recently active checkouts (as of their last snapshot) get
+	// working-tree watches first, so if the budget runs out it's the dormant
+	// ones that only get git-level events.
 	found := append([]Found(nil), rep.Found...)
-	resKey := map[string]string{}
+	resKey, act := map[string]string{}, map[string]int64{}
 	for _, f := range found {
-		if row, err := d.St.CheckoutFor(Locator(f.Path, f.Root), f.Path); err == nil {
-			resKey[f.Path] = row.Key
+		row, err := d.St.CheckoutFor(Locator(f.Path, f.Root), f.Path)
+		if err != nil {
+			continue
+		}
+		resKey[f.Path] = row.Key
+		var last proto.Snapshot
+		if row.LastSnapshot != "" && json.Unmarshal([]byte(row.LastSnapshot), &last) == nil {
+			act[f.Path] = last.LastActivity
 		}
 	}
-	sort.SliceStable(found, func(i, j int) bool { return act[resKey[found[i].Path]] > act[resKey[found[j].Path]] })
+	sort.SliceStable(found, func(i, j int) bool { return act[found[i].Path] > act[found[j].Path] })
 
 	for _, f := range found {
 		d.watchCheckout(ctx, f, resKey[f.Path])

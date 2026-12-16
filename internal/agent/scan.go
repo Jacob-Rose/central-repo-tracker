@@ -33,10 +33,11 @@ func FullScan(ctx context.Context, st *Store, c *Collector, enqueue bool) (*Scan
 	return fullScanThen(ctx, st, c, enqueue, nil)
 }
 
-// fullScanThen is FullScan, calling collected (if set) after collecting and
-// before queueing anything. The daemon sets up its watches there, so a
-// change made once a snapshot is visible in the outbox is always seen.
-func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, collected func(*ScanReport)) (*ScanReport, error) {
+// fullScanThen is FullScan, calling discovered (if set) once the checkouts
+// are found and before any is collected. The daemon sets up its watches
+// there, so a change is either in the snapshot or raises an event: none can
+// land between a checkout's collect and its watch.
+func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, discovered func(*ScanReport)) (*ScanReport, error) {
 	roots, err := st.Roots()
 	if err != nil {
 		return nil, err
@@ -44,6 +45,9 @@ func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, co
 	d := Discover(ctx, roots)
 
 	rep := &ScanReport{Discovery: d, Found: d.Checkouts}
+	if discovered != nil {
+		discovered(rep)
+	}
 
 	// Mains first so linked worktrees can resolve their parent key.
 	var mains, linked []Found
@@ -60,9 +64,6 @@ func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, co
 		rep.Errors = append(rep.Errors, errs...)
 	}
 	sort.SliceStable(rep.Results, func(i, j int) bool { return sortKey(rep.Results[i]) < sortKey(rep.Results[j]) })
-	if collected != nil {
-		collected(rep)
-	}
 
 	if !enqueue {
 		return rep, nil
