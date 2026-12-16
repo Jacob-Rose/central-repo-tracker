@@ -9,6 +9,88 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 
+  // --- Commit graph (repo page) ---
+
+  // List or timeline layout, remembered per browser.
+  function savedMode() {
+    try { return localStorage.getItem("graphMode") || "list"; } catch (e) { return "list"; }
+  }
+  function applyGraphMode(mode, scrollToNewest) {
+    var card = document.getElementById("graph-card");
+    if (!card) return;
+    card.dataset.mode = mode;
+    card.querySelectorAll("[data-graph-mode]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.graphMode === mode));
+    });
+    var h = document.getElementById("graph-h");
+    if (h && mode === "timeline" && scrollToNewest) h.scrollLeft = h.scrollWidth;
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-graph-mode]");
+    if (!b) return;
+    try { localStorage.setItem("graphMode", b.dataset.graphMode); } catch (err) { /* not remembered */ }
+    applyGraphMode(b.dataset.graphMode, true);
+  });
+
+  // Hover (or focus) a point for its details.
+  var tip = null;
+  function showTip(el, x, y) {
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "graph-tip";
+      tip.setAttribute("role", "tooltip");
+      document.body.appendChild(tip);
+    }
+    tip.textContent = el.getAttribute("data-tip");
+    tip.hidden = false;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    var left = Math.min(x + 14, window.innerWidth - w - 8);
+    var top = y + 14 + h > window.innerHeight ? y - h - 10 : y + 14;
+    tip.style.left = Math.max(8, left) + "px";
+    tip.style.top = Math.max(8, top) + "px";
+  }
+  function hideTip() { if (tip) tip.hidden = true; }
+  document.addEventListener("pointerover", function (e) {
+    var el = e.target.closest && e.target.closest("[data-tip]");
+    if (el) showTip(el, e.clientX, e.clientY);
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (tip && !tip.hidden && e.target.closest && e.target.closest("[data-tip]")) showTip(e.target.closest("[data-tip]"), e.clientX, e.clientY);
+  });
+  document.addEventListener("pointerout", function (e) {
+    if (e.target.closest && e.target.closest("[data-tip]")) hideTip();
+  });
+  document.addEventListener("focusin", function (e) {
+    if (!e.target.getAttribute || !e.target.getAttribute("data-tip")) return;
+    var r = e.target.getBoundingClientRect();
+    showTip(e.target, r.right, r.bottom);
+  });
+  document.addEventListener("focusout", hideTip);
+  window.addEventListener("scroll", hideTip, true);
+
+  // Working or idle: ages between renders without waiting for new data.
+  function age(s) {
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    if (s < 48 * 3600) return Math.floor(s / 3600) + "h";
+    if (s < 60 * 86400) return Math.floor(s / 86400) + "d";
+    return Math.floor(s / 86400 / 30) + "mo";
+  }
+  function tickActivity() {
+    var card = document.getElementById("graph-card");
+    if (!card) return;
+    var activeFor = +card.dataset.activeFor || 600, now = Date.now() / 1000;
+    card.querySelectorAll("[data-act-at]").forEach(function (el) {
+      var at = +el.getAttribute("data-act-at"), working = at > 0 && now - at < activeFor;
+      el.classList.toggle("is-working", working);
+      el.classList.toggle("is-idle", !working);
+      var act = el.querySelector(".act");
+      if (act) act.textContent = working ? "working" : "idle " + (at ? age(now - at) : "never");
+    });
+  }
+  applyGraphMode(savedMode(), true);
+  setInterval(tickActivity, 30000);
+
   if (!document.body.dataset.live || !window.EventSource) return;
   var dot = document.getElementById("live");
   var pending = null, busy = false;
@@ -36,8 +118,14 @@
         var next = doc.getElementById("main");
         if (!next) return;
         var g = document.getElementById("graph"), top = g ? g.scrollTop : 0;
+        var gh = document.getElementById("graph-h");
+        var fromRight = gh ? gh.scrollWidth - gh.clientWidth - gh.scrollLeft : 0;
         document.getElementById("main").innerHTML = next.innerHTML;
+        hideTip();
         if (top && (g = document.getElementById("graph"))) g.scrollTop = top;
+        applyGraphMode(savedMode(), false);
+        if ((gh = document.getElementById("graph-h"))) gh.scrollLeft = gh.scrollWidth - gh.clientWidth - fromRight;
+        tickActivity();
         var ds = document.querySelectorAll("main details");
         keep.forEach(function (i) { if (ds[i]) ds[i].open = true; });
       })

@@ -29,6 +29,11 @@ var funcs = template.FuncMap{
 	"join":  strings.Join,
 	"list":  func(v ...any) []any { return v },
 	"lower": strings.ToLower,
+	// Commit graph: whether a checkout is being worked on, and as text.
+	"working":   working,
+	"activity":  activity,
+	"activeFor": func() int { return activeFor },
+	"minutes":   func(s int) int { return s / 60 },
 }
 
 func mustParsePages() *pages {

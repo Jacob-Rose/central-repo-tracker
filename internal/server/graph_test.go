@@ -3,6 +3,7 @@ package server
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
@@ -57,7 +58,7 @@ func TestLayoutGraph(t *testing.T) {
 
 	// A parent outside the window runs off the bottom.
 	g = layoutGraph([][]proto.GraphCommit{{gc("b", 2, "a")}}, nil, nil, nil)
-	if !g.Truncated || len(g.Edges) != 1 || !strings.HasSuffix(g.Edges[0].D, "V26") {
+	if !g.Truncated || len(g.Edges) != 1 || !strings.HasSuffix(g.Edges[0].D, "L8 26") {
 		t.Fatalf("truncated graph %+v", g)
 	}
 	if layoutGraph(nil, nil, nil, nil) != nil {
@@ -105,5 +106,38 @@ func TestLayoutGraphWipAndUnpushed(t *testing.T) {
 	// Without known remote branches nothing is called unpushed.
 	if g := layoutGraph([][]proto.GraphCommit{{gc("a", 10)}}, nil, nil, nil); g.Unpushed {
 		t.Fatal("unpushed without remotes")
+	}
+}
+
+func TestGraphRowTagAndTip(t *testing.T) {
+	r := GraphRow{Short: "abc1234", At: 1, Subject: "Fix it", Unpushed: true, Labels: []GraphLabel{
+		{Text: "claude/some-really-long-branch · laptop", Class: "current", Title: "checked out on laptop"},
+		{Text: "claude", Class: "agent", ActAt: 1}}}
+	if tag := r.Tag(); tag.Text != "claude/some-rea…" {
+		t.Fatalf("tag %q", tag.Text)
+	}
+	tip := r.Tip()
+	for _, want := range []string{"abc1234", "Fix it", "checked out on laptop", "claude · idle", "On no remote yet"} {
+		if !strings.Contains(tip, want) {
+			t.Errorf("tip missing %q:\n%s", want, tip)
+		}
+	}
+	w := GraphRow{Wip: true, Subject: "Uncommitted: 1 modified", ActAt: time.Now().Unix()}
+	if tag := w.Tag(); tag.Class != "wip" || !working(tag.ActAt) || activity(tag.ActAt) != "working" {
+		t.Fatalf("wip tag %+v", tag)
+	}
+	if working(time.Now().Unix()-activeFor-1) || working(0) {
+		t.Fatal("stale activity counts as working")
+	}
+}
+
+func TestGraphHorizontalMirrorsVertical(t *testing.T) {
+	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil, nil, nil)
+	// Newest on the right, oldest on the left, same lane on one row.
+	if !(g.Rows[0].HX > g.Rows[1].HX && g.Rows[1].HX > g.Rows[2].HX) || g.Rows[0].HY != g.Rows[2].HY {
+		t.Fatalf("horizontal points %+v", g.Rows)
+	}
+	if len(g.HEdges) != len(g.Edges) || g.HWidth < g.Rows[0].HX || g.HHeight <= graphHTop {
+		t.Fatalf("horizontal %d edges, %dx%d", len(g.HEdges), g.HWidth, g.HHeight)
 	}
 }

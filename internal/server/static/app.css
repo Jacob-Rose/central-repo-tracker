@@ -165,3 +165,35 @@ details.rename form { display: flex; flex-wrap: wrap; align-items: center; gap: 
 .agents-here { margin: 0 0 0.75rem; }
 .agents-here li { margin: 0.2rem 0; }
 .clean-text { color: var(--clean); }
+
+/* Commit graph: list or timeline, tooltips, working vs idle */
+.graph-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
+.graph-head h2 { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 0.15rem 0.6rem; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--info-bg); color: var(--fg); font-weight: 600; }
+.graph-card[data-mode="list"] .graph-h, .graph-card[data-mode="timeline"] .graph-v { display: none; }
+.graph-h { max-height: none; overflow-x: auto; overflow-y: hidden; padding: 0; }
+.graph-h .graph-svg { position: static; display: block; }
+.graph-svg circle[data-tip] { cursor: pointer; outline: none; }
+.graph-svg circle[data-tip]:hover, .graph-svg circle[data-tip]:focus-visible { stroke: var(--fg); stroke-width: 2.5; }
+.htag { font-size: 11px; fill: var(--muted); }
+.htag-current { fill: var(--clean); font-weight: 600; }
+.htag-branch { fill: var(--accent); }
+.htag-head, .htag-wip { fill: var(--warn); }
+.htag-agent { fill: var(--accent); font-weight: 600; }
+.htag-lead { stroke: var(--line); stroke-dasharray: 1 3; }
+.htag.is-idle { fill: var(--muted); font-weight: 400; }
+.graph-tip { position: fixed; z-index: 10; max-width: 22rem; padding: 0.4rem 0.55rem; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--card); color: var(--fg); box-shadow: 0 4px 14px rgb(0 0 0 / 0.15); font-size: 12px; white-space: pre-line; pointer-events: none; }
+.act { font-weight: 400; opacity: 0.85; }
+.ref-agent.is-idle { background: transparent; color: var(--muted); border-color: var(--line); }
+.ref-agent.is-working::before, .ref-wip.is-working::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 0.3rem;
+  border-radius: 50%; background: var(--clean); vertical-align: middle; animation: graph-pulse 1.6s ease-in-out infinite; }
+.ref-wip.is-idle { color: var(--muted); border-color: var(--line); }
+.graph-svg circle.wip.is-working { animation: graph-pulse 1.6s ease-in-out infinite; }
+.graph-svg circle.wip.is-idle { opacity: 0.55; }
+@keyframes graph-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .ref-agent.is-working::before, .ref-wip.is-working::before, .graph-svg circle.wip.is-working { animation: none; }
+}

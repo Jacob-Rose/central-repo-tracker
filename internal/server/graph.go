@@ -21,6 +21,15 @@ const (
 	graphRowH  = 26 // px; matches .graph-rows li in app.css
 	graphLaneW = 14 // px
 	graphPad   = 8  // px left of the first lane
+	// The horizontal view: oldest commit on the left, a lane per row.
+	graphColW   = 34  // px per commit: angled labels 34·sin 35° ≈ 19px apart
+	graphHLaneH = 22  // px per lane
+	graphHTop   = 84  // px above the first lane, for tip labels
+	graphHRight = 100 // px right of the newest commit, for its label
+	graphHTag   = 16  // runes of a tip label
+	// activeFor is how recent a checkout's last activity must be for an
+	// agent or uncommitted changes to count as being worked on now.
+	activeFor = 10 * 60 // seconds
 	// graphMaxRows bounds the rows drawn across all copies.
 	graphMaxRows = 200
 	// graphMaxLanes bounds the lanes drawn; commits on further lanes are
@@ -31,14 +40,18 @@ const (
 
 // Graph is a laid-out commit graph.
 type Graph struct {
-	Rows      []GraphRow
-	Edges     []GraphEdge
-	Width     int // px of the lanes
-	Height    int
-	Truncated bool // history continues below the last row
-	Subjects  bool // some commit has a subject
-	Unpushed  bool // some commit is on no remote
-	Wip       bool // some row is a copy's uncommitted changes
+	Rows   []GraphRow
+	Edges  []GraphEdge
+	Width  int // px of the lanes
+	Height int
+	// The horizontal view of the same layout.
+	HEdges          []GraphEdge
+	HWidth, HHeight int
+	HTagY           int  // baseline of the tip labels
+	Truncated       bool // history continues below the last row
+	Subjects        bool // some commit has a subject
+	Unpushed        bool // some commit is on no remote
+	Wip             bool // some row is a copy's uncommitted changes
 }
 
 type GraphRow struct {
@@ -46,6 +59,7 @@ type GraphRow struct {
 	At         int64
 	Subject    string
 	X, Y       int
+	HX, HY     int // in the horizontal view
 	Color      int
 	Merge      bool
 	Labels     []GraphLabel
@@ -54,6 +68,77 @@ type GraphRow struct {
 	// Unpushed: on no remote, as of devices' last fetch (only when some
 	// remote's branches are known).
 	Unpushed bool
+	// ActAt is when a wip row's checkout was last worked on.
+	ActAt int64
+}
+
+// Tip is the hover text for the row's point: everything the horizontal view
+// has no room to print.
+func (r GraphRow) Tip() string {
+	var b strings.Builder
+	if r.Wip {
+		b.WriteString(r.Subject)
+	} else {
+		b.WriteString(r.Short + " · " + ago(r.At))
+		if r.Subject != "" {
+			b.WriteString("\n" + r.Subject)
+		}
+	}
+	for _, l := range r.Labels {
+		name, devs, _ := strings.Cut(l.Text, " · ")
+		if l.Title == "" && devs != "" {
+			name = l.Text
+		}
+		b.WriteString("\n" + name)
+		if l.Title != "" {
+			b.WriteString(" (" + l.Title + ")")
+		}
+		if l.ActAt != 0 && l.Class != "wip" || l.Class == "wip" && len(r.Labels) == 1 {
+			b.WriteString(" · " + activity(l.ActAt))
+		}
+	}
+	if r.Unpushed {
+		b.WriteString("\nOn no remote yet")
+	}
+	return b.String()
+}
+
+// working reports whether a checkout last active at at is being worked on.
+func working(at int64) bool { return at > 0 && time.Now().Unix()-at < activeFor }
+
+// activity says whether a checkout is being worked on, or how long it has
+// sat: "working", "idle 25m". The page's script keeps it current between
+// renders.
+func activity(at int64) string {
+	if working(at) {
+		return "working"
+	}
+	return "idle " + Age(at)
+}
+
+func ago(at int64) string {
+	if a := Age(at); a != "just now" && a != "never" {
+		return a + " ago"
+	} else {
+		return a
+	}
+}
+
+// Tag is the label printed by the point in the horizontal view: the
+// highest-ranked ref, shortened; nil for none.
+func (r GraphRow) Tag() *GraphLabel {
+	if r.Wip {
+		return &GraphLabel{Text: "uncommitted", Class: "wip", ActAt: r.ActAt}
+	}
+	if len(r.Labels) == 0 {
+		return nil
+	}
+	l := r.Labels[0]
+	l.Text, _, _ = strings.Cut(l.Text, " · ") // devices are in the tooltip
+	if rs := []rune(l.Text); len(rs) > graphHTag {
+		l.Text = string(rs[:graphHTag-1]) + "…"
+	}
+	return &l
 }
 
 // GraphLabel is a ref pointing at a commit.
@@ -61,6 +146,7 @@ type GraphLabel struct {
 	Text  string
 	Class string // branch | current | remote | head | agent | wip
 	Title string
+	ActAt int64 // agent and wip: the checkout's last activity, to show working or idle
 }
 
 type GraphEdge struct {
@@ -72,7 +158,7 @@ type GraphEdge struct {
 // wipNode is a checkout's uncommitted changes, drawn as a row on its HEAD.
 type wipNode struct {
 	Head   string
-	At     int64
+	At     int64 // the checkout's last activity
 	Text   string
 	Labels []GraphLabel
 }
@@ -106,13 +192,13 @@ func graphWips(cos []*Checkout) []wipNode {
 			text += fmt.Sprintf(" · %d stash%s", stash, plural(stash, "", "es"))
 		}
 		where := c.DeviceName + " " + c.Path
-		ls := []GraphLabel{{Text: c.DeviceName, Class: "wip", Title: where}}
-		if c.Snap.Agent != nil {
-			ls = append(ls, GraphLabel{Text: c.Snap.Agent.Tool, Class: "agent", Title: c.Snap.Agent.Tool + " working in " + where})
-		}
 		at := c.LastAct
 		if at == 0 {
 			at = c.ObservedAt
+		}
+		ls := []GraphLabel{{Text: c.DeviceName, Class: "wip", Title: where, ActAt: at}}
+		if c.Snap.Agent != nil {
+			ls = append(ls, GraphLabel{Text: c.Snap.Agent.Tool, Class: "agent", Title: c.Snap.Agent.Tool + " in " + where, ActAt: at})
 		}
 		out = append(out, wipNode{Head: c.Snap.Head.OID, At: at, Text: text, Labels: ls})
 	}
@@ -125,13 +211,13 @@ type GraphAgent struct {
 	Dirty                      bool
 	Ahead                      int
 	LastAct                    int64
-	Active                     bool // touched in the last two hours
+	Active                     bool // worked on in the last activeFor seconds
 }
 
 // repoAgents lists the checkouts a coding agent works in, most recent first.
 func repoAgents(cos []*Checkout) []GraphAgent {
 	var out []GraphAgent
-	active := time.Now().Add(-2 * time.Hour).Unix()
+	active := time.Now().Unix() - activeFor
 	for _, c := range cos {
 		if c.Snap.Agent == nil {
 			continue
@@ -211,6 +297,7 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout) (
 func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 	type key struct{ oid, text, class string }
 	devs := map[key][]string{}
+	actAt := map[key]int64{}
 	var order []key
 	add := func(k key, dev string) {
 		if _, ok := devs[k]; !ok {
@@ -245,7 +332,9 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 		}
 		// An agent with uncommitted work is shown on that work instead.
 		if c.Snap.Agent != nil && c.Snap.Head.OID != "" && !c.Snap.Counts.Dirty() {
-			add(key{c.Snap.Head.OID, c.Snap.Agent.Tool, "agent"}, c.DeviceName)
+			k := key{c.Snap.Head.OID, c.Snap.Agent.Tool, "agent"}
+			add(k, c.DeviceName)
+			actAt[k] = max(actAt[k], c.LastAct)
 		}
 	}
 	// A branch checked out on one device and only present on another is
@@ -268,7 +357,7 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 		if merged[k] {
 			continue
 		}
-		l := GraphLabel{Text: k.text, Class: k.class}
+		l := GraphLabel{Text: k.text, Class: k.class, ActAt: actAt[k]}
 		switch k.class {
 		case "current":
 			l.Title = "checked out on " + strings.Join(devs[k], ", ")
@@ -279,7 +368,7 @@ func graphLabels(cos []*Checkout) map[string][]GraphLabel {
 		case "remote":
 			l.Title = "remote-tracking, as of the last fetch"
 		case "agent":
-			l.Title = k.text + " working on " + strings.Join(devs[k], ", ")
+			l.Title = k.text + " on " + strings.Join(devs[k], ", ")
 		}
 		if k.class != "remote" && len(devs[k]) > 0 {
 			l.Text += " · " + strings.Join(devs[k], ", ")
@@ -340,6 +429,12 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 		r, lane, carrier int
 		wip              bool
 	}
+	type edge struct {
+		r1, l1, c, r2, l2 int // r2 < 0: the parent is below the last row
+		wip               bool
+	}
+	var edges []edge
+	laneOf := make([]int, 0, len(order))
 	var lanes []string // the commit each lane leads down to; "" = free
 	waiting := map[string][]pending{}
 	free := func() int {
@@ -365,16 +460,17 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 			}
 		}
 		for _, p := range waiting[c.OID] {
-			g.Edges = append(g.Edges, GraphEdge{D: edgePath(p.r, p.lane, p.carrier, r, lane), Color: p.carrier % graphColors, Wip: p.wip})
+			edges = append(edges, edge{p.r, p.lane, p.carrier, r, lane, p.wip})
 		}
+		laneOf = append(laneOf, lane)
 		delete(waiting, c.OID)
 		gr := GraphRow{
 			OID: c.OID, Short: shortOID(c.OID), At: c.At, Subject: c.Subject,
-			X: laneX(lane), Y: rowY(r), Color: lane % graphColors, Merge: len(c.Parents) > 1,
+			Color: lane % graphColors, Merge: len(c.Parents) > 1,
 			Labels: labels[c.OID],
 		}
 		if w, ok := wipOf[c.OID]; ok {
-			gr.Wip, gr.Short, gr.Labels = true, "", w.Labels
+			gr.Wip, gr.Short, gr.Labels, gr.ActAt = true, "", w.Labels, w.At
 			g.Wip = true
 		} else {
 			gr.Unpushed = len(remoteTips) > 0 && !pushed[c.OID]
@@ -398,7 +494,6 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 		used = max(used, len(lanes))
 	}
 	// Parents below the last row: their lanes run off the bottom.
-	g.Height = rowY(len(order)-1) + graphRowH/2
 	var below []string
 	for p := range waiting {
 		below = append(below, p)
@@ -406,51 +501,87 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 	slices.Sort(below)
 	for _, p := range below {
 		for _, w := range waiting[p] {
-			g.Edges = append(g.Edges, GraphEdge{D: edgeOff(w.r, w.lane, w.carrier, g.Height), Color: w.carrier % graphColors, Wip: w.wip})
+			edges = append(edges, edge{w.r, w.lane, w.carrier, -1, w.carrier, w.wip})
 		}
 		g.Truncated = true
 	}
-	g.Width = laneX(max(used, 1)-1) + graphLaneW
+
+	// Draw the layout twice: down the page, and left to right.
+	n := len(order)
+	lanesUsed := max(used, 1)
+	v, h := graphAxis{n: n}, graphAxis{n: n, horiz: true}
+	for i := range g.Rows {
+		g.Rows[i].X, g.Rows[i].Y = v.pt(float64(i), laneOf[i])
+		g.Rows[i].HX, g.Rows[i].HY = h.pt(float64(i), laneOf[i])
+	}
+	for _, e := range edges {
+		col := e.c % graphColors
+		g.Edges = append(g.Edges, GraphEdge{D: v.edge(e.r1, e.l1, e.c, e.r2, e.l2), Color: col, Wip: e.wip})
+		g.HEdges = append(g.HEdges, GraphEdge{D: h.edge(e.r1, e.l1, e.c, e.r2, e.l2), Color: col, Wip: e.wip})
+	}
+	g.Width, g.Height = laneX(lanesUsed-1)+graphLaneW, n*graphRowH
+	g.HTagY = graphHTop - 8
+	g.HWidth, g.HHeight = graphPad*2+n*graphColW+graphHRight, graphHTop+lanesUsed*graphHLaneH+graphPad
 	return g
 }
 
 func laneX(l int) int { return graphPad + l*graphLaneW }
-func rowY(r int) int  { return r*graphRowH + graphRowH/2 }
 
-// edgePath draws a child (r1, l1) → parent (r2, l2) edge that runs down
-// lane c in between.
-func edgePath(r1, l1, c, r2, l2 int) string {
-	x1, y1, xc, x2, y2 := laneX(l1), rowY(r1), laneX(c), laneX(l2), rowY(r2)
-	h := graphRowH / 2
-	if r2 == r1+1 {
-		if l1 == l2 {
-			return fmt.Sprintf("M%d %dV%d", x1, y1, y2)
-		}
-		return fmt.Sprintf("M%d %dC%d %d %d %d %d %d", x1, y1, x1, y1+h, x2, y2-h, x2, y2)
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "M%d %d", x1, y1)
-	top, bottom := rowY(r1+1), rowY(r2-1)
-	if c != l1 {
-		fmt.Fprintf(&b, "C%d %d %d %d %d %d", x1, y1+h, xc, top-h, xc, top)
-	}
-	fmt.Fprintf(&b, "V%d", bottom)
-	if c != l2 {
-		fmt.Fprintf(&b, "C%d %d %d %d %d %d", xc, bottom+h, x2, y2-h, x2, y2)
-	} else {
-		fmt.Fprintf(&b, "V%d", y2)
-	}
-	return b.String()
+// graphAxis places (row, lane) points: rows down the page from the top
+// (vertical), or right to left from the newest on the right (horizontal).
+// Rows may be fractional, for curves' control points.
+type graphAxis struct {
+	n     int // rows
+	horiz bool
 }
 
-// edgeOff draws an edge to a parent below the graph.
-func edgeOff(r1, l1, c, bottom int) string {
-	x1, y1, xc := laneX(l1), rowY(r1), laneX(c)
-	if c == l1 {
-		return fmt.Sprintf("M%d %dV%d", x1, y1, bottom)
+func (a graphAxis) pt(r float64, l int) (int, int) {
+	if a.horiz {
+		return graphPad + int((float64(a.n-1)-r)*graphColW) + graphColW/2, graphHTop + l*graphHLaneH + graphHLaneH/2
 	}
-	h := graphRowH / 2
-	return fmt.Sprintf("M%d %dC%d %d %d %d %d %dV%d", x1, y1, x1, y1+h, xc, y1+h, xc, min(y1+graphRowH, bottom), bottom)
+	return laneX(l), int(r*graphRowH) + graphRowH/2
+}
+
+func (a graphAxis) at(b *strings.Builder, cmd string, pts ...[2]float64) {
+	b.WriteString(cmd)
+	for i, p := range pts {
+		x, y := a.pt(p[0], int(p[1]))
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		fmt.Fprintf(b, "%d %d", x, y)
+	}
+}
+
+// edge draws a child (r1, l1) → parent (r2, l2) edge that runs along lane
+// c in between; r2 < 0 runs it off the end of the graph.
+func (a graphAxis) edge(r1, l1, c, r2, l2 int) string {
+	p := func(r float64, l int) [2]float64 { return [2]float64{r, float64(l)} }
+	R1, R2 := float64(r1), float64(r2)
+	off := r2 < 0
+	if off {
+		R2 = float64(a.n) - 0.5 // the graph's end
+	}
+	var b strings.Builder
+	a.at(&b, "M", p(R1, l1))
+	switch {
+	case !off && r2 == r1+1 && l1 == l2:
+		a.at(&b, "L", p(R2, l2))
+	case !off && r2 == r1+1:
+		a.at(&b, "C", p(R1+0.5, l1), p(R2-0.5, l2), p(R2, l2))
+	default:
+		if c != l1 {
+			next := min(R1+1, R2)
+			a.at(&b, "C", p(R1+0.5, l1), p(R1+0.5, c), p(next, c))
+		}
+		if off || c == l2 {
+			a.at(&b, "L", p(R2, c))
+		} else {
+			a.at(&b, "L", p(R2-1, c))
+			a.at(&b, "C", p(R2-0.5, c), p(R2-0.5, l2), p(R2, l2))
+		}
+	}
+	return b.String()
 }
 
 // topoOrder orders commits newest first, every child before its parents
