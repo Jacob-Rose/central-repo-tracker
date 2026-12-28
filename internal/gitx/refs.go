@@ -128,6 +128,30 @@ func CommitMessages(ctx context.Context, dir string, limit int, revs ...string) 
 	return msgs, nil
 }
 
+// RemoteDefault is the default branch of origin as last fetched: its short
+// name and tip, or "" when origin has none that's known.
+func RemoteDefault(ctx context.Context, dir string) (name, oid string) {
+	cands := []string{"main", "master"}
+	if out, err := Run(ctx, dir, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); err == nil {
+		cands = append([]string{strings.TrimPrefix(strings.TrimSpace(string(out)), "refs/remotes/origin/")}, cands...)
+	}
+	for _, c := range cands {
+		if out, err := Run(ctx, dir, "rev-parse", "-q", "--verify", "refs/remotes/origin/"+c+"^{commit}"); err == nil {
+			return c, strings.TrimSpace(string(out))
+		}
+	}
+	return "", ""
+}
+
+// MergeBase returns the best common ancestor of a and b, "" if they have none.
+func MergeBase(ctx context.Context, dir, a, b string) string {
+	out, err := Run(ctx, dir, "merge-base", a, b)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // AheadBehind counts commits in a not in b, and in b not in a.
 func AheadBehind(ctx context.Context, dir, a, b string) (int, int, error) {
 	out, err := Run(ctx, dir, "rev-list", "--left-right", "--count", a+"..."+b, "--")

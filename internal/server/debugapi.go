@@ -23,7 +23,7 @@ import (
 // writes to the database. See docs/debug-access.md.
 
 // exportDeny: tables never exported or included in the sanitized copy.
-var exportDeny = map[string]bool{"sessions": true, "enroll_codes": true, "api_tokens": true}
+var exportDeny = map[string]bool{"sessions": true, "enroll_codes": true, "api_tokens": true, "user_tokens": true, "user_settings": true}
 
 const debugWindow = 30 * 24 * time.Hour
 
@@ -34,14 +34,65 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"version":    version.Version,
 		"commit":     version.Commit,
+		"user":       viewer(ctx).Username,
 		"started_at": s.StartedAt.Unix(),
 		"uptime_s":   int64(time.Since(s.StartedAt).Seconds()),
 		"go_version": runtime.Version(),
 		"offline":    s.Offline,
-		"hub":        map[string]int{"ui_streams": s.Hub.UICount()},
-		"jobs":       s.jobs.list(),
+	}
+	// A member's token sees their own forges and devices, not the server's
+	// internals.
+	if viewer(ctx).Can(PermServer) {
+		out["hub"] = map[string]int{"ui_streams": s.Hub.UICount()}
+		out["jobs"] = s.jobs.list()
+		if err := s.statusInternals(ctx, out); err != nil {
+			s.apiFail(w, err)
+			return
+		}
 	}
 
+	accs, err := s.forgeAccounts(ctx)
+	if err != nil {
+		s.apiFail(w, err)
+		return
+	}
+	aliases, err := s.forgeAliases(ctx)
+	if err != nil {
+		s.apiFail(w, err)
+		return
+	}
+	forges := []map[string]any{}
+	for _, a := range accs {
+		al := []map[string]string{}
+		for _, x := range aliases[a.ID] {
+			al = append(al, map[string]string{"host": x.Host, "source": x.Source})
+		}
+		forges = append(forges, map[string]any{"id": a.ID, "kind": a.Kind, "host": a.Host, "base_url": a.BaseURL,
+			"username": a.Username, "last_sync": a.LastSync, "last_error": a.LastError, "repos": a.Repos,
+			"host_aliases": al})
+	}
+	out["forges"] = forges
+
+	devs := []map[string]any{}
+	own, args := scope(ctx, ownDevice)
+	if rows, err := s.DB.QueryContext(ctx, `SELECT d.id, d.name, d.os, d.arch, d.agent_version, d.last_seen, d.skew_s, d.queue_depth,
+		d.revoked_at IS NOT NULL FROM devices d WHERE 1=1`+own+` ORDER BY d.name`, args...); err == nil {
+		for rows.Next() {
+			var id, name, os, arch, ver string
+			var seen, skew, q int64
+			var revoked bool
+			_ = rows.Scan(&id, &name, &os, &arch, &ver, &seen, &skew, &q, &revoked)
+			devs = append(devs, map[string]any{"id": id, "name": name, "os": os, "arch": arch, "agent_version": ver,
+				"last_seen": seen, "skew_s": skew, "queue_depth": q, "revoked": revoked})
+		}
+		rows.Close()
+	}
+	out["devices"] = devs
+	writeJSON(w, http.StatusOK, out)
+}
+
+// statusInternals adds the database and settings to the status.
+func (s *Server) statusInternals(ctx context.Context, out map[string]any) error {
 	db := map[string]any{}
 	var pages, pageSize int64
 	_ = s.DB.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pages)
@@ -68,8 +119,7 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 	db["migrations"] = migs
 	tables, err := s.tables(ctx)
 	if err != nil {
-		s.apiFail(w, err)
-		return
+		return err
 	}
 	counts := map[string]int64{}
 	for _, t := range tables {
@@ -99,44 +149,7 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 		settings[k] = map[string]string{"value": v, "source": src}
 	}
 	out["settings"] = settings
-
-	accs, err := s.forgeAccounts(ctx)
-	if err != nil {
-		s.apiFail(w, err)
-		return
-	}
-	aliases, err := s.forgeAliases(ctx)
-	if err != nil {
-		s.apiFail(w, err)
-		return
-	}
-	forges := []map[string]any{}
-	for _, a := range accs {
-		al := []map[string]string{}
-		for _, x := range aliases[a.ID] {
-			al = append(al, map[string]string{"host": x.Host, "source": x.Source})
-		}
-		forges = append(forges, map[string]any{"id": a.ID, "kind": a.Kind, "host": a.Host, "base_url": a.BaseURL,
-			"username": a.Username, "last_sync": a.LastSync, "last_error": a.LastError, "repos": a.Repos,
-			"host_aliases": al})
-	}
-	out["forges"] = forges
-
-	devs := []map[string]any{}
-	if rows, err := s.DB.QueryContext(ctx, `SELECT id, name, os, arch, agent_version, last_seen, skew_s, queue_depth,
-		revoked_at IS NOT NULL FROM devices ORDER BY name`); err == nil {
-		for rows.Next() {
-			var id, name, os, arch, ver string
-			var seen, skew, q int64
-			var revoked bool
-			_ = rows.Scan(&id, &name, &os, &arch, &ver, &seen, &skew, &q, &revoked)
-			devs = append(devs, map[string]any{"id": id, "name": name, "os": os, "arch": arch, "agent_version": ver,
-				"last_seen": seen, "skew_s": skew, "queue_depth": q, "revoked": revoked})
-		}
-		rows.Close()
-	}
-	out["devices"] = devs
-	writeJSON(w, http.StatusOK, out)
+	return nil
 }
 
 // --- export ---
@@ -238,6 +251,8 @@ func sanitizeRow(table string, row map[string]any) bool {
 		}
 	case "forge_accounts":
 		delete(row, "token_enc")
+	case "users":
+		delete(row, "password_hash")
 	case "settings":
 		if k, _ := row["k"].(string); secretSettings[k] {
 			v, _ := row["v"].(string)
@@ -331,6 +346,10 @@ func (s *Server) apiExplain(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if id != 0 && !s.repoVisible(ctx, id) {
+		httpError(w, http.StatusNotFound, "no such repo")
+		return
+	}
 	var name, title, slug string
 	var created int64
 	err = s.DB.QueryRowContext(ctx, `SELECT name, title, slug, created_at FROM repos WHERE id = ?`, id).Scan(&name, &title, &slug, &created)
@@ -359,24 +378,30 @@ func (s *Server) apiExplain(w http.ResponseWriter, r *http.Request) {
 		out[key] = rows
 		return true
 	}
-	if !q("identities", `SELECT kind, value FROM repo_identities WHERE repo_id = ? ORDER BY kind, value`, id) ||
-		!q("forge_repos", `SELECT fr.id, a.host, a.kind, fr.full_name, fr.norm_url, fr.html_url, fr.default_branch, fr.mirror,
+	forge, forgeArgs := scope(ctx, ownForge)
+	att, attArgs := scope(ctx, ownAttention)
+	// Identities and merges hold everyone's remote URLs: admins only.
+	if viewer(ctx).Can(PermEveryone) && (!q("identities", `SELECT kind, value FROM repo_identities WHERE repo_id = ? ORDER BY kind, value`, id) ||
+		!q("merges", `SELECT at, merged, name, reason, detail FROM repo_merges WHERE target = ? ORDER BY at`, id)) {
+		return
+	}
+	if !q("forge_repos", `SELECT fr.id, a.host, a.kind, fr.full_name, fr.norm_url, fr.html_url, fr.default_branch, fr.mirror,
 			fr.fork, fr.archived, fr.pushed_at FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id
-			WHERE fr.repo_id = ? ORDER BY a.host, fr.full_name`, id) ||
-		!q("attention", `SELECT id, rule, subject, severity, title, detail, first_seen, last_seen, dismissed
-			FROM attention_items WHERE repo_id = ? AND resolved_at IS NULL ORDER BY first_seen`, id) ||
-		!q("merges", `SELECT at, merged, name, reason, detail FROM repo_merges WHERE target = ? ORDER BY at`, id) {
+			WHERE fr.repo_id = ?`+forge+` ORDER BY a.host, fr.full_name`, append([]any{id}, forgeArgs...)...) ||
+		!q("attention", `SELECT a.id, a.rule, a.subject, a.severity, a.title, a.detail, a.first_seen, a.last_seen, a.dismissed
+			FROM attention_items a WHERE a.repo_id = ? AND a.resolved_at IS NULL`+att+` ORDER BY a.first_seen`, append([]any{id}, attArgs...)...) {
 		return
 	}
 
 	// Checkouts per device with each one's remotes as reported, and which
 	// repo owns each URL identity (normally this one; a URL split off by the
 	// user, or not yet recorded, shows otherwise).
+	own, ownArgs := scope(ctx, ownDevice)
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.id, c.device_id, d.name, d.revoked_at IS NOT NULL, c.key, c.kind, c.parent_key,
 			c.display_path, c.branch, c.status, c.observed_at, c.state, COALESCE(r.remotes, '[]')
 		FROM checkouts c JOIN devices d ON d.id = c.device_id
 		LEFT JOIN repo_refs r ON r.device_id = c.device_id AND r.checkout_key = c.key
-		WHERE c.repo_id = ? ORDER BY d.name, c.display_path`, id)
+		WHERE c.repo_id = ?`+own+` ORDER BY d.name, c.display_path`, append([]any{id}, ownArgs...)...)
 	if err != nil {
 		s.apiFail(w, err)
 		return
@@ -588,6 +613,7 @@ func (s *Server) sanitizedCopy(ctx context.Context) (string, func(), error) {
 	stmts = append(stmts,
 		`UPDATE devices SET token_hash = 'scrubbed-' || id`,
 		`UPDATE forge_accounts SET token_enc = X''`,
+		`UPDATE users SET password_hash = ''`,
 		`UPDATE settings SET v = '' WHERE k IN ('webhook_secret', 'ci_token', 'ntfy_url')`,
 		`VACUUM`,
 	)

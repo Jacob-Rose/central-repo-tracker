@@ -38,17 +38,21 @@ func newHarness(t *testing.T) *harness {
 	if _, err := Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{DB: db, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), AdminPassword: "pw", SecretKey: []byte("k")}
+	s := &Server{DB: db, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), SecretKey: []byte("k")}
+	if _, err := SetInitialAdminPassword(context.Background(), db, "", "pw"); err != nil {
+		t.Fatal(err)
+	}
 	hs := httptest.NewServer(s.Handler())
 	t.Cleanup(hs.Close)
 	return &harness{t: t, srv: s, http: hs}
 }
 
-func (h *harness) code() string {
+func (h *harness) code() string { return h.codeFor(1) }
+
+func (h *harness) codeFor(uid int64) string {
 	h.t.Helper()
-	c := enrollCode()
-	if _, err := h.srv.DB.Exec(`INSERT INTO enroll_codes (code_hash, expires_at) VALUES (?, ?)`,
-		hashToken(normalizeCode(c)), time.Now().Add(time.Minute).Unix()); err != nil {
+	c, _, err := h.srv.createEnrollCode(context.Background(), uid)
+	if err != nil {
 		h.t.Fatal(err)
 	}
 	return c
@@ -62,6 +66,10 @@ type device struct {
 }
 
 func (h *harness) device(name string, level proto.PrivacyLevel) *device {
+	return h.deviceFor(1, name, level)
+}
+
+func (h *harness) deviceFor(uid int64, name string, level proto.PrivacyLevel) *device {
 	t := h.t
 	t.Helper()
 	st, err := agent.OpenStore(t.TempDir())
@@ -69,7 +77,7 @@ func (h *harness) device(name string, level proto.PrivacyLevel) *device {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if _, err := agent.Enroll(context.Background(), st, h.http.URL, strings.ToLower(h.code())); err != nil {
+	if _, err := agent.Enroll(context.Background(), st, h.http.URL, strings.ToLower(h.codeFor(uid))); err != nil {
 		t.Fatal(err)
 	}
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -114,7 +122,7 @@ func (h *harness) count(q string, args ...any) int {
 func (h *harness) login() *http.Client {
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar}
-	resp, err := c.PostForm(h.http.URL+"/login", url.Values{"password": {"pw"}})
+	resp, err := c.PostForm(h.http.URL+"/login", url.Values{"username": {"admin"}, "password": {"pw"}})
 	if err != nil {
 		h.t.Fatal(err)
 	}

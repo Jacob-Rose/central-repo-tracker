@@ -1,0 +1,98 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Account</h1>
+{{with .Error}}<p class="flash error" role="alert">{{.}}</p>{{end}}
+{{if $.User.MustChange}}<p class="notice">You signed in with a temporary password. Choose your own to go on.</p>{{end}}
+
+<form class="card narrow" method="post" action="/account/password">
+  <h2>Password</h2>
+  <input type="hidden" name="username" value="{{$.User.Username}}" autocomplete="username">
+  <label>Current password <input type="password" name="current" required autocomplete="current-password"></label>
+  <label>New password <input type="password" name="password" minlength="{{.Min}}" required autocomplete="new-password">
+    <span class="small muted">At least {{.Min}} characters. Changing it signs out your other browsers.</span></label>
+  <label>Same again <input type="password" name="again" required autocomplete="new-password"></label>
+  <button>Change password</button>
+</form>
+
+{{if not $.User.MustChange}}
+{{if $.User.Can "users"}}
+<form class="card narrow" method="post" action="/account/username" autocomplete="off">
+  <h2>Username</h2>
+  <p class="small muted">What you sign in with, <strong>{{$.User.Username}}</strong> now. Devices, tokens and signed-in browsers keep working.</p>
+  <label>New username <input name="new_username" required pattern="[A-Za-z0-9._\-]{2,32}" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label>Current password <input type="password" name="current" required autocomplete="current-password"></label>
+  <button>Change username</button>
+</form>
+{{end}}
+<form class="card narrow" method="post" action="/account">
+  <h2>Profile</h2>
+  <p class="small muted">Signed in as <strong>{{$.User.Username}}</strong> ({{$.User.Role}}).{{if not ($.User.Can "users")}} An admin can change your username.{{end}}</p>
+  <label>Name shown to others <input name="display_name" value="{{$.User.DisplayName}}" placeholder="{{$.User.Username}}" maxlength="60" autocomplete="name"></label>
+  <p class="small muted">Who sees your work is set per project, on <a href="/sharing">Sharing</a>. Admins can always see everything your devices report.</p>
+  <h2>Notifications</h2>
+  <label>ntfy topic URL <input name="ntfy_url" type="url" value="{{.NtfyURL}}" autocomplete="off">
+    <span class="small muted">e.g. https://ntfy.sh/my-secret-topic or your own ntfy server. Empty = off.</span></label>
+  <label>Notify for
+    <select name="notify_min">
+      <option value="alert"{{if eq .NotifyMin "alert"}} selected{{end}}>alerts only</option>
+      <option value="warn"{{if eq .NotifyMin "warn"}} selected{{end}}>alerts and warnings</option>
+      <option value="info"{{if eq .NotifyMin "info"}} selected{{end}}>everything</option>
+    </select></label>
+  {{if $.User.Can "everyone"}}<label class="check"><input type="checkbox" name="notify_all" value="1"{{if .NotifyAll}} checked{{end}}>
+    <span>Also notify me about other people's work</span></label>{{end}}
+  <button>Save</button>
+</form>
+
+<div class="card">
+  <h2>Signed-in browsers</h2>
+  <table class="list">
+    <thead><tr><th>Since</th><th>Address</th><th>Until</th></tr></thead>
+    <tbody>{{range .Sessions}}<tr><td>{{time .CreatedAt}}{{if .Current}} <span class="tag">this one</span>{{end}}</td><td>{{or .IP "—"}}</td><td>{{time .ExpiresAt}}</td></tr>{{end}}</tbody>
+  </table>
+  {{if gt (len .Sessions) 1}}<form method="post" action="/account/sessions/end"><button class="small">Sign out everywhere else</button></form>{{end}}
+</div>
+
+<div class="card" id="tokens">
+  <h2>Read-only access</h2>
+  <p class="small muted">An API token for scripts and coding agents to look at this server. It sees what you see{{if $.User.Can "server"}}, plus the server's logs and a sanitized copy of the whole database{{end}}. See <code>docs/debug-access.md</code>.</p>
+  {{if .NewToken}}
+  <p><strong>New token</strong> (shown once; copy it now):</p>
+  <pre class="copy">{{.NewToken}}</pre>
+  <p class="small">It can read everything the UI shows you. It can't change anything. Hand it to an agent through a secret prompt, not in chat.</p>
+  {{end}}
+  <form method="post" action="/account/tokens">
+    <label>Name <input name="name" placeholder="claude debugging" maxlength="100" autocomplete="off" required></label>
+    <label>Expires
+      <select name="expires">
+        <option value="1">in 1 day</option>
+        <option value="7">in 7 days</option>
+        <option value="30" selected>in 30 days</option>
+        <option value="never">never</option>
+      </select>
+    </label>
+    <button>Create token</button>
+  </form>
+  {{if .Tokens}}
+  <table class="list">
+    <thead><tr><th>Name</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+    <tbody>
+    {{range .Tokens}}
+    <tr{{if or .RevokedAt .Expired}} class="revoked"{{end}}>
+      <td>{{.Name}}</td>
+      <td>{{time .CreatedAt}}</td>
+      <td>{{if .ExpiresAt}}{{time .ExpiresAt}}{{if .Expired}} (expired){{end}}{{else}}never{{end}}</td>
+      <td>{{if .LastUsedAt}}{{time .LastUsedAt}} from {{.LastUsedIP}}{{else}}never{{end}}</td>
+      <td class="actions">
+        {{if .RevokedAt}}revoked {{time .RevokedAt}}{{else}}
+        <form class="inline" method="post" action="/account/tokens/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Anything using it loses access at once."><button class="small danger">Revoke</button></form>
+        {{end}}
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+{{end}}

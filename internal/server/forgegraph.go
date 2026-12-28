@@ -32,10 +32,12 @@ type forgeTip struct {
 // list commits, reading more pages first (unless fetch is false) until there
 // are at least want commits. more reports whether older history remains.
 func (s *Server) forgeHistory(ctx context.Context, repoID int64, want int, fetch bool) (commits []proto.GraphCommit, tips []forgeTip, more bool) {
+	own, args := scope(ctx, ownForge)
+	args = append([]any{repoID}, args...)
 	rows, err := s.DB.QueryContext(ctx, `SELECT fr.id, fr.account_id, a.kind, a.host, fr.full_name, fr.default_branch,
 			COALESCE((SELECT oid FROM forge_branches b WHERE b.forge_repo_id = fr.id AND b.name = fr.default_branch), '')
 		FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id
-		WHERE fr.repo_id = ? ORDER BY fr.mirror, fr.pushed_at DESC, fr.id`, repoID)
+		WHERE fr.repo_id = ?`+own+` ORDER BY fr.mirror, fr.pushed_at DESC, fr.id`, args...)
 	if err != nil {
 		return nil, nil, false
 	}
@@ -58,7 +60,7 @@ func (s *Server) forgeHistory(ctx context.Context, repoID int64, want int, fetch
 	// Every forge copy's branch tips label the graph.
 	brows, err := s.DB.QueryContext(ctx, `SELECT a.host, b.name, b.oid FROM forge_branches b
 		JOIN forge_repos fr ON fr.id = b.forge_repo_id JOIN forge_accounts a ON a.id = fr.account_id
-		WHERE fr.repo_id = ? ORDER BY a.host, b.name`, repoID)
+		WHERE fr.repo_id = ?`+own+` ORDER BY a.host, b.name`, args...)
 	if err == nil {
 		for brows.Next() {
 			var t forgeTip

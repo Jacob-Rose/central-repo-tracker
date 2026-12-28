@@ -18,7 +18,8 @@ services:
     # single static binary with no shell in an isolated container.
     user: "0:0"
     environment:
-      RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}   # empty: generated, see logs / data/admin-password
+      RT_ADMIN_USER: ${RT_ADMIN_USER:-}   # first start only; empty: admin
+      RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}   # first start only; empty: generated, see logs / data/admin-password
       # Any setting can be pinned here (overrides the UI), see docs/synology.md:
       # RT_PUBLIC_URL: https://repos.example.lan
       # RT_NTFY_URL: https://ntfy.sh/your-secret-topic

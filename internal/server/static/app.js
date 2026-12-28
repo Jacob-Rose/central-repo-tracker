@@ -9,9 +9,9 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 
-  // Selects that apply as soon as they change (dashboard sort).
+  // Controls that apply as soon as they change (dashboard sort, whose work to show).
   document.addEventListener("change", function (e) {
-    if (e.target.matches && e.target.matches("select[data-autosubmit]") && e.target.form) e.target.form.submit();
+    if (e.target.matches && e.target.matches("[data-autosubmit]") && e.target.form) e.target.form.submit();
   });
 
   // --- Commit graph (repo page) ---
@@ -36,6 +36,17 @@
     try { localStorage.setItem("graphMode", b.dataset.graphMode); } catch (err) { /* not remembered */ }
     applyGraphMode(b.dataset.graphMode, true);
   });
+
+  // The agents page's graphs start at their newest end; a refresh keeps
+  // where each was scrolled to, as the distance from it.
+  function miniScroll(set) {
+    return Array.prototype.map.call(document.querySelectorAll(".graph-mini"), function (card) {
+      var h = card.querySelector(".graph-h"), link = card.querySelector("h2 a").href;
+      if (!h) return null;
+      if (set) h.scrollLeft = h.scrollWidth - h.clientWidth - (set[link] || 0);
+      return [link, h.scrollWidth - h.clientWidth - h.scrollLeft];
+    }).reduce(function (m, x) { if (x) m[x[0]] = x[1]; return m; }, {});
+  }
 
   // Hover (or focus) a point for its details.
   var tip = null;
@@ -111,10 +122,10 @@
     return Math.floor(s / 86400 / 30) + "mo";
   }
   function tickActivity() {
-    var card = document.getElementById("graph-card");
+    var card = document.querySelector("[data-active-for]");
     if (!card) return;
     var activeFor = +card.dataset.activeFor || 600, now = Date.now() / 1000;
-    card.querySelectorAll("[data-act-at]").forEach(function (el) {
+    document.querySelectorAll("[data-active-for] [data-act-at]").forEach(function (el) {
       var at = +el.getAttribute("data-act-at"), working = at > 0 && now - at < activeFor;
       el.classList.toggle("is-working", working);
       el.classList.toggle("is-idle", !working);
@@ -182,6 +193,7 @@
   }
 
   applyGraphMode(savedMode(), true);
+  miniScroll({});
   if (nearOldEnd()) loadMore();
   setInterval(tickActivity, 30000);
 
@@ -191,7 +203,11 @@
 
   function userIsEditing() {
     var a = document.activeElement;
-    return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT");
+    if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return true;
+    // Choices made but not saved yet.
+    return Array.prototype.some.call(document.querySelectorAll("form[data-keep] option"), function (o) {
+      return o.selected !== o.defaultSelected;
+    });
   }
 
   function openDetails() {
@@ -214,7 +230,9 @@
         var g = document.getElementById("graph"), top = g ? g.scrollTop : 0;
         var gh = document.getElementById("graph-h");
         var fromRight = gh ? gh.scrollWidth - gh.clientWidth - gh.scrollLeft : 0;
+        var minis = miniScroll();
         document.getElementById("main").innerHTML = next.innerHTML;
+        miniScroll(minis);
         hideTip();
         if (top && (g = document.getElementById("graph"))) g.scrollTop = top;
         applyGraphMode(savedMode(), false);

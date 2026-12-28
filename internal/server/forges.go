@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,8 @@ type ForgeAccount struct {
 	Repos     int
 	Aliases   []ForgeAlias
 	Owners    []ForgeOwner // other owners the forge lists repos for
+	UserID    int64        // 0 = org-wide
+	Owner     string       // its user's name ("" = org-wide)
 }
 
 // ForgeOwner is an org (or another user) whose repos an account can see.
@@ -78,8 +81,10 @@ type ForgeOwner struct {
 }
 
 func (s *Server) forgeAccounts(ctx context.Context) ([]ForgeAccount, error) {
+	own, args := scope(ctx, ownForge)
 	rows, err := s.DB.QueryContext(ctx, `SELECT a.id, a.kind, a.base_url, a.host, a.username, a.last_sync, a.last_error,
-		(SELECT COUNT(*) FROM forge_repos r WHERE r.account_id = a.id) FROM forge_accounts a ORDER BY a.host`)
+		(SELECT COUNT(*) FROM forge_repos r WHERE r.account_id = a.id), COALESCE(a.user_id, 0), COALESCE(u.username, '')
+		FROM forge_accounts a LEFT JOIN users u ON u.id = a.user_id WHERE 1=1`+own+` ORDER BY a.host`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +92,7 @@ func (s *Server) forgeAccounts(ctx context.Context) ([]ForgeAccount, error) {
 	var out []ForgeAccount
 	for rows.Next() {
 		var a ForgeAccount
-		if err := rows.Scan(&a.ID, &a.Kind, &a.BaseURL, &a.Host, &a.Username, &a.LastSync, &a.LastError, &a.Repos); err != nil {
+		if err := rows.Scan(&a.ID, &a.Kind, &a.BaseURL, &a.Host, &a.Username, &a.LastSync, &a.LastError, &a.Repos, &a.UserID, &a.Owner); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -131,12 +136,28 @@ func (s *Server) forgesPage(w http.ResponseWriter, r *http.Request) {
 		accs[i].Aliases = aliases[accs[i].ID]
 		accs[i].Owners = owners[accs[i].ID]
 	}
-	sugg, err := s.aliasSuggestions(r.Context())
-	if err != nil {
-		s.fail(w, err)
-		return
+	// Aliases change how everyone's remotes are matched: admins only.
+	var sugg []AliasSuggestion
+	if viewer(r.Context()).Can(PermForges) {
+		if sugg, err = s.aliasSuggestions(r.Context()); err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 	s.render(w, r, "forges", "Forges", map[string]any{"Accounts": accs, "Suggestions": sugg, "Error": r.URL.Query().Get("error")})
+}
+
+// ownsForge checks that the viewer may change the forge account in the path:
+// their own, or any for an admin. Otherwise it answers 404.
+func (s *Server) ownsForge(w http.ResponseWriter, r *http.Request) bool {
+	own, args := scope(r.Context(), `a.user_id = ?`)
+	var n int
+	_ = s.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM forge_accounts a WHERE a.id = ?`+own,
+		append([]any{r.PathValue("id")}, args...)...).Scan(&n)
+	if n == 0 {
+		http.NotFound(w, r)
+	}
+	return n > 0
 }
 
 func (s *Server) addForge(w http.ResponseWriter, r *http.Request) {
@@ -178,8 +199,12 @@ func (s *Server) addForge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host := strings.ToLower(u.Hostname())
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO forge_accounts (kind, base_url, host, username, token_enc, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		kind, base, host, user, enc, time.Now().Unix())
+	owner := any(viewer(ctx).ID)
+	if viewer(ctx).Can(PermForges) && r.FormValue("org") == "1" {
+		owner = nil // org-wide: every user sees its repos
+	}
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO forge_accounts (kind, base_url, host, username, token_enc, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		kind, base, host, user, enc, time.Now().Unix(), owner)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -211,6 +236,9 @@ func (s *Server) forgeOwners(ctx context.Context) (map[int64][]ForgeOwner, error
 // setForgeOwners saves which other owners' repos an account tracks, then
 // syncs so the change shows.
 func (s *Server) setForgeOwners(w http.ResponseWriter, r *http.Request) {
+	if !s.ownsForge(w, r) {
+		return
+	}
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err := r.ParseForm(); err != nil {
@@ -243,6 +271,9 @@ func (s *Server) setForgeOwners(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteForge(w http.ResponseWriter, r *http.Request) {
+	if !s.ownsForge(w, r) {
+		return
+	}
 	if _, err := s.DB.ExecContext(r.Context(), `DELETE FROM forge_accounts WHERE id = ?`, r.PathValue("id")); err != nil {
 		s.fail(w, err)
 		return
@@ -252,6 +283,9 @@ func (s *Server) deleteForge(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) syncForgeNow(w http.ResponseWriter, r *http.Request) {
+	if !s.ownsForge(w, r) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	go s.syncAccountLogged(context.WithoutCancel(r.Context()), id)
 	http.Redirect(w, r, "/forges?flash=Sync+started", http.StatusSeeOther)
@@ -263,6 +297,7 @@ func (s *Server) syncAccountLogged(ctx context.Context, id int64) {
 	if s.Offline {
 		return
 	}
+	ctx = asSystem(ctx) // a sync joins and compares everyone's copies
 	s.forgeMu.Lock()
 	defer s.forgeMu.Unlock()
 	done := s.jobs.start("forge_poll:" + itoa(id))
@@ -407,9 +442,7 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 	}
 	if len(drop) > 0 {
 		// Repos that only existed because a forge listed them.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE
-			NOT EXISTS (SELECT 1 FROM checkouts c WHERE c.repo_id = repos.id) AND
-			NOT EXISTS (SELECT 1 FROM forge_repos f WHERE f.repo_id = repos.id)`); err != nil {
+		if err := dropEmptyRepos(ctx, tx); err != nil {
 			return err
 		}
 	}
@@ -424,6 +457,14 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		}
 	}
 	return firstErr
+}
+
+// dropEmptyRepos deletes repos no device and no forge has any more.
+func dropEmptyRepos(ctx context.Context, q execQuerier) error {
+	_, err := q.ExecContext(ctx, `DELETE FROM repos WHERE
+		NOT EXISTS (SELECT 1 FROM checkouts c WHERE c.repo_id = repos.id) AND
+		NOT EXISTS (SELECT 1 FROM forge_repos f WHERE f.repo_id = repos.id)`)
+	return err
 }
 
 func (s *Server) refreshBranches(ctx context.Context, f forge.Forge, frID int64, fullName string, pushedAt int64) error {
@@ -553,9 +594,10 @@ func (s *Server) pollForges(ctx context.Context) {
 }
 
 func (s *Server) attachForgeRepos(ctx context.Context, repos map[int64]*Repo) error {
+	own, args := scope(ctx, ownForge)
 	rows, err := s.DB.QueryContext(ctx, `SELECT fr.repo_id, a.host, fr.full_name, fr.html_url, fr.default_branch,
-		fr.private, fr.archived, fr.fork, fr.mirror, fr.pushed_at
-		FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id WHERE fr.repo_id IS NOT NULL ORDER BY a.host`)
+		fr.private, fr.archived, fr.fork, fr.mirror, fr.pushed_at, a.user_id IS NOT NULL
+		FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id WHERE fr.repo_id IS NOT NULL`+own+` ORDER BY a.host, a.user_id IS NULL`, args...)
 	if err != nil {
 		return err
 	}
@@ -564,11 +606,12 @@ func (s *Server) attachForgeRepos(ctx context.Context, repos map[int64]*Repo) er
 		var id int64
 		var f ForgeRepo
 		var priv, arch, fork, mirror int
-		if err := rows.Scan(&id, &f.Host, &f.FullName, &f.URL, &f.DefaultBranch, &priv, &arch, &fork, &mirror, &f.PushedAt); err != nil {
+		if err := rows.Scan(&id, &f.Host, &f.FullName, &f.URL, &f.DefaultBranch, &priv, &arch, &fork, &mirror, &f.PushedAt, &f.own); err != nil {
 			return err
 		}
 		f.Private, f.Archived, f.Fork, f.Mirror = priv == 1, arch == 1, fork == 1, mirror == 1
-		if r := repos[id]; r != nil {
+		// Two people's accounts can list the same repo; show it once.
+		if r := repos[id]; r != nil && !slices.ContainsFunc(r.Forge, func(o ForgeRepo) bool { return o.Host == f.Host && o.FullName == f.FullName }) {
 			r.Forge = append(r.Forge, f)
 		}
 	}

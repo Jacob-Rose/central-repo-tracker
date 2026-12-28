@@ -1,0 +1,88 @@
+{{define "content"}}
+{{with .Data}}
+<p class="small"><a href="/admin">← Users</a></p>
+<h1>{{.For.Label}}</h1>
+{{with .Error}}<p class="flash error" role="alert">{{.}}</p>{{end}}
+<p class="muted">{{.For.Username}} · {{.For.Role}} · {{.For.Status}} · created {{time .For.CreatedAt}} · last sign-in {{if .For.LastLoginAt}}{{time .For.LastLoginAt}}{{else}}never{{end}}</p>
+{{if .Link}}<div class="card">
+  <h2>{{if .Setup}}Setup{{else}}Reset{{end}} link</h2>
+  <p>Send it to {{.For.Label}}. It works once, for {{if .Setup}}72{{else}}24{{end}} hours, and isn't shown again. Their old password no longer works.</p>
+  <pre class="copy">{{.Link}}</pre>
+</div>{{end}}
+{{if .Temp}}<div class="card">
+  <h2>Temporary password</h2>
+  <p>Shown once. {{.For.Label}} has to choose their own at the next sign-in.</p>
+  <pre class="copy">{{.Temp}}</pre>
+</div>{{end}}
+{{if .Code}}<div class="card">
+  <h2>Add a device for {{.For.Label}}</h2>
+  <p>On their computer, run (valid until {{.Expires}}, single use):</p>
+  <pre class="copy">rt enroll {{.Server}} {{.Code}}</pre>
+</div>{{end}}
+
+<h2>Devices</h2>
+<table class="list">
+  <thead><tr><th>Name</th><th>OS</th><th>Last seen</th><th></th></tr></thead>
+  <tbody>
+  {{range $d := .Devices}}<tr>
+    <td>{{.Name}}{{if .Private}} <span class="tag">private</span>{{end}}</td><td>{{.OS}}/{{.Arch}}</td><td>{{ago .LastSeen}}</td>
+    <td class="actions">
+      {{if $.Data.Others}}<form class="inline" method="post" action="/admin/devices/{{.ID}}/move">
+        <select name="user" aria-label="Move {{.Name}} to">{{range $.Data.Others}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
+        <button class="small">Move</button></form>{{end}}
+      <form class="inline" method="post" action="/devices/{{.ID}}/revoke" data-confirm="Revoke {{.Name}}? Its agent stops being accepted."><button class="small danger">Revoke</button></form>
+    </td>
+  </tr>{{else}}<tr><td colspan="4" class="muted">No devices.</td></tr>{{end}}
+  </tbody>
+</table>
+{{if not .For.DisabledAt}}<form method="post" action="/admin/users/{{.For.ID}}/enroll-code"><p><button>Create enrollment code for {{.For.Label}}</button></p></form>{{end}}
+
+{{if .Self}}<p class="muted">This is you. Your username and password are on the <a href="/account">Account</a> page; another admin can change the rest.</p>{{else}}
+<div class="grid2">
+<div class="card">
+  <h2>Username</h2>
+  <form method="post" action="/admin/users/{{.For.ID}}/username" autocomplete="off">
+    <label>New username <input name="new_username" value="{{.For.Username}}" required pattern="[A-Za-z0-9._\-]{2,32}" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <button>Rename</button>
+    <p class="small muted">They sign in with it from then on. Nothing else changes.</p>
+  </form>
+</div>
+<div class="card">
+  <h2>Password</h2>
+  <form class="inline" method="post" action="/admin/users/{{.For.ID}}/reset" data-confirm="Reset the password of {{.For.Label}}? The old one stops working and they are signed out."><button>{{if .For.Pending}}Make a new link{{else}}Make a reset link{{end}}</button></form>
+  <form class="inline" method="post" action="/admin/users/{{.For.ID}}/reset" data-confirm="Give {{.For.Label}} a temporary password? The old one stops working and they are signed out."><input type="hidden" name="mode" value="temp"><button>Set a temporary password</button></form>
+  <form class="inline" method="post" action="/admin/users/{{.For.ID}}/sessions/end"><button>Sign out everywhere</button></form>
+</div>
+<div class="card">
+  <h2>Role</h2>
+  <form method="post" action="/admin/users/{{.For.ID}}/role" data-confirm="Change the role of {{.For.Label}}? They are signed out.">
+    {{if eq .For.Role "admin"}}<input type="hidden" name="role" value="member"><button>Make a member</button>
+    {{else}}<input type="hidden" name="role" value="admin"><button>Make an admin</button>
+    <p class="small muted">Admins see everything everyone's devices report.</p>{{end}}
+  </form>
+</div>
+<div class="card">
+  <h2>{{if .For.DisabledAt}}Enable{{else}}Disable{{end}}</h2>
+  <form method="post" action="/admin/users/{{.For.ID}}/disable">
+    {{if .For.DisabledAt}}<input type="hidden" name="disable" value="0"><button>Enable</button>
+    {{else}}<input type="hidden" name="disable" value="1"><button>Disable</button>
+    <p class="small muted">Blocks sign-in, API tokens and their devices. Keeps everything.</p>{{end}}
+  </form>
+</div>
+<div class="card">
+  <h2>Delete</h2>
+  <form method="post" action="/admin/users/{{.For.ID}}/delete" data-confirm="Delete {{.For.Label}}? This can't be undone.">
+    <label>Their devices
+      <select name="devices" required>
+        <option value="">choose…</option>
+        {{range .Others}}<option value="{{.ID}}">move to {{.Label}}</option>{{end}}
+        <option value="remove">remove, with everything they reported</option>
+      </select></label>
+    <button class="danger">Delete user</button>
+    <p class="small muted">Their forge accounts and API tokens are deleted too.</p>
+  </form>
+</div>
+</div>
+{{end}}
+{{end}}
+{{end}}

@@ -20,8 +20,6 @@ var settingDefaults = map[string]string{
 	"stash_days":          "14",
 	"device_stale_days":   "7",
 	"worktree_sprawl":     "8", // worktrees per repo per device
-	"notify_min":          "alert",
-	"ntfy_url":            "",
 	"public_url":          "",
 	"webhook_secret":      "",
 	"ci_token":            "",
@@ -54,6 +52,7 @@ type Item struct {
 	Detail      string
 	Hint        string
 	Fingerprint string
+	UserID      int64 // whose copy or device it is about; 0 = the repo itself
 }
 
 type ruleCtx struct {
@@ -138,6 +137,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 			Detail:      "Agents leave worktrees behind. Clean ones are marked safe to remove.",
 			Hint:        "git worktree remove <path>",
 			Fingerprint: strconv.Itoa(n),
+			UserID:      rc.devices[dev].UserID,
 		})
 	}
 	items = append(items, s.ciRules(ctx, rc.repoNames)...)
@@ -148,6 +148,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 				Rule: "device_stale_work", Subject: "device:" + id, Severity: "warn",
 				Title:  fmt.Sprintf("%s hasn't reported in %s and had unfinished work in %d checkout%s", d.Name, Age(d.LastSeen), n, plural(n, "", "s")),
 				Detail: "Last known state is shown. Turn the machine on to refresh it.",
+				UserID: d.UserID,
 			})
 		}
 	}
@@ -164,7 +165,7 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	var out []Item
 	add := func(rule, sev, title, detail, hint string) {
 		out = append(out, Item{Rule: rule, Subject: subj, RepoID: c.RepoID, Severity: sev, Title: title,
-			Detail: detail, Hint: hint, Fingerprint: stateFingerprint(s)})
+			Detail: detail, Hint: hint, Fingerprint: stateFingerprint(s), UserID: c.UserID})
 	}
 	dirty := s.Counts.Dirty()
 	ahead := upAhead(s)
@@ -337,8 +338,8 @@ func (s *Server) syncAttention(ctx context.Context, items []Item) ([]Item, error
 		if o, ok := existing[k]; ok {
 			undismiss := o.dismissed && o.fingerprint != it.Fingerprint
 			if _, err := tx.ExecContext(ctx, `UPDATE attention_items SET severity = ?, title = ?, detail = ?, hint = ?,
-				repo_id = ?, fingerprint = ?, last_seen = ?, dismissed = CASE WHEN ? THEN 0 ELSE dismissed END WHERE id = ?`,
-				it.Severity, it.Title, it.Detail, it.Hint, nullInt(it.RepoID), it.Fingerprint, now, undismiss, o.id); err != nil {
+				repo_id = ?, user_id = ?, fingerprint = ?, last_seen = ?, dismissed = CASE WHEN ? THEN 0 ELSE dismissed END WHERE id = ?`,
+				it.Severity, it.Title, it.Detail, it.Hint, nullInt(it.RepoID), nullInt(it.UserID), it.Fingerprint, now, undismiss, o.id); err != nil {
 				return nil, err
 			}
 			if undismiss {
@@ -347,8 +348,8 @@ func (s *Server) syncAttention(ctx context.Context, items []Item) ([]Item, error
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO attention_items (rule, subject, repo_id, severity, title, detail, hint,
-			fingerprint, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			it.Rule, it.Subject, nullInt(it.RepoID), it.Severity, it.Title, it.Detail, it.Hint, it.Fingerprint, now, now); err != nil {
+			fingerprint, first_seen, last_seen, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			it.Rule, it.Subject, nullInt(it.RepoID), it.Severity, it.Title, it.Detail, it.Hint, it.Fingerprint, now, now, nullInt(it.UserID)); err != nil {
 			return nil, err
 		}
 		fresh = append(fresh, it)
@@ -392,9 +393,15 @@ func (s *Server) runRules(ctx context.Context) {
 	}
 }
 
+// ownAttention: items about the user's own copies and devices, and those
+// about a repo they can see (its remotes, its CI).
+var ownAttention = `a.user_id = ? OR (a.user_id IS NULL AND a.subject LIKE 'repo:%' AND ` + repoVisibleSQL("a.repo_id") + `)`
+
 func (s *Server) openAttentionCount(ctx context.Context) int {
 	var n int
-	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM attention_items WHERE resolved_at IS NULL AND dismissed = 0 AND severity != 'info'`).Scan(&n)
+	own, args := scope(ctx, ownAttention)
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM attention_items a
+		WHERE a.resolved_at IS NULL AND a.dismissed = 0 AND a.severity != 'info'`+own, args...).Scan(&n)
 	return n
 }
 
@@ -408,31 +415,48 @@ type AttentionRow struct {
 	RepoSlug              string
 	FirstSeen             int64
 	Dismissed             bool
+	Owner                 string // whose it is, when not the viewer's
+	CanDismiss            bool
 }
 
 func (s *Server) attentionPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	showAll := r.URL.Query().Get("all") == "1"
-	q := `SELECT a.id, a.rule, a.severity, a.title, a.detail, a.hint, COALESCE(a.repo_id, 0), COALESCE(r.slug, ''), a.first_seen, a.dismissed
-		FROM attention_items a LEFT JOIN repos r ON r.id = a.repo_id WHERE a.resolved_at IS NULL`
+	q := `SELECT a.id, a.rule, a.severity, a.title, a.detail, a.hint, COALESCE(a.repo_id, 0), COALESCE(r.slug, ''), a.first_seen, a.dismissed,
+			COALESCE(a.user_id, 0), COALESCE(u.username, '')
+		FROM attention_items a LEFT JOIN repos r ON r.id = a.repo_id LEFT JOIN users u ON u.id = a.user_id WHERE a.resolved_at IS NULL`
+	own, args := scope(ctx, ownAttention)
+	q += own
 	if !showAll {
 		q += ` AND a.dismissed = 0`
 	}
-	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY CASE a.severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, a.first_seen`)
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY CASE a.severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, a.first_seen`, args...)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	defer rows.Close()
-	groups := map[string][]AttentionRow{}
+	me := viewer(ctx)
+	var all []AttentionRow
 	for rows.Next() {
 		var a AttentionRow
 		var dis int
-		if err := rows.Scan(&a.ID, &a.Rule, &a.Severity, &a.Title, &a.Detail, &a.Hint, &a.RepoID, &a.RepoSlug, &a.FirstSeen, &dis); err != nil {
+		var uid int64
+		if err := rows.Scan(&a.ID, &a.Rule, &a.Severity, &a.Title, &a.Detail, &a.Hint, &a.RepoID, &a.RepoSlug, &a.FirstSeen, &dis, &uid, &a.Owner); err != nil {
 			s.fail(w, err)
 			return
 		}
 		a.Dismissed = dis == 1
+		a.CanDismiss = me.Can(PermEveryone) || uid == me.ID
+		if uid == me.ID {
+			a.Owner = ""
+		}
+		all = append(all, a)
+	}
+	rows.Close()
+	groups := map[string][]AttentionRow{}
+	for _, a := range all {
+		a.CanDismiss = a.CanDismiss || a.Owner == "" && s.canManageRepo(ctx, a.RepoID)
 		groups[a.Severity] = append(groups[a.Severity], a)
 	}
 	s.render(w, r, "attention", "Attention", map[string]any{
@@ -442,6 +466,15 @@ func (s *Server) attentionPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) dismissAttention(w http.ResponseWriter, r *http.Request) {
 	undo := r.FormValue("undo") == "1"
+	// Dismissing hides an item for everyone who sees it, so members dismiss
+	// their own, and those of repos nobody else shares.
+	var uid, repoID int64
+	err := s.DB.QueryRowContext(r.Context(), `SELECT COALESCE(user_id, 0), COALESCE(repo_id, 0) FROM attention_items WHERE id = ?`,
+		r.PathValue("id")).Scan(&uid, &repoID)
+	if me := viewer(r.Context()); err != nil || !me.Can(PermEveryone) && uid != me.ID && (uid != 0 || !s.canManageRepo(r.Context(), repoID)) {
+		http.NotFound(w, r)
+		return
+	}
 	if _, err := s.DB.ExecContext(r.Context(), `UPDATE attention_items SET dismissed = ? WHERE id = ?`, boolInt(!undo), r.PathValue("id")); err != nil {
 		s.fail(w, err)
 		return

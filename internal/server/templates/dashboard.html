@@ -31,11 +31,11 @@
   {{range $r := .Repos}}
   <li class="repo sev-{{.Severity.Class}}">
     <div class="repo-head">
-      <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>
+      <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>{{if and .Org $.User.Team}} <span class="tag" title="Everyone in the organization can open it">org</span>{{end}}
       {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
       <span class="where small muted">
-        {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
-        {{- else}}forge only{{end -}}
+        {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Other}} data-other{{end}}{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
+        {{- else}}{{if .Forge}}forge only{{else}}no copies to show{{end}}{{end -}}
       </span>
       {{- with $.Data.Sort}}
       {{- if eq . "commit"}}{{with $r.LastCommit}}<span class="when small muted">committed {{age .}} ago</span>{{end}}

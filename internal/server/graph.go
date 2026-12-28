@@ -194,7 +194,7 @@ func graphWips(cos []*Checkout) []wipNode {
 		if stash > 0 {
 			text += fmt.Sprintf(" · %d stash%s", stash, plural(stash, "", "es"))
 		}
-		where := c.DeviceName + " " + c.Path
+		where := strings.TrimSpace(c.DeviceName + " " + c.Path)
 		at := c.LastAct
 		if at == 0 {
 			at = c.ObservedAt
@@ -260,27 +260,40 @@ func capGraph(g []proto.GraphCommit) []proto.GraphCommit {
 
 // repoGraph builds the commit graph of a repo from its copies' graphs,
 // labeled with the branches, remote-tracking refs and checked-out HEADs in
-// cos (the repo's checkouts). Returns nil when no copy sent a graph.
+// cos (the repo's checkouts, with withShared). Returns nil when no copy sent a graph.
 // It also holds older history read from a forge copy (fetch: reading more
 // from the forge first, as needed), so a repo only on forges has one too.
 // rows is how many rows to draw.
 func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, rows int, fetch bool) (*Graph, error) {
-	q, err := s.DB.QueryContext(ctx, `SELECT r.graph FROM repo_refs r
+	own, args := scope(ctx, ownDevice)
+	if me := viewer(ctx); me.seesShared() {
+		own, args = ` AND (d.user_id = ? OR (`+sharedSQL+`))`, []any{me.ID}
+	}
+	q, err := s.DB.QueryContext(ctx, `SELECT r.graph, COALESCE(d.user_id, 0) FROM repo_refs r
 		JOIN checkouts c ON c.device_id = r.device_id AND c.key = r.checkout_key
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
-		WHERE c.repo_id = ? AND c.status != 'deleted'`, repoID)
+		JOIN repos rp ON rp.id = c.repo_id
+		LEFT JOIN repo_sharing sh ON sh.repo_id = c.repo_id AND sh.user_id = d.user_id
+		WHERE c.repo_id = ? AND c.status != 'deleted'`+own, append([]any{repoID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	var graphs [][]proto.GraphCommit
 	for q.Next() {
 		var js string
-		if err := q.Scan(&js); err != nil {
+		var uid int64
+		if err := q.Scan(&js, &uid); err != nil {
 			q.Close()
 			return nil, err
 		}
 		var g []proto.GraphCommit
 		if json.Unmarshal([]byte(js), &g) == nil && len(g) > 0 {
+			// Others share the shape of their work, not what it says.
+			if me := viewer(ctx); me.seesShared() && uid != me.ID {
+				for i := range g {
+					g[i].Subject = ""
+				}
+			}
 			graphs = append(graphs, g)
 		}
 	}
@@ -343,6 +356,9 @@ func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel 
 			add(key{b.OID, b.Name, class}, c.DeviceName)
 		}
 		for _, r := range c.Remotes {
+			if c.Other {
+				break // which remotes others have isn't shown
+			}
 			for b, oid := range r.Heads {
 				add(key{oid, r.Name + "/" + b, "remote"}, "")
 				tracked[oid+"\x00"+b] = true

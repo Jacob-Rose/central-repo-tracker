@@ -3,6 +3,7 @@
 #
 # Put this file and a .env next to it, e.g. in /volume1/docker/repo-tracker:
 #   RT_IMAGE=ghcr.io/jacob-rose/repo-tracker:stable    (or git.example.lan/<you>/repo-tracker:stable)
+#   RT_ADMIN_USER=<your username>          (optional; default admin)
 #   RT_ADMIN_PASSWORD=<long password>
 services:
   rtd:
@@ -18,6 +19,7 @@ services:
     # single static binary with no shell in an isolated container.
     user: "0:0"
     environment:
+      RT_ADMIN_USER: ${RT_ADMIN_USER:-}
       RT_ADMIN_PASSWORD: ${RT_ADMIN_PASSWORD:-}
       # Any setting can be pinned here (overrides the UI):
       # RT_PUBLIC_URL: https://repos.example.lan
