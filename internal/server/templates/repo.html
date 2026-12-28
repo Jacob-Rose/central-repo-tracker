@@ -3,7 +3,8 @@
 <div class="repo-title">
   <h1>{{.Repo.Name}}</h1>
   {{if .Repo.Archived}}<span class="tag" title="archived here {{age .Repo.ArchivedAt}} ago, separately from any forge">archived</span>{{end}}
-  <details class="rename">
+  {{if and .Repo.Org $.User.Team}}<span class="tag" title="Everyone in the organization can open it">org</span>{{end}}
+  {{if .CanManage}}<details class="rename">
     <summary class="small muted">Rename</summary>
     <form class="inline" method="post" action="/repos/{{.Repo.Slug}}/rename">
       <input name="name" value="{{.Repo.Name}}" placeholder="{{.Repo.AutoName}}" aria-label="Project name" maxlength="200">
@@ -15,6 +16,7 @@
     {{if .Repo.Archived}}<input type="hidden" name="archive" value="0"><button class="small" title="Show it on the dashboard again">Unarchive</button>
     {{else}}<input type="hidden" name="archive" value="1"><button class="small" title="Hide it from the dashboard and stop its attention items. Separate from archiving on a forge.">Archive</button>{{end}}
   </form>
+  {{end}}
 </div>
 {{if .Repo.Forge}}
 <div class="card">
@@ -33,6 +35,57 @@
 <div class="card">
   <h2>CI</h2>
   <ul class="plain">{{range .CI}}<li><span class="badge {{if eq .Status "success"}}clean{{else if eq .Status "failure"}}alert{{else}}info{{end}}">{{.Status}}</span> {{.Branch}}{{if .Workflow}} · {{.Workflow}}{{end}}{{if .SHA}} @ {{short .SHA}}{{end}} {{if .URL}}<a href="{{.URL}}" rel="noreferrer">run</a>{{end}} <span class="muted">{{age .At}} ago</span></li>{{end}}</ul>
+</div>
+{{end}}
+
+{{if or .People .Share}}
+<div class="card" id="people">
+  <h2>People</h2>
+{{with .People}}
+  <div class="filters small">
+    <a href="?#people"{{if eq .Filter ""}} class="on"{{end}}>Everyone</a>
+    <a href="?people=work#people"{{if eq .Filter "work"}} class="on"{{end}}>With unfinished work</a>
+    <a href="?people=active#people"{{if eq .Filter "active"}} class="on"{{end}}>Active this week</a>
+  </div>
+  {{if .Groups}}<div class="sync-wrap"><table class="list people">
+    <thead><tr><th>Person</th><th>Device</th><th>Branch</th><th>Based on</th><th>Status</th><th>Last activity</th></tr></thead>
+    {{range $g := .Groups}}<tbody>
+    {{range $i, $r := .Rows}}<tr>
+      {{if eq $i 0}}<th scope="rowgroup" rowspan="{{len $g.Rows}}">{{$g.Name}}{{if $g.You}} <span class="small muted">you</span>{{end}}</th>{{end}}
+      <td>{{.Device}} <span class="small muted">{{.Name}}</span>{{if .Worktree}} <span class="tag">worktree</span>{{end}}{{if .Agent}} <span class="tag agent">{{.Agent}}</span>{{end}}{{if .Stale}} <span class="small muted">not seen lately</span>{{end}}{{with .Hidden}} <span class="tag" title="Other members don't see this copy">{{.}}</span>{{end}}</td>
+      <td><code>{{if .Detached}}detached @ {{.Head}}{{else}}{{.Branch}}{{end}}</code></td>
+      <td>{{with .Base}}<code>{{.Branch}}</code> <span class="small muted">@ {{short .OID}}, {{if .Behind}}{{.Behind}} behind{{else}}up to date{{end}}</span>{{else}}–{{end}}</td>
+      <td>{{template "badges" .}}</td>
+      <td class="nowrap">{{if .LastAct}}{{ago .LastAct}}{{else}}–{{end}}</td>
+    </tr>{{end}}
+    </tbody>{{end}}
+  </table></div>{{else}}<p class="muted">Nobody matches.</p>{{end}}
+  {{if .Hidden}}<p class="small muted">{{.Hidden}} other cop{{if eq .Hidden 1}}y{{else}}ies{{end}} not shown.</p>{{end}}
+  {{with .Branches}}
+  <details><summary>Branches in play <span class="muted">{{len .}}</span></summary>
+    <ul class="plain">{{range .}}<li><code>{{.Name}}</code> <span class="muted">{{join .Who ", "}}</span>{{if .Differs}} <span class="badge warn" title="Different people have this branch at different commits">different commits</span>{{end}}</li>{{end}}</ul>
+  </details>
+  {{end}}
+{{else}}
+  <p class="muted">{{if $.User.Personal}}You're looking at your own work. Tick <strong>Show people in org</strong> at the top for everyone's.{{else}}Nobody else who shares their work has a copy of this project.{{end}}</p>
+{{end}}
+{{with .Share}}
+  <form class="share small" method="post" action="/repos/{{.Slug}}/sharing" data-keep autocomplete="off">
+    {{if .Mine}}<label>Your copies here {{template "share-mine" .}}</label>{{end}}
+    {{if $.User.Can "repos"}}<label>This repo is {{template "share-org" .}}</label>{{end}}
+    <button class="small">Save</button>
+    <a class="muted" href="/sharing">All projects</a>
+  </form>
+  {{if and .Mine (not .Org) (not ($.User.Can "repos"))}}
+  <form class="share small" method="post" action="/repos/{{.Slug}}/request" autocomplete="off">
+    {{if eq .Request "pending"}}<span>You asked for this repo to be shared with the organization. An admin will answer.</span>
+    <input type="hidden" name="cancel" value="1"><button class="small">Withdraw</button>
+    {{else}}{{if eq .Request "declined"}}<span class="muted">An admin declined to share it with the organization.</span>{{end}}
+    <label>Share it with the organization? <input name="note" maxlength="300" placeholder="Note for the admin (optional)"></label>
+    <button class="small">{{if eq .Request "declined"}}Ask again{{else}}Ask an admin{{end}}</button>{{end}}
+  </form>
+  {{end}}
+{{end}}
 </div>
 {{end}}
 
@@ -94,12 +147,6 @@
 {{end}}
 {{end}}
 
-{{/* A commit graph point: (list row x y). */}}
-{{define "graph-point"}}{{$r := index . 0}}<circle class="lane-{{$r.Color}}{{if $r.Merge}} merge{{end}}{{if $r.Wip}} wip {{if working $r.ActAt}}is-working{{else}}is-idle{{end}}{{else if $r.Unpushed}} unpushed{{end}}"{{if $r.Wip}} data-act-at="{{$r.ActAt}}"{{end}} cx="{{index . 1}}" cy="{{index . 2}}" r="{{if $r.Merge}}3.5{{else}}4.5{{end}}" tabindex="0" data-tip="{{$r.Tip}}"/>{{end}}
-
-{{/* A label that shows whether its checkout is being worked on: (list class text actAt [title]). */}}
-{{define "activity"}}{{$at := index . 2}}<span class="{{index . 0}} {{if working $at}}is-working{{else}}is-idle{{end}}" data-act-at="{{$at}}"{{if gt (len .) 3}} title="{{index . 3}}"{{end}}>{{index . 1}} <span class="act">{{activity $at}}</span></span>{{end}}
-
 {{/* The commit graph card: the repo page's, and alone at /repos/{repo}/graph. */}}
 {{define "graph-card"}}
 {{if or .Graph .Agents}}
@@ -113,7 +160,7 @@
   </div>
   {{with .Agents}}
   <ul class="plain agents-here">
-    {{range .}}<li>{{template "activity" (list "ref ref-agent" .Tool .LastAct)}} on <strong>{{.Branch}}</strong> <span class="muted">· {{.Device}} <code class="small">{{.Path}}</code></span>
+    {{range .}}<li>{{template "activity" (list "ref ref-agent" .Tool .LastAct)}} on <strong>{{.Branch}}</strong> <span class="muted">· {{.Device}} {{with .Path}}<code class="small">{{.}}</code>{{end}}</span>
       {{if .Dirty}}<span class="badge warn">uncommitted</span>{{end}}{{if .Ahead}} <span class="badge info">{{.Ahead}} unpushed</span>{{end}}</li>{{end}}
   </ul>
   {{end}}
@@ -135,12 +182,7 @@
     {{template "graph-end" (list $ .)}}
   </div>
   <div class="graph graph-h" id="graph-h">
-    <svg class="graph-svg" width="{{.HWidth}}" height="{{.HHeight}}" viewBox="0 0 {{.HWidth}} {{.HHeight}}">
-      {{$tagY := .HTagY}}
-      {{range .Rows}}{{$r := .}}{{with .Tag}}<line class="htag-lead" x1="{{$r.HX}}" y1="{{$tagY}}" x2="{{$r.HX}}" y2="{{$r.HY}}"/><text class="htag htag-{{.Class}}{{if .ActAt}} {{if working .ActAt}}is-working{{else}}is-idle{{end}}{{end}}" x="{{$r.HX}}" y="{{$tagY}}" transform="rotate(-35 {{$r.HX}} {{$tagY}})">{{.Text}}</text>{{end}}{{end}}
-      {{range .HEdges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
-      {{range .Rows}}{{template "graph-point" (list . .HX .HY)}}{{end}}
-    </svg>
+    {{template "graph-timeline" .}}
     {{template "graph-end" (list $ .)}}
   </div>
   {{end}}

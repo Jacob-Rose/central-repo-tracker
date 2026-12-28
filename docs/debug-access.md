@@ -8,7 +8,7 @@ can't change anything.
 
 ## Create and revoke a token
 
-1. Sign in, open **Settings**, and find **Read-only access**.
+1. Sign in, open **Account** (your name, top right), and find **Read-only access**.
 2. Give the token a name (who or what it is for, e.g. `claude debugging`)
    and an expiry: 1, 7 or 30 days (the default), or never.
 3. **Create token**. The token (`rtr_…`) is shown **once**. Copy it then:
@@ -25,6 +25,11 @@ method and path. The token itself is never logged.
 
 ## What a token can and can't do
 
+A token sees what its owner sees ([multi-user.md](multi-user.md)). This page
+describes an **admin's** token. A member's gets `404` for `/settings`,
+`/api/v1/export*` and `/api/v1/logs`, and only their own devices, copies and
+forges elsewhere. No token opens `/account` or `/admin`.
+
 It **can** `GET`/`HEAD`:
 
 - every UI page: `/`, `/repos/{slug}`, `/devices`, `/agents`, `/attention`,
@@ -40,11 +45,10 @@ It **can't**:
   read token gets `403`, whatever the route, even alongside a session
   cookie. The admin routes only take a session anyway;
 - see secrets. No response contains forge tokens (`token_enc`), sessions,
-  enroll codes, API token hashes, device token hashes, the secret key, the
-  admin password, `webhook_secret`, `ci_token` or the ntfy topic URL. On the
+  enroll codes, API token hashes, device token hashes, the secret key,
+  passwords or their hashes, setup and reset links, `webhook_secret`, `ci_token` or the ntfy topic URL. On the
   settings page and in `/api/v1/status` these show as `set` or `not set`/`""`.
-  The settings page also hides the token list and the create form from a
-  token. The devices page never shows enroll codes to a token;
+  The devices page never shows enroll codes to a token;
 - change state. GET handlers never write; a test checks the database is
   unchanged after every GET route (only the token's last-used time moves).
   So a token's view of a commit graph shows only forge history the server
@@ -62,10 +66,10 @@ All `GET`, behind a session **or** `Authorization: Bearer rtr_…`.
 | Endpoint | What |
 | --- | --- |
 | `/api/v1/status` | Version, commit, uptime, Go version, offline mode; DB size, applied migrations, row count per table; every setting with its value and source (`default`/`db`/`env`; secrets masked); background jobs (rules, forge poll per account, compare with the budget used last run, backup, attention notify) with last start, duration, error and next due; forge accounts with their host aliases (no tokens); devices; number of open UI streams. |
-| `/api/v1/export[?repo=<id>]` | Every table except `sessions`, `enroll_codes` and `api_tokens`, as JSON. New tables appear without code changes. `checkouts.state` and `repo_refs.branches`/`remotes` are parsed. `checkout_events` covers the last 30 days. `attention_items` has open items plus items resolved in the last 30 days. `checkout_history` gives counts per checkout and level only. Secrets are masked. `?repo=` keeps only rows linked to that repo. |
+| `/api/v1/export[?repo=<id>]` | Every table except `sessions`, `enroll_codes`, `api_tokens`, `user_tokens` and `user_settings`, as JSON. New tables appear without code changes. `checkouts.state` and `repo_refs.branches`/`remotes` are parsed. `checkout_events` covers the last 30 days. `attention_items` has open items plus items resolved in the last 30 days. `checkout_history` gives counts per checkout and level only. Secrets are masked. `?repo=` keeps only rows linked to that repo. |
 | `/api/v1/repos/{id}/explain` | `{id}` is the repo id or its URL slug (`/repos/<slug>`). Why a repo looks the way it does: its identities (remote URLs, root commits); its checkouts per device with each one's remotes as reported (normalized), their canonical key after host aliases and case folding, the forge repo they resolve to, and which repo owns each URL identity; its forge repos; its open attention items; and its merge history. For an id that was merged away, `404` with `merged_into`. |
 | `/api/v1/logs?since=<unix>&level=<debug\|info\|warn\|error>&limit=<n>` | The newest log records (up to 5,000 are kept in memory), with time, level, message and attributes. The generated admin password is redacted from this copy. |
-| `/api/v1/export/db` | A sanitized SQLite copy (`rtd-sanitized-<date>.db`): made with `VACUUM INTO`, then sessions, enroll codes and API tokens deleted, device token hashes replaced by `scrubbed-<id>`, forge tokens emptied and secret settings blanked, then `VACUUM`ed again so deleted pages are gone from the file. |
+| `/api/v1/export/db` | A sanitized SQLite copy (`rtd-sanitized-<date>.db`): made with `VACUUM INTO`, then sessions, enroll codes, API tokens, setup links and users' notification settings deleted, password hashes emptied, device token hashes replaced by `scrubbed-<id>`, forge tokens emptied and secret settings blanked, then `VACUUM`ed again so deleted pages are gone from the file. |
 
 ### Merge log
 
@@ -112,7 +116,7 @@ checkout's `rtd` and runs it with:
 
 The branch's new migrations apply on top of the real data, which is the
 point: you see what the change does to the real state before it ships.
-Sign in at <http://127.0.0.1:18080> with password `local`.
+Sign in at <http://127.0.0.1:18080> as `admin` with password `local`.
 
 `RT_OFFLINE=1` makes no forge API calls: no polls, syncs or compares, and
 pages use the cached forge data in the copy. It also sends no

@@ -1,0 +1,24 @@
+{{define "content"}}
+<h1>Sharing</h1>
+<div class="card">
+  <p><strong>Personal</strong> repos are known only to the people who have them. <strong>Organization</strong> repos can be opened by everyone here, and people's copies of them are shared. Admins{{if $.User.Can "repos"}} (you){{end}} decide which are which{{if not ($.User.Can "repos")}}; you can ask them to share one you have{{end}}.</p>
+  <p>Either way you can choose for your own copies. Where they are shared, others see your device names, branches, and what is uncommitted, stashed or unpushed, in counts. They never see file names, paths or commit messages.</p>
+  <p class="small muted">Sharing a personal repo shows your copies only to others who have it too. A device marked private on <a href="/devices">Devices</a> is never shown. Admins see everything devices report.</p>
+</div>
+{{if .Data}}
+<form method="post" action="/sharing" data-keep autocomplete="off">
+  <div class="sync-wrap"><table class="list">
+    <thead><tr><th>Project</th>{{if $.User.Can "repos"}}<th>People</th>{{end}}<th>Repo</th><th>Your copies</th></tr></thead>
+    <tbody>
+    {{range .Data}}<tr>
+      <td><a href="/repos/{{.Slug}}">{{.Name}}</a></td>
+      {{if $.User.Can "repos"}}<td>{{.People}}</td>
+      <td>{{template "share-org" .}}</td>{{else}}<td>{{if .Org}}organization{{else}}personal <span class="small muted">{{if eq .Request "pending"}}asked to share{{else}}<a href="/repos/{{.Slug}}#people">ask to share</a>{{end}}</span>{{end}}</td>{{end}}
+      <td>{{if .Mine}}{{template "share-mine" .}}{{else}}<span class="muted">you have none</span>{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  <p><button>Save</button></p>
+</form>
+{{else}}<p class="muted">No projects yet.</p>{{end}}
+{{end}}

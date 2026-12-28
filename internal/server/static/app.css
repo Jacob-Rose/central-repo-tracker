@@ -219,3 +219,22 @@ details.owners form > p { margin: 0 0 0.5rem; }
   .ref-agent.is-working::before, .ref-wip.is-working::before, .graph-svg circle.wip.is-working { animation: none; }
 }
 .graph-svg { -webkit-tap-highlight-color: transparent; }
+
+/* Accounts and people */
+header .who { color: var(--muted); }
+header .who.on { color: var(--fg); }
+.narrow { max-width: 34rem; }
+label.check { display: flex; gap: 0.5rem; align-items: baseline; }
+label.check input { width: auto; margin: 0; flex: none; }
+.filters.small a { padding: 0.15rem 0.6rem; }
+#people .filters { margin-bottom: 0.6rem; }
+#people details { margin-top: 0.6rem; }
+.people th[scope=rowgroup] { vertical-align: top; }
+.share { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.8rem; }
+.share label { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
+.share select, td select { width: auto; margin: 0; }
+header .view { margin: 0; }
+header .view label.check { font-size: 0.85rem; color: var(--muted); }
+header nav .n { background: var(--accent); color: var(--card); border-radius: 999px; padding: 0 0.4rem; font-size: 0.78em; font-weight: 600; }
+.graph-mini .graph-head h2 { font-size: 1rem; }
+.share input { width: auto; margin: 0; min-width: 16rem; }

@@ -11,7 +11,7 @@
 #   logs [since]      print recent server logs (since: unix seconds; LEVEL=warn to filter)
 #   pull-db           save the sanitized database to ./debug/rtd.db
 #   replay            run this checkout's rtd on a copy of ./debug/rtd.db at
-#                     http://127.0.0.1:18080 (password "local", offline mode)
+#                     http://127.0.0.1:18080 (user "admin", password "local", offline mode)
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
@@ -19,7 +19,7 @@ mkdir -p debug
 
 need_server() {
 	: "${RT_URL:?set RT_URL to the server, e.g. https://repos.example.lan}"
-	: "${RT_READ_TOKEN:?set RT_READ_TOKEN to a read-only token (Settings → Read-only access)}"
+	: "${RT_READ_TOKEN:?set RT_READ_TOKEN to a read-only token (Account → Read-only access)}"
 }
 
 # get PATH [curl args…]: authenticated GET; the token goes in a header read
@@ -71,7 +71,7 @@ replay)
 	mkdir -p debug/replay
 	cp debug/rtd.db debug/replay/rtd.db
 	go build -o debug/rtd ./cmd/rtd
-	echo "replay: http://127.0.0.1:18080 (password: local), offline; Ctrl-C to stop"
+	echo "replay: http://127.0.0.1:18080 (admin / local), offline; Ctrl-C to stop"
 	RT_DATA=./debug/replay RT_LISTEN=127.0.0.1:18080 RT_OFFLINE=1 RT_ADMIN_PASSWORD=local \
 		RT_TAILSCALE_SOCKET=/nonexistent exec ./debug/rtd
 	;;

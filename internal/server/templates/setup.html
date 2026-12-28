@@ -1,0 +1,22 @@
+{{define "content"}}
+{{with .Data}}
+{{if .For}}
+<form class="login card" method="post">
+  <h1>{{if .Setup}}Welcome to repo-tracker{{else}}Choose a new password{{end}}</h1>
+  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  <p>Your username is <strong>{{.For.Username}}</strong>.</p>
+  <input type="hidden" name="username" value="{{.For.Username}}" autocomplete="username">
+  <label>Password <input type="password" name="password" minlength="{{.Min}}" required autofocus autocomplete="new-password">
+    <span class="small muted">At least {{.Min}} characters. A few unrelated words work well.</span></label>
+  <label>Same again <input type="password" name="again" required autocomplete="new-password"></label>
+  <button>Save and sign in</button>
+</form>
+{{else}}
+<div class="login card">
+  <h1>This link doesn't work</h1>
+  <p>It was already used, has expired, or was replaced by a newer one. Ask an admin for another.</p>
+  <p><a href="/login">Sign in</a></p>
+</div>
+{{end}}
+{{end}}
+{{end}}

@@ -19,20 +19,21 @@ behind. So "did I forget to commit that on the other machine?" has an answer.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 [Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·
-[Read-only debug access](docs/debug-access.md)
+[Read-only debug access](docs/debug-access.md) ·
+[User accounts](docs/multi-user.md)
 
 ## Quick start
 
 **Server** (Docker / Synology Container Manager, see [docs/synology.md](docs/synology.md)):
 
 ```sh
-RT_ADMIN_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
+RT_ADMIN_USER=you RT_ADMIN_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
 For auto-deploy, CI publishes an image on every push and the NAS pulls
 `:stable` on a schedule (`deploy/compose.nas.yml` + `deploy/nas-update.sh`).
 
-Open `http://<host>:8080`, log in, add forge tokens under **Forges**, and
+Open `http://<host>:8080`, log in as `you`, add forge tokens under **Forges**, and
 create an enrollment code under **Devices**.
 
 **Each machine:**

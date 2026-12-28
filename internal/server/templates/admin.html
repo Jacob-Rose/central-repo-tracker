@@ -1,0 +1,79 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Users</h1>
+<p class="small muted">Which repos are the organization's and which are personal is set on <a href="/sharing">Sharing</a>.</p>
+{{with .Error}}<p class="flash error" role="alert">{{.}}</p>{{end}}
+{{if .Link}}
+<div class="card">
+  <h2>{{.LinkTo}} was created</h2>
+  <p>Send them this link to choose a password. It works once, for 72 hours, and isn't shown again:</p>
+  <pre class="copy">{{.Link}}</pre>
+</div>
+{{end}}
+{{with .Requests}}
+<div class="card" id="requests">
+  <h2>Requests to share a repo <span class="muted">{{len .}}</span></h2>
+  <p class="small muted">Approving makes the repo the organization's: every member can open it, and people's copies of it are shared unless they chose otherwise.</p>
+  <table class="list">
+    <thead><tr><th>Repo</th><th>Asked by</th><th>Also has it</th><th></th></tr></thead>
+    <tbody>{{range .}}<tr>
+      <td><a href="/repos/{{.Slug}}">{{.Repo}}</a></td>
+      <td>{{.Who}} <span class="small muted">{{ago .At}}</span>{{with .Note}}<div class="small">{{.}}</div>{{end}}</td>
+      <td>{{or .Others "nobody"}}</td>
+      <td class="actions">
+        <form class="inline" method="post" action="/admin/requests/{{.ID}}"><input type="hidden" name="approve" value="1"><button class="small">Approve</button></form>
+        <form class="inline" method="post" action="/admin/requests/{{.ID}}"><button class="small">Decline</button></form>
+      </td></tr>{{end}}</tbody>
+  </table>
+</div>
+{{end}}
+<table class="list">
+  <thead><tr><th>User</th><th>Role</th><th>Devices</th><th>Last sign-in</th><th>Status</th></tr></thead>
+  <tbody>
+  {{range .Users}}<tr{{if .DisabledAt}} class="revoked"{{end}}>
+    <td><a href="/admin/users/{{.ID}}">{{.Label}}</a>{{if .DisplayName}} <span class="small muted">{{.Username}}</span>{{end}}</td>
+    <td>{{.Role}}</td>
+    <td>{{.Devices}}{{if .LastSeen}} <span class="small muted">last seen {{ago .LastSeen}}</span>{{end}}</td>
+    <td>{{if .LastLoginAt}}{{time .LastLoginAt}}{{else}}never{{end}}</td>
+    <td>{{.Status}}</td>
+  </tr>{{end}}
+  </tbody>
+</table>
+
+<form class="card narrow" method="post" action="/admin/users">
+  <h2>Add a user</h2>
+  <label>Username <input name="username" required pattern="[A-Za-z0-9._\-]{2,32}" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label>Name (optional) <input name="display_name" maxlength="60" autocomplete="off"></label>
+  <label>Role
+    <select name="role">
+      <option value="member">member: their own work, and the people on shared projects</option>
+      <option value="admin">admin: everything, including everyone's devices</option>
+    </select></label>
+  <p class="small muted">You get a link to send them; they choose the password.</p>
+  <button>Create user</button>
+</form>
+
+<details class="card" id="roles">
+  <summary>What each role can do</summary>
+  <p class="small muted">Everyone manages their own devices, copies, forge accounts, tokens and notifications. There can be any number of admins: open a user to make them one. The last admin who can sign in can't be demoted, disabled or deleted.</p>
+  <table class="list">
+    <thead><tr><th></th><th>Member</th><th>Admin</th></tr></thead>
+    <tbody>{{range .Permissions}}<tr><td>{{.What}}</td><td>{{if .Member}}✓{{else}}–{{end}}</td><td>{{if .Admin}}✓{{else}}–{{end}}</td></tr>{{end}}</tbody>
+  </table>
+</details>
+
+<h2 id="audit">Audit log</h2>
+<form class="search" method="get" action="/admin#audit">
+  <input name="who" value="{{.Who}}" placeholder="User or device" aria-label="User or device">
+  <input name="action" value="{{.Action}}" placeholder="Action, e.g. login.fail" aria-label="Action">
+  <button class="small">Filter</button>
+</form>
+<table class="list">
+  <thead><tr><th>When</th><th>By</th><th>Action</th><th>On</th><th>From</th></tr></thead>
+  <tbody>
+  {{range .Audit}}<tr><td class="nowrap">{{time .At}}</td><td>{{or .Actor "—"}}</td><td><code>{{.Action}}</code></td><td>{{.Target}}{{with .Detail}} <span class="small muted">{{.}}</span>{{end}}</td><td class="small muted">{{.IP}}</td></tr>
+  {{else}}<tr><td colspan="5" class="muted">Nothing recorded.</td></tr>{{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}

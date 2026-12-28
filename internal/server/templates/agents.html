@@ -5,6 +5,21 @@
   (<code>claude/…</code>, <code>codex/…</code>), commit trailers, and the optional git hooks (<code>rt hooks install</code>).
   Tag one by hand with <code>rt mark &lt;tool&gt;</code>.</p>
 {{if .Tools}}<p>{{range $t, $n := .Tools}}<span class="tag agent">{{$t}} {{$n}}</span> {{end}}</p>{{end}}
+{{if .Graphs}}
+<h2>At work now <span class="muted">{{len .Graphs}} repo{{if ne (len .Graphs) 1}}s{{end}}</span></h2>
+<p class="small muted">The newest commits of each repo with an agent active in the last 2 hours{{if $.User.Personal}}, yours only: tick <strong>Show people in org</strong> for everyone's{{end}}. Dashed points are uncommitted changes, hollow ones are on no remote yet. Hover or tap a point for details.</p>
+{{range .Graphs}}
+<div class="card graph-card graph-mini" data-active-for="{{activeFor}}">
+  <div class="graph-head"><h2><a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a></h2></div>
+  <ul class="plain agents-here">
+    {{range .Agents}}<li>{{template "activity" (list "ref ref-agent" .Tool .LastAct)}} on <strong>{{.Branch}}</strong> <span class="muted">· {{.Device}}</span>
+      {{if .Dirty}}<span class="badge warn">uncommitted</span>{{end}}{{if .Ahead}} <span class="badge info">{{.Ahead}} unpushed</span>{{end}}</li>{{end}}
+  </ul>
+  {{with .Graph}}<div class="graph graph-h">{{template "graph-timeline" .}}</div>{{end}}
+</div>
+{{end}}
+{{with .MoreGraphs}}<p class="small muted">{{.}} more repo{{if ne . 1}}s{{end}} with active agents, listed below.</p>{{end}}
+{{end}}
 {{if not (or .Total .ForgeOnly)}}<div class="card empty"><h2>No agent work found</h2><p class="muted">Nothing on any device looks like it was made by a coding agent.</p></div>{{end}}
 {{template "agentgroup" (list "Needs you" "Uncommitted, unpushed, or the worktree is gone with work in it." .NeedsYou)}}
 {{template "agentgroup" (list "Working now" "Activity in the last 2 hours." .Active)}}
@@ -33,7 +48,11 @@
 {{range $rows}}
 <div class="agent-row">
   <div class="small"><a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a></div>
-  {{template "checkout" .Checkout}}
+  {{if .Other}}<div class="co sev-{{.Severity.Class}}" data-other>
+    <div class="co-head"><strong>{{.DeviceName}}</strong> <span class="small muted">{{.Name}}</span> <span class="tag agent">{{.AgentTool}}</span>{{if eq .Kind "linked-worktree"}} <span class="tag">worktree</span>{{end}}</div>
+    <div class="co-line"><span class="br">{{if .Snap.Head.Detached}}detached @ {{short .Snap.Head.OID}}{{else}}{{.Branch}}{{end}}</span> {{template "badges" .}}</div>
+    {{if .LastAct}}<div class="co-line muted small">last activity {{ago .LastAct}}</div>{{end}}
+  </div>{{else}}{{template "checkout" .Checkout}}{{end}}
 </div>
 {{end}}
 {{end}}

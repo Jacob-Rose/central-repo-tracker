@@ -39,7 +39,10 @@ type debugFixture struct {
 
 func newDebugFixture(t *testing.T) *debugFixture {
 	h := newHarness(t)
-	h.srv.AdminPassword = "admin-password-5b1f0c"
+	const adminPW = "admin-password-5b1f0c"
+	if err := setPassword(context.Background(), h.srv.DB, 1, hashPassword(adminPW), false); err != nil {
+		t.Fatal(err)
+	}
 	h.srv.SecretKey = []byte("secret-key-9d2e4a7c")
 	ctx := context.Background()
 	f := &debugFixture{h: h, secrets: map[string]string{}}
@@ -58,13 +61,20 @@ func newDebugFixture(t *testing.T) *debugFixture {
 		}
 		f.secrets[k] = v
 	}
+	f.secrets["user ntfy_url"] = "https://ntfy.example/topic-user-88aa"
+	if err := setUserSetting(ctx, h.srv.DB, 1, "ntfy_url", f.secrets["user ntfy_url"]); err != nil {
+		t.Fatal(err)
+	}
+	var pwHash string
+	h.srv.DB.QueryRow(`SELECT password_hash FROM users WHERE id = 1`).Scan(&pwHash)
+	f.secrets["password hash"] = pwHash
 	accID := h.addForge(t, "github", "https://github.example", "forge-token-e81f")
 	var enc []byte
 	h.srv.DB.QueryRow(`SELECT token_enc FROM forge_accounts WHERE id = ?`, accID).Scan(&enc)
 	f.secrets["token_enc hex"] = hex.EncodeToString(enc)
 	f.secrets["token_enc base64"] = base64.StdEncoding.EncodeToString(enc)
 	f.secrets["forge token"] = "forge-token-e81f"
-	f.secrets["admin password"] = h.srv.AdminPassword
+	f.secrets["admin password"] = adminPW
 	f.secrets["secret key"] = string(h.srv.SecretKey)
 	var devHash string
 	h.srv.DB.QueryRow(`SELECT token_hash FROM devices LIMIT 1`).Scan(&devHash)
@@ -77,7 +87,7 @@ func newDebugFixture(t *testing.T) *debugFixture {
 
 	jar, _ := cookiejar.New(nil)
 	f.web = &http.Client{Jar: jar}
-	if resp, err := f.web.PostForm(h.http.URL+"/login", url.Values{"password": {h.srv.AdminPassword}}); err != nil {
+	if resp, err := f.web.PostForm(h.http.URL+"/login", url.Values{"username": {"admin"}, "password": {adminPW}}); err != nil {
 		t.Fatal(err)
 	} else {
 		resp.Body.Close()
@@ -86,8 +96,8 @@ func newDebugFixture(t *testing.T) *debugFixture {
 	h.srv.DB.QueryRow(`SELECT token_hash FROM sessions LIMIT 1`).Scan(&sessHash)
 	f.secrets["session hash"] = sessHash
 
-	// Create the read token the way a user does: Settings → Create token.
-	resp, err := f.web.PostForm(h.http.URL+"/settings/tokens", url.Values{"name": {"claude debugging"}, "expires": {"7"}})
+	// Create the read token the way a user does: Account → Create token.
+	resp, err := f.web.PostForm(h.http.URL+"/account/tokens", url.Values{"name": {"claude debugging"}, "expires": {"7"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +260,7 @@ func TestReadTokenRevokeAndExpiry(t *testing.T) {
 		t.Fatalf("fresh token: %d", resp.StatusCode)
 	}
 	// Revoke through the UI.
-	resp, err := f.web.PostForm(f.h.http.URL+"/settings/tokens/"+itoa(f.tokenID)+"/revoke", nil)
+	resp, err := f.web.PostForm(f.h.http.URL+"/account/tokens/"+itoa(f.tokenID)+"/revoke", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +273,7 @@ func TestReadTokenRevokeAndExpiry(t *testing.T) {
 	}
 	// Expired.
 	tok := readTokenPrefix + randomToken(32)
-	f.h.srv.DB.Exec(`INSERT INTO api_tokens (name, token_hash, scope, created_at, expires_at) VALUES ('x', ?, 'read', 0, ?)`,
+	f.h.srv.DB.Exec(`INSERT INTO api_tokens (name, token_hash, scope, created_at, expires_at, user_id) VALUES ('x', ?, 'read', 0, ?, 1)`,
 		hashToken(tok), time.Now().Add(time.Hour).Unix())
 	if resp, _ := f.do(t, "GET", "/api/v1/status", tok); resp.StatusCode != 200 {
 		t.Fatalf("valid token: %d", resp.StatusCode)
@@ -301,7 +311,7 @@ func TestReadTokenSeesNoSecrets(t *testing.T) {
 	}
 	// The settings page shows secrets as set, and no token list or form.
 	_, page := f.do(t, "GET", "/settings", f.token)
-	for _, bad := range []string{"/settings/tokens", "claude debugging", "Create token"} {
+	for _, bad := range []string{"/account/tokens", "claude debugging", "Create token"} {
 		if bytes.Contains(page, []byte(bad)) {
 			t.Errorf("read-only settings page shows %q", bad)
 		}
@@ -310,8 +320,8 @@ func TestReadTokenSeesNoSecrets(t *testing.T) {
 		t.Errorf("secrets not shown as set")
 	}
 	// The admin still sees them.
-	if !strings.Contains(f.h.get(f.web, "/settings"), "claude debugging") {
-		t.Errorf("admin settings page lacks the token list")
+	if !strings.Contains(f.h.get(f.web, "/account"), "claude debugging") {
+		t.Errorf("account page lacks the token list")
 	}
 	// Status reports secrets as set, from the db.
 	_, b := f.do(t, "GET", "/api/v1/status", f.token)
@@ -359,6 +369,9 @@ func TestExportDBSanitized(t *testing.T) {
 		`SELECT COUNT(*) FROM forge_accounts WHERE length(token_enc) > 0`:                                 0,
 		`SELECT COUNT(*) FROM devices WHERE token_hash NOT LIKE 'scrubbed-%'`:                             0,
 		`SELECT COUNT(*) FROM settings WHERE k IN ('webhook_secret', 'ci_token', 'ntfy_url') AND v != ''`: 0,
+		`SELECT COUNT(*) FROM users WHERE password_hash != ''`:                                            0,
+		`SELECT COUNT(*) FROM user_tokens`:                                                                0,
+		`SELECT COUNT(*) FROM user_settings`:                                                              0,
 		`SELECT COUNT(*) FROM checkouts`:                                                                  1,
 	} {
 		var n int
@@ -377,6 +390,9 @@ func TestExportDBSanitized(t *testing.T) {
 	if _, err := Migrate(context.Background(), rdb); err != nil {
 		t.Fatal(err)
 	}
+	if name, err := SetInitialAdminPassword(context.Background(), rdb, "", "local"); err != nil || name != "admin" {
+		t.Fatalf("replay password: %q %v", name, err)
+	}
 }
 
 // Security 4: GET handlers change nothing (beyond the token's last-used
@@ -389,7 +405,7 @@ func TestReadTokenGETsChangeNothing(t *testing.T) {
 		tok  string
 		cl   *http.Client
 	}{{"token", f.token, nil}, {"session", "", f.web}} {
-		for _, p := range append(f.getRoutes(), "/login", "/healthz", "/version") {
+		for _, p := range append(f.getRoutes(), "/login", "/healthz", "/version", "/setup/x") {
 			if c.cl != nil {
 				f.h.get(c.cl, p)
 			} else {
@@ -464,7 +480,7 @@ func TestExportGenericAndFiltered(t *testing.T) {
 			t.Errorf("export lacks %s", want)
 		}
 	}
-	for _, deny := range []string{"sessions", "enroll_codes", "api_tokens"} {
+	for _, deny := range []string{"sessions", "enroll_codes", "api_tokens", "user_tokens", "user_settings"} {
 		if _, ok := out.Tables[deny]; ok {
 			t.Errorf("export has %s", deny)
 		}

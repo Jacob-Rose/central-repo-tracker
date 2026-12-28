@@ -32,7 +32,7 @@ func OpenDB(dataDir string) (*sql.DB, error) {
 		return nil, err
 	}
 	// A handful of connections: WAL readers run concurrently, writers queue on
-	// busy_timeout. Plenty for one user on a NAS.
+	// busy_timeout. Plenty for a team on a NAS.
 	db.SetMaxOpenConns(4)
 	db.SetConnMaxIdleTime(5 * time.Minute)
 	if err := db.Ping(); err != nil {
@@ -110,6 +110,20 @@ func SettingsFromEnv(ctx context.Context, db *sql.DB, getenv func(string) string
 	for k := range settingDefaults {
 		if v := getenv("RT_" + strings.ToUpper(k)); v != "" {
 			if err := setSetting(ctx, db, k, v); err != nil {
+				return set, err
+			}
+			set = append(set, k)
+		}
+	}
+	// Notification settings belong to a user: the environment's are the
+	// first admin's.
+	for k := range userSettingDefaults {
+		if v := getenv("RT_" + strings.ToUpper(k)); v != "" {
+			var id int64
+			if err := db.QueryRowContext(ctx, `SELECT COALESCE(`+firstAdminSQL+`, 0)`).Scan(&id); err != nil {
+				return set, err
+			}
+			if err := setUserSetting(ctx, db, id, k, v); err != nil {
 				return set, err
 			}
 			set = append(set, k)

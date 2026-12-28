@@ -12,14 +12,44 @@ import (
 
 var sevRank = map[string]int{"info": 0, "warn": 1, "alert": 2}
 
-// notify pushes newly opened attention items to ntfy (if configured). It runs
-// in the background and never blocks rule evaluation.
+// notify pushes newly opened attention items to each user who set up ntfy:
+// those about their own copies and devices, and those about a repo in their
+// space. Admins can ask for everyone's. It runs in the background and never
+// blocks rule evaluation.
 func (s *Server) notify(ctx context.Context, items []Item) {
-	url := s.setting(ctx, "ntfy_url")
-	if url == "" || s.Offline {
+	if s.Offline {
 		return
 	}
-	min := sevRank[s.setting(ctx, "notify_min")]
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+userCols+`, n.v FROM users u
+		JOIN user_settings n ON n.user_id = u.id AND n.k = 'ntfy_url' AND n.v != '' WHERE u.disabled_at IS NULL`)
+	if err != nil {
+		s.Log.Error("notify", "err", err)
+		return
+	}
+	urls := map[*User]string{}
+	for rows.Next() {
+		var url string
+		if u, err := scanUser(rows, &url); err == nil {
+			urls[u] = url
+		}
+	}
+	rows.Close()
+	for u, url := range urls {
+		all := u.Can(PermEveryone) && s.userSetting(ctx, u.ID, "notify_all") == "1"
+		var mine []Item
+		for _, it := range items {
+			if all || it.UserID == u.ID || it.UserID == 0 && s.repoVisibleTo(ctx, u.ID, it.RepoID) {
+				mine = append(mine, it)
+			}
+		}
+		s.push(ctx, url, s.userSetting(ctx, u.ID, "notify_min"), "/attention", mine)
+	}
+}
+
+// push sends the items of at least severity minSev to an ntfy topic, with a
+// link to page.
+func (s *Server) push(ctx context.Context, url, minSev, page string, items []Item) {
+	min := sevRank[minSev]
 	var send []Item
 	for _, it := range items {
 		if sevRank[it.Severity] >= min {
@@ -70,7 +100,7 @@ func (s *Server) notify(ctx context.Context, items []Item) {
 		req.Header.Set("Priority", prio)
 		req.Header.Set("Tags", "git")
 		if click != "" {
-			req.Header.Set("Click", strings.TrimSuffix(click, "/")+"/attention")
+			req.Header.Set("Click", strings.TrimSuffix(click, "/")+page)
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {

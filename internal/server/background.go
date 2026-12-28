@@ -13,6 +13,7 @@ type ForgeRepo struct {
 	Host, FullName, URL, DefaultBranch string
 	Private, Archived, Fork, Mirror    bool
 	PushedAt                           int64
+	own                                bool // from a user's account, not an org-wide one
 }
 
 func hintAll() proto.Hint { return proto.Hint{All: true} }
