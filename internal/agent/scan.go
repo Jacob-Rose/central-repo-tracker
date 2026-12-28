@@ -167,26 +167,36 @@ func queueVanished(ctx context.Context, st *Store, d Discovery) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Parents that are here, or away on a drive: their worktrees stay.
-	keep := map[string]bool{}
+	overrides, err := st.Overrides()
+	if err != nil {
+		return 0, err
+	}
 	pathOf := map[string]string{}
 	for _, row := range rows {
-		if row.Status == "offline" || found[row.Path] {
+		pathOf[row.Key] = row.Path
+	}
+	// Unreadable isn't gone: a folder this process may not read (macOS
+	// privacy protection, permissions) keeps its checkouts as they were, for
+	// as long as the user tracks it.
+	denied := map[string]bool{}
+	// Parents that are here, unreadable, or away on a drive: their worktrees stay.
+	keep := map[string]bool{}
+	for _, row := range rows {
+		if !found[row.Path] {
+			_, err := os.Stat(row.Path)
+			denied[row.Key] = IsDenied(err) || deniedUnder(row.Path, d.Denied)
+		}
+		if row.Status == "offline" || found[row.Path] ||
+			denied[row.Key] && tracked(row.Path, pathOf[parentOf(row)], roots, overrides) {
 			keep[row.Key] = true
 		}
-		pathOf[row.Key] = row.Path
 	}
 	n := 0
 	for _, row := range rows {
 		if found[row.Path] {
 			continue
 		}
-		// Unreadable isn't gone: a folder this process may not read (macOS
-		// privacy protection, permissions) keeps its checkouts as they were.
-		if deniedUnder(row.Path, d.Denied) {
-			continue
-		}
-		if _, err := os.Stat(row.Path); IsDenied(err) {
+		if denied[row.Key] && keep[row.Key] {
 			continue
 		}
 		reason := proto.TombDeleted
@@ -195,7 +205,7 @@ func queueVanished(ctx context.Context, st *Store, d Discovery) (int, error) {
 				reason = proto.TombVolumeOffline
 			}
 		}
-		if _, err := os.Stat(row.Path); err == nil {
+		if _, err := os.Stat(row.Path); err == nil && !denied[row.Key] {
 			// Still on disk, but not found. Withdrawn only when nothing
 			// reaches it any more: no root covers it (removed, or turned
 			// off), and for a linked worktree, its main is gone too.
@@ -265,6 +275,18 @@ func deniedUnder(p string, denied []string) bool {
 	for _, dir := range denied {
 		if under(p, dir) {
 			return true
+		}
+	}
+	return false
+}
+
+// tracked reports whether the user still tracks a checkout that can't be read:
+// a root covers it (or its main checkout, for a linked worktree) and privacy
+// isn't off for it.
+func tracked(p, mainPath string, roots []Root, overrides map[string]proto.PrivacyLevel) bool {
+	for _, r := range roots {
+		if r.Privacy != proto.PrivacyOff && (under(p, r.Path) || mainPath != "" && under(mainPath, r.Path)) {
+			return LevelFor(p, r, overrides) != proto.PrivacyOff
 		}
 	}
 	return false
