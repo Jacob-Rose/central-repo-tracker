@@ -226,6 +226,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		if len(rp.Pulls)+rp.MorePulls > 0 {
 			counts["pulls"]++
 		}
+		if rp.Issues > 0 {
+			counts["issues"]++
+		}
 		if q != "" && !strings.Contains(strings.ToLower(rp.Name), q) {
 			continue
 		}
@@ -238,6 +241,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 			}
 		case "pulls":
 			if len(rp.Pulls)+rp.MorePulls == 0 {
+				continue
+			}
+		case "issues":
+			if rp.Issues == 0 {
 				continue
 			}
 		case "local":
@@ -300,6 +307,17 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	issues, err := s.loadIssues(ctx)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	for _, i := range issues {
+		if i.RepoID == id {
+			repo.Issues++
+			repo.MyIssues += boolInt(i.ForMe)
+		}
 	}
 	ci, _ := s.repoCI(ctx, id)
 	var sync *RemoteSync

@@ -66,7 +66,7 @@ Anything else answers 404, not 403, so names don't leak.
 | Their own copies, devices, branches, history | everything |
 | Other people's copies | on the dashboard, in People, the commit graph and Agent work, if their copies of that repo are [shared](#personal-and-organization-repos) and the device isn't private |
 | Other people's paths, file names, commit messages | never |
-| Data from other people's forge accounts (tips, history, pull requests) | never; only their own and org-wide accounts |
+| Data from other people's forge accounts (tips, history, pull requests, issues) | never; only their own and org-wide accounts |
 | Attention items about the repo (remotes diverged, CI failing) | yes; these can name the project's remotes |
 | Attention items about other people's copies or devices | no |
 | Rename, archive, dismiss a repo's items | only a personal repo nobody else has; otherwise admins, since it changes what everyone sees |
@@ -84,6 +84,7 @@ first, and remembered per user (`users.org_view`).
 | Commit graph | your copies | also others' shared copies: branches, agents and states, without commit messages |
 | Agent work | your agents | everyone's who shares, with a commit graph for each repo that has an agent active in the last 2 hours |
 | Pull requests | in your repos (yours, or your own forge accounts list them), and any you wrote or are asked to review | also those org-wide forge accounts list |
+| Issues | the same, with assigned instead of asked to review | also those org-wide forge accounts list |
 | Dashboard | repos you have, or your own forge accounts list; your copies | also organization repos, those of org-wide forge accounts, and others' shared copies as `user/device` |
 | Repo page | your copies | also People |
 | Devices, attention, forges | yours | the same for members; everyone's for admins |
@@ -150,6 +151,15 @@ accounts, so someone without one has no first two groups. For members to
 see the pull requests of organization repos, they connect their own account
 or an admin adds one **for everyone**. Requests to a team are shown but don't
 count as yours: the tracker doesn't know who is in it.
+
+## Issues
+
+`/issues` lists the open ones, read like pull requests and shown to the same
+people: assigned to you, opened by you, and others, with a filter by repo or
+text. The repos list and a repo's page say how many it has. Nothing is written
+to a forge: a title opens the issue there. A token from before this
+needs *Issues* (GitHub fine-grained) or *issue* (Gitea/Forgejo) read access
+added; until then the page names the hosts it can't read.
 
 ## Personal and organization repos
 

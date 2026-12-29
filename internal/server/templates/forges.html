@@ -52,7 +52,7 @@
   <input type="hidden" name="kind" value="github">
   <label>Personal access token
     <input name="token" type="password" required autocomplete="off">
-    <span class="small muted">Fine-grained token with read-only <em>Metadata</em>, <em>Contents</em> and <em>Pull requests</em> on all repositories (or a classic token with <code>repo</code>). Stored encrypted.</span>
+    <span class="small muted">Fine-grained token with read-only <em>Metadata</em>, <em>Contents</em>, <em>Pull requests</em> and <em>Issues</em> on all repositories (or a classic token with <code>repo</code>). Stored encrypted.</span>
   </label>
   <label>GitHub Enterprise URL (optional)
     <input name="base_url" type="url" placeholder="https://github.com">
@@ -66,7 +66,7 @@
   <label>Server URL <input name="base_url" type="url" placeholder="https://git.example.com" required></label>
   <label>Access token
     <input name="token" type="password" required autocomplete="off">
-    <span class="small muted">Settings → Applications → token with read access to <em>repository</em>, <em>user</em> and <em>organization</em>.</span>
+    <span class="small muted">Settings → Applications → token with read access to <em>repository</em>, <em>issue</em>, <em>user</em> and <em>organization</em>.</span>
   </label>
   {{if $.User.Can "forges"}}<label class="check"><input type="checkbox" name="org" value="1"> <span>For everyone: every user sees the repos it lists</span></label>{{end}}
   <button>Connect</button>

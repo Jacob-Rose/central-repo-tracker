@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,7 @@ type giteaRepo struct {
 	UpdatedAt      string `json:"updated_at"`
 	Empty          bool   `json:"empty"`
 	OpenPulls      int    `json:"open_pr_counter"`
+	OpenIssues     int    `json:"open_issues_count"`
 }
 
 // ListRepos returns the user's own repos plus repos of orgs they belong to.
@@ -53,7 +55,7 @@ func (g *Gitea) ListRepos(ctx context.Context) ([]Repo, error) {
 			repo := Repo{
 				FullName: r.FullName, HTMLURL: r.HTMLURL, CloneURL: r.CloneURL, SSHURL: r.SSHURL,
 				DefaultBranch: r.DefaultBranch, Description: r.Description, Private: r.Private,
-				Archived: r.Archived, Fork: r.Fork, Mirror: r.Mirror, OriginalURL: r.OriginalURL, PushedAt: parseTime(r.UpdatedAt), OpenPulls: r.OpenPulls,
+				Archived: r.Archived, Fork: r.Fork, Mirror: r.Mirror, OriginalURL: r.OriginalURL, PushedAt: parseTime(r.UpdatedAt), OpenPulls: r.OpenPulls, OpenIssues: r.OpenIssues,
 			}
 			if r.Mirror {
 				repo.MirrorInterval, _ = time.ParseDuration(r.MirrorInterval)
@@ -83,10 +85,14 @@ func (g *Gitea) ListRepos(ctx context.Context) ([]Repo, error) {
 }
 
 func pages[T any](ctx context.Context, c *client, path string) ([]T, error) {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
 	var all []T
 	for p := 1; p < 1000; p++ {
 		var page []T
-		if _, err := c.get(ctx, fmt.Sprintf("%s?limit=%d&page=%d", path, giteaPage, p), &page); err != nil {
+		if _, err := c.get(ctx, fmt.Sprintf("%s%slimit=%d&page=%d", path, sep, giteaPage, p), &page); err != nil {
 			return nil, err
 		}
 		all = append(all, page...)

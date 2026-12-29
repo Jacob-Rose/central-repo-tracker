@@ -48,7 +48,7 @@ func (g *GitHub) ListRepos(ctx context.Context) ([]Repo, error) {
 			out = append(out, Repo{
 				FullName: r.FullName, HTMLURL: r.HTMLURL, CloneURL: r.CloneURL, SSHURL: r.SSHURL,
 				DefaultBranch: r.DefaultBranch, Description: r.Description, Private: r.Private,
-				Archived: r.Archived, Fork: r.Fork, PushedAt: parseTime(r.PushedAt), OpenPulls: r.OpenIssues,
+				Archived: r.Archived, Fork: r.Fork, PushedAt: parseTime(r.PushedAt), OpenPulls: r.OpenIssues, OpenIssues: r.OpenIssues,
 			})
 		}
 		next = ""

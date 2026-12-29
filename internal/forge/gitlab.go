@@ -49,7 +49,7 @@ func (g *GitLab) ListRepos(ctx context.Context) ([]Repo, error) {
 			r := Repo{
 				FullName: p.PathWithNamespace, HTMLURL: p.WebURL, CloneURL: p.HTTPURL, SSHURL: p.SSHURL,
 				DefaultBranch: p.DefaultBranch, Description: p.Description, Private: p.Visibility != "public",
-				Archived: p.Archived, Fork: p.ForkedFrom != nil, Mirror: p.Mirror, PushedAt: parseTime(p.LastActivityAt), OpenPulls: -1,
+				Archived: p.Archived, Fork: p.ForkedFrom != nil, Mirror: p.Mirror, PushedAt: parseTime(p.LastActivityAt), OpenPulls: -1, OpenIssues: -1, // its count leaves out confidential ones
 			}
 			if p.Mirror {
 				r.OriginalURL = p.ImportURL

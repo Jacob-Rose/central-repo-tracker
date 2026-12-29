@@ -100,6 +100,14 @@ func (s *Server) refreshPulls(ctx context.Context, f forge.Forge, frID int64, fu
 
 // refreshPullsOf does so for forge repos a webhook named.
 func (s *Server) refreshPullsOf(ctx context.Context, ids []int64) {
+	s.refreshHooked(ctx, "pull requests", ids, func(ctx context.Context, f forge.Forge, id int64, name string, pushedAt int64) error {
+		return errors.Join(s.refreshPulls(ctx, f, id, name), s.refreshMerges(ctx, f, id, name, pushedAt))
+	})
+}
+
+// refreshHooked reads something again of forge repos a webhook named.
+func (s *Server) refreshHooked(ctx context.Context, what string, ids []int64,
+	refresh func(ctx context.Context, f forge.Forge, id int64, name string, pushedAt int64) error) {
 	if s.Offline {
 		return
 	}
@@ -117,11 +125,11 @@ func (s *Server) refreshPullsOf(ctx context.Context, ids []int64) {
 		if err == nil {
 			var f forge.Forge
 			if f, _, err = s.forgeClient(ctx, acc); err == nil {
-				err = errors.Join(s.refreshPulls(ctx, f, id, name), s.refreshMerges(ctx, f, id, name, pushedAt))
+				err = refresh(ctx, f, id, name, pushedAt)
 			}
 		}
 		if err != nil {
-			s.Log.Warn("pull requests", "repo", name, "err", err)
+			s.Log.Warn(what, "repo", name, "err", err)
 		}
 	}
 	s.Hub.NotifyUI()
@@ -168,36 +176,47 @@ func (p *pullRow) State() Badge {
 	return Badge{Text: "open", Class: "info"}
 }
 
+func loginKey(host, name string) string { return host + "\x00" + strings.ToLower(name) }
+
+// forgeLogins is who the viewer is: their id (0: nobody), whether they look
+// at their own work only, and their usernames on the forges, by loginKey.
+func (s *Server) forgeLogins(ctx context.Context) (uid int64, personal bool, me map[string]bool, err error) {
+	if u := viewer(ctx); u != nil {
+		uid, personal = u.ID, u.Personal
+	}
+	me = map[string]bool{}
+	rows, err := s.DB.QueryContext(ctx, `SELECT host, username FROM forge_accounts WHERE user_id = ?`, uid)
+	if err != nil {
+		return uid, personal, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h, n string
+		if err := rows.Scan(&h, &n); err != nil {
+			return uid, personal, nil, err
+		}
+		me[loginKey(h, n)] = true
+	}
+	return uid, personal, me, rows.Err()
+}
+
+// ownRepoSQL is whether a forge repo (fr, of account a) is the viewer's own:
+// their account lists it or they have a copy. Takes their id twice.
+const ownRepoSQL = `a.user_id IS ? OR EXISTS (SELECT 1 FROM checkouts c JOIN devices d ON d.id = c.device_id
+				WHERE c.repo_id = fr.repo_id AND c.status != 'deleted' AND d.revoked_at IS NULL AND d.user_id = ?)`
+
 // loadPulls lists the open pull requests the viewer sees, the last updated
 // first. In the personal view those are of their own repos and the ones they
 // wrote or are asked to review; in the organization view, all they may see.
 func (s *Server) loadPulls(ctx context.Context) ([]*pullRow, error) {
-	var uid int64
-	personal := false
-	if u := viewer(ctx); u != nil {
-		uid, personal = u.ID, u.Personal
-	}
-	// Who the viewer is on each forge.
-	me := map[string]bool{}
-	arows, err := s.DB.QueryContext(ctx, `SELECT host, username FROM forge_accounts WHERE user_id = ?`, uid)
+	uid, personal, me, err := s.forgeLogins(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for arows.Next() {
-		var h, n string
-		if err := arows.Scan(&h, &n); err != nil {
-			arows.Close()
-			return nil, err
-		}
-		me[h+"\x00"+strings.ToLower(n)] = true
-	}
-	arows.Close()
-
 	own, args := scope(ctx, ownForge)
 	rows, err := s.DB.QueryContext(ctx, `SELECT p.number, p.title, p.url, p.author, p.head, p.base, p.fork, p.draft, p.reviewers, p.review,
 			p.created_at, p.updated_at, COALESCE(fr.repo_id, 0), fr.full_name, a.host,
-			a.user_id IS ? OR EXISTS (SELECT 1 FROM checkouts c JOIN devices d ON d.id = c.device_id
-				WHERE c.repo_id = fr.repo_id AND c.status != 'deleted' AND d.revoked_at IS NULL AND d.user_id = ?)
+			`+ownRepoSQL+`
 		FROM forge_pulls p JOIN forge_repos fr ON fr.id = p.forge_repo_id JOIN forge_accounts a ON a.id = fr.account_id
 		LEFT JOIN repos r ON r.id = fr.repo_id
 		WHERE fr.archived = 0 AND COALESCE(r.archived_at, 0) = 0`+own, append([]any{uid, uid}, args...)...)
@@ -215,7 +234,7 @@ func (s *Server) loadPulls(ctx context.Context) ([]*pullRow, error) {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(names), &p.Reviewers)
-		is := func(name string) bool { return me[p.Host+"\x00"+strings.ToLower(name)] }
+		is := func(name string) bool { return me[loginKey(p.Host, name)] }
 		p.ByMe = is(p.Author)
 		p.ForMe = !p.ByMe && slices.ContainsFunc(p.Reviewers, is)
 		// Two people's accounts can list the same one; keep the newer.
@@ -306,26 +325,34 @@ func (s *Server) pullsPage(w http.ResponseWriter, r *http.Request) {
 			d.Others = append(d.Others, p)
 		}
 	}
-	own, args := scope(ctx, ownForge)
-	rows, err := s.DB.QueryContext(ctx, `SELECT a.host, a.kind != 'git',
-			EXISTS (SELECT 1 FROM forge_repos fr WHERE fr.account_id = a.id AND fr.pulls_error != '')
-		FROM forge_accounts a WHERE 1=1`+own+` ORDER BY a.host`, args...)
-	if err != nil {
+	if d.Accounts, d.Blocked, err = s.forgesReading(ctx, "pulls_error"); err != nil {
 		s.fail(w, err)
 		return
+	}
+	s.render(w, r, "pulls", "Pull requests", d)
+}
+
+// forgesReading counts the viewer's forge accounts that have more than git,
+// and lists the hosts where errCol (of forge_repos) says a token can't read.
+func (s *Server) forgesReading(ctx context.Context, errCol string) (accounts int, blocked []string, err error) {
+	own, args := scope(ctx, ownForge)
+	rows, err := s.DB.QueryContext(ctx, `SELECT a.host, a.kind != 'git',
+			EXISTS (SELECT 1 FROM forge_repos fr WHERE fr.account_id = a.id AND fr.`+errCol+` != '')
+		FROM forge_accounts a WHERE 1=1`+own+` ORDER BY a.host`, args...)
+	if err != nil {
+		return 0, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var host string
-		var can, blocked bool
-		if err := rows.Scan(&host, &can, &blocked); err != nil {
-			s.fail(w, err)
-			return
+		var can, no bool
+		if err := rows.Scan(&host, &can, &no); err != nil {
+			return 0, nil, err
 		}
-		d.Accounts += boolInt(can)
-		if blocked && !slices.Contains(d.Blocked, host) {
-			d.Blocked = append(d.Blocked, host)
+		accounts += boolInt(can)
+		if no && !slices.Contains(blocked, host) {
+			blocked = append(blocked, host)
 		}
 	}
-	s.render(w, r, "pulls", "Pull requests", d)
+	return accounts, blocked, rows.Err()
 }

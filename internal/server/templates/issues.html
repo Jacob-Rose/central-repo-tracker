@@ -1,0 +1,34 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Issues</h1>
+<p class="small muted">Open issues on your forges, the same from every computer{{if $.User.Personal}}. Your repos only: tick <strong>Show people in org</strong> for everyone's{{end}}.</p>
+{{range .Blocked}}<p class="notice">The token for <strong>{{.}}</strong> can't read issues in some repos. Give it read access to issues there, or connect a new one on <a href="/forges">Forges</a>.</p>{{end}}
+{{if or .Any .Query .Repo}}<div class="toolbar">
+  <form class="search" method="get" action="/issues">
+    <select name="repo" aria-label="Repo" data-autosubmit>
+      <option value="">All repos</option>
+      {{range .Repos}}<option value="{{.Slug}}"{{if eq .Slug $.Data.Repo}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+    <input type="search" name="q" value="{{.Query}}" placeholder="Title, label, person" aria-label="Filter issues">
+    <noscript><button class="small">Filter</button></noscript>
+  </form>
+</div>{{end}}
+{{if not .Accounts}}<div class="card empty"><h2>No forge connected</h2><p class="muted">Issues come from GitHub, Gitea/Forgejo or GitLab: connect an account on <a href="/forges">Forges</a>.</p></div>
+{{else if not .Any}}<div class="card empty"><h2>No open issues</h2><p class="muted">Checked with every forge sync, and right away with a webhook.</p></div>
+{{else if not .Groups}}<p class="muted">No issues match. <a href="/issues">Show all</a></p>{{end}}
+{{range .Groups}}
+<h2>{{.Title}} <span class="muted">{{.Total}}</span></h2>
+<table class="list">
+  <thead><tr><th>Issue</th><th>Assigned to</th><th>Comments</th><th>Updated</th></tr></thead>
+  {{range .Rows}}<tr>
+    <td><a href="{{.URL}}" rel="noreferrer" target="_blank">{{.Title}}</a>{{range .Labels}} <span class="tag">{{.}}</span>{{end}}
+      <div class="small muted">{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a>{{else}}{{.RepoName}}{{end}} #{{.Number}} by {{.Author}}{{with .Milestone}} · {{.}}{{end}}</div></td>
+    <td class="small">{{with .Assignees}}{{join . ", "}}{{else}}<span class="muted">—</span>{{end}}</td>
+    <td class="small muted">{{with .Comments}}{{.}}{{else}}—{{end}}</td>
+    <td class="small muted">{{ago .UpdatedAt}}</td>
+  </tr>{{end}}
+</table>
+{{if gt .Total (len .Rows)}}<p class="small muted">The {{len .Rows}} last updated. Filter to find the others.</p>{{end}}
+{{end}}
+{{end}}
+{{end}}

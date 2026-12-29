@@ -65,3 +65,6 @@
       {{$descY := .HDescY}}
       {{range .Rows}}{{$r := .}}{{with .Desc}}<text class="hdesc{{if not $r.Subject}} none{{end}}" x="{{$r.HX}}" y="{{$descY}}" transform="rotate(35 {{$r.HX}} {{$descY}})" data-tip-of="{{$r.OID}}">{{.}}</text>{{end}}{{end}}
     </svg>{{end}}
+
+{{/* A repo's open issues, as a link to them. */}}
+{{define "issuecount"}}<a class="muted" href="/issues?repo={{.Slug}}">{{.Issues}} open issue{{if ne .Issues 1}}s{{end}}{{with .MyIssues}}, {{.}} assigned to you{{end}}</a>{{end}}

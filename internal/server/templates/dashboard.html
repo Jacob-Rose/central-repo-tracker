@@ -5,6 +5,7 @@
     <a href="/" {{if eq .Filter ""}}class="on"{{end}}>All <span class="n">{{index .Counts "all"}}</span></a>
     <a href="/?show=attention" {{if eq .Filter "attention"}}class="on"{{end}}>Needs attention <span class="n">{{index .Counts "attention"}}</span></a>
     {{if or (index .Counts "pulls") (eq .Filter "pulls")}}<a href="/?show=pulls" {{if eq .Filter "pulls"}}class="on"{{end}}>Open PRs <span class="n">{{index .Counts "pulls"}}</span></a>{{end}}
+    {{if or (index .Counts "issues") (eq .Filter "issues")}}<a href="/?show=issues" {{if eq .Filter "issues"}}class="on"{{end}}>Open issues <span class="n">{{index .Counts "issues"}}</span></a>{{end}}
     <a href="/?show=local" {{if eq .Filter "local"}}class="on"{{end}}>On a device <span class="n">{{index .Counts "local"}}</span></a>
     <a href="/?show=remote" {{if eq .Filter "remote"}}class="on"{{end}}>Forge only <span class="n">{{index .Counts "remote"}}</span></a>
     {{if or (index .Counts "archived") (eq .Filter "archived")}}<a href="/?show=archived" {{if eq .Filter "archived"}}class="on"{{end}}>Archived <span class="n">{{index .Counts "archived"}}</span></a>{{end}}
@@ -54,6 +55,7 @@
         {{if .ForMe}}<span class="badge warn">waiting for your review</span>{{else}}{{with .State}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}{{end}}</li>{{end}}
       {{with .MorePulls}}<li class="callout small"><a class="muted" href="/pulls">{{.}} {{if $r.Pulls}}more {{end}}open PR{{if ne . 1}}s{{end}}</a></li>{{end}}
     </ul>{{end}}
+    {{if .Issues}}<div class="callouts small">{{template "issuecount" .}}</div>{{end}}
   </li>
   {{end}}
 </ul>
