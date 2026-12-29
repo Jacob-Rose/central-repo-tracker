@@ -126,6 +126,7 @@ func (c *Collector) Collect(ctx context.Context, f Found) (*Result, error) {
 		Privacy:     level,
 		Name:        filepath.Base(f.Path),
 		DisplayPath: c.displayPath(f.Path),
+		SharedKey:   sharedKey(f.Path),
 		ObservedAt:  now,
 	}
 	if rf != nil && rf.Name != "" && f.Kind == proto.KindMain {

@@ -173,9 +173,9 @@ func (s *Server) ingest(r *http.Request, dev string, skew int64, items []proto.I
 			if it.Tombstone.Reason == proto.TombVolumeOffline {
 				status = "offline"
 			}
-			res, err := tx.ExecContext(ctx, `UPDATE checkouts SET status = ?, landed = ?, last_seq = ?, updated_at = ?
+			res, err := tx.ExecContext(ctx, `UPDATE checkouts SET status = ?, landed = ?, gone = ?, last_seq = ?, updated_at = ?
 				WHERE device_id = ? AND key = ? AND last_seq < ?`,
-				status, it.Tombstone.Landed, it.Seq, time.Now().Unix(), dev, it.Tombstone.CheckoutKey, it.Seq)
+				status, it.Tombstone.Landed, it.Tombstone.Gone, it.Seq, time.Now().Unix(), dev, it.Tombstone.CheckoutKey, it.Seq)
 			if err != nil {
 				return 0, false, err
 			}
@@ -234,6 +234,17 @@ func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
 	// Copies whose commit graph never arrived (sent before this server kept
 	// graphs): an agent that sends graphs sends one with the copy's refs.
 	for _, k := range s.graphsWanted(ctx, dev) {
+		if agentHas[k] && !slices.Contains(resp.Want, k) {
+			resp.Want = append(resp.Want, k)
+		}
+	}
+	// Copies on a shared drive that another device has reported since.
+	outdated, err := s.sharedOutdated(ctx, dev)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, k := range outdated {
 		if agentHas[k] && !slices.Contains(resp.Want, k) {
 			resp.Want = append(resp.Want, k)
 		}

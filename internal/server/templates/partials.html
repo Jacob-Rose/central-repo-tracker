@@ -12,6 +12,7 @@
 <div class="co sev-{{.Severity.Class}}">
   <div class="co-head">
     <strong>{{.DeviceName}}</strong>
+    {{with .SharedWith}}<span class="tag" title="The same folder on a drive these devices share. Showing the newest report.">shared with {{range $i, $d := .}}{{if $i}}, {{end}}{{$d.Name}}{{end}}</span>{{end}}
     <code class="path">{{.Path}}</code>
     {{if .AgentTool}}<span class="tag agent">{{.AgentTool}}</span>{{end}}
     {{if eq .Kind "linked-worktree"}}<span class="tag">worktree{{with .Snap.Worktree}}{{if .Name}} {{.Name}}{{end}}{{end}}</span>{{end}}

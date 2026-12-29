@@ -39,6 +39,9 @@ type Snapshot struct {
 	// the home directory shown as "~" (or just Name when the user hides paths).
 	Name        string `json:"name"`
 	DisplayPath string `json:"display_path,omitempty"`
+	// SharedKey is the same on every device that uses this very folder (on a
+	// marked drive: a dual boot, a drive that moves around). Opaque.
+	SharedKey string `json:"shared_key,omitempty"`
 
 	RepoHints RepoHints `json:"repo_hints"`
 	Head      Head      `json:"head"`

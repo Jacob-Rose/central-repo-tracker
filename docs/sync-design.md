@@ -310,7 +310,16 @@ tip moves.
   the agent DB (path → key). It stays stable across restarts and never reveals the path.
 - On a removable volume the mapping is keyed by `(volume_uuid, path relative to volume
   root)`, read from the `.repo-tracker-volume` marker. So the BRIDGE drive's checkouts
-  keep the same keys on any computer.
+  keep the same keys when it comes back, wherever it's mounted.
+- One folder can be reported by several devices: both systems of a dual boot, or a drive
+  that moves between computers. Snapshots of checkouts on a marked drive carry a
+  `shared_key`, a hash of the volume's random ID and the path on it, which is the same from
+  every device. Each device keeps its own row; when reading, the server combines the rows
+  of one user's devices into one copy and **the newest report wins**, so work committed from one system clears the
+  other's notices. A folder deleted from the drive (`gone`) is gone for all of them; one
+  that a device just stopped tracking isn't. When a device reconnects, reconcile asks it to
+  look again at copies another device has reported differently. Worktrees outside the drive
+  belong to the system that has them, listed under the shared copy.
 - Every checkout is its own: a main checkout, its linked worktrees and other clones of
   the same history on the same machine each get a key, and nothing is ever matched across
   paths. A folder that's moved is a deletion at the old path and a new checkout at the new

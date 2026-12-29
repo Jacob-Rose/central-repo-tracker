@@ -52,7 +52,7 @@
     {{range $g := .Groups}}<tbody>
     {{range $i, $r := .Rows}}<tr>
       {{if eq $i 0}}<th scope="rowgroup" rowspan="{{len $g.Rows}}">{{$g.Name}}{{if $g.You}} <span class="small muted">you</span>{{end}}</th>{{end}}
-      <td>{{.Device}} <span class="small muted">{{.Name}}</span>{{if .Worktree}} <span class="tag">worktree</span>{{end}}{{if .Agent}} <span class="tag agent">{{.Agent}}</span>{{end}}{{if .Stale}} <span class="small muted">not seen lately</span>{{end}}{{with .Hidden}} <span class="tag" title="Other members don't see this copy">{{.}}</span>{{end}}</td>
+      <td>{{.Device}}{{range .SharedWith}}, {{.Name}}{{end}} <span class="small muted">{{.Name}}</span>{{if .Worktree}} <span class="tag">worktree</span>{{end}}{{if .Agent}} <span class="tag agent">{{.Agent}}</span>{{end}}{{if .Stale}} <span class="small muted">not seen lately</span>{{end}}{{with .Hidden}} <span class="tag" title="Other members don't see this copy">{{.}}</span>{{end}}</td>
       <td><code>{{if .Detached}}detached @ {{.Head}}{{else}}{{.Branch}}{{end}}</code></td>
       <td>{{with .Base}}<code>{{.Branch}}</code> <span class="small muted">@ {{short .OID}}, {{if .Behind}}{{.Behind}} behind{{else}}up to date{{end}}</span>{{else}}–{{end}}</td>
       <td>{{template "badges" .}}</td>

@@ -225,6 +225,7 @@ func queueVanished(ctx context.Context, st *Store, d Discovery) (int, error) {
 		tomb := &proto.Tombstone{CheckoutKey: row.Key, Reason: reason}
 		if reason == proto.TombDeleted {
 			tomb.Landed = workLanded(ctx, row, pathOf[parentOf(row)])
+			tomb.Gone = goneFromDrive(row)
 		}
 		if err := st.Enqueue("tomb:"+row.Key, proto.IngestItem{
 			Type: proto.ItemTombstone, Tombstone: tomb,

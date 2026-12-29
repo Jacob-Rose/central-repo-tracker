@@ -265,11 +265,18 @@ func capGraph(g []proto.GraphCommit) []proto.GraphCommit {
 // from the forge first, as needed), so a repo only on forges has one too.
 // rows is how many rows to draw.
 func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, rows int, fetch bool) (*Graph, error) {
+	// A shared copy's graph comes from the device that reported it last.
+	stale := map[string]bool{}
+	for _, c := range cos {
+		for _, a := range c.aliases {
+			stale[a] = true
+		}
+	}
 	own, args := scope(ctx, ownDevice)
 	if me := viewer(ctx); me.seesShared() {
 		own, args = ` AND (d.user_id = ? OR (`+sharedSQL+`))`, []any{me.ID}
 	}
-	q, err := s.DB.QueryContext(ctx, `SELECT r.graph, COALESCE(d.user_id, 0) FROM repo_refs r
+	q, err := s.DB.QueryContext(ctx, `SELECT r.device_id || '/' || r.checkout_key, r.graph, COALESCE(d.user_id, 0) FROM repo_refs r
 		JOIN checkouts c ON c.device_id = r.device_id AND c.key = r.checkout_key
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		JOIN repos rp ON rp.id = c.repo_id
@@ -280,11 +287,14 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, r
 	}
 	var graphs [][]proto.GraphCommit
 	for q.Next() {
-		var js string
+		var key, js string
 		var uid int64
-		if err := q.Scan(&js, &uid); err != nil {
+		if err := q.Scan(&key, &js, &uid); err != nil {
 			q.Close()
 			return nil, err
+		}
+		if stale[key] {
+			continue
 		}
 		var g []proto.GraphCommit
 		if json.Unmarshal([]byte(js), &g) == nil && len(g) > 0 {

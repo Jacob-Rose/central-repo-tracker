@@ -38,6 +38,12 @@ func cmdSync(ctx context.Context, st *agent.Store) error {
 	if err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
+	if re > 0 {
+		// Collect what the server asked for: refs, and copies on a shared drive.
+		if _, err := scanNow(ctx, st, true); err != nil {
+			return err
+		}
+	}
 	n, err := c.Flush(ctx, st)
 	sent += n
 	if err != nil {

@@ -20,7 +20,7 @@
     <td><a href="{{.URL}}" rel="noreferrer" target="_blank">{{.Title}}</a>
       <div class="small muted">{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a>{{else}}{{.RepoName}}{{end}} #{{.Number}} by {{.Author}} · <code>{{.Head}}</code>{{if .Fork}} (fork){{end}} → <code>{{.Base}}</code></div></td>
     <td>{{with .State}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}{{with .Waiting}}<div class="small muted">asked: {{join . ", "}}</div>{{end}}</td>
-    <td>{{range .Copies}}<div{{if .Other}} data-other{{end}}>{{.DeviceName}} {{template "badges" .}}</div>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{range .Copies}}<div{{if .Other}} data-other{{end}}>{{.DeviceName}}{{range .SharedWith}}, {{.Name}}{{end}} {{template "badges" .}}</div>{{else}}<span class="muted">—</span>{{end}}</td>
     <td class="small muted">{{ago .UpdatedAt}}</td>
   </tr>{{end}}
 </table>

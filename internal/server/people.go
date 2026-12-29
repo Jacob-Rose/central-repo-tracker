@@ -33,6 +33,7 @@ type PersonGroup struct {
 
 type PersonRow struct {
 	Device, Name, Branch, Agent string
+	SharedWith                  []Sharer // its owner's other devices with the same folder
 	Worktree, Detached, Stale   bool
 	Hidden                      string // why other members don't see it ("": they do)
 	Head                        string
@@ -67,6 +68,43 @@ type copyRow struct {
 	refs                         []proto.Branch
 	remotes                      []proto.RemoteInfo
 	main                         *copyRow // holds its refs; itself unless a worktree
+	aliases                      []string // device/key of the rows mergeSharedRows left out
+}
+
+// mergeSharedRows is mergeShared for copyRows. at has what decides between
+// the rows of a copy on a shared drive.
+func mergeSharedRows(all []*copyRow, at map[*copyRow]*Checkout) []*copyRow {
+	groups := map[sharedID][]*copyRow{}
+	for _, c := range all {
+		if k := at[c].SharedKey; k != "" {
+			groups[sharedID{c.uid, k}] = append(groups[sharedID{c.uid, k}], c)
+		}
+	}
+	return slices.DeleteFunc(all, func(c *copyRow) bool {
+		if g := groups[sharedID{c.uid, at[c].SharedKey}]; len(g) > 1 {
+			rows := make([]*Checkout, len(g))
+			for i, o := range g {
+				rows[i] = at[o]
+			}
+			if currentCopy(rows) != at[c] {
+				return true
+			}
+			for _, o := range g {
+				if o == c {
+					continue
+				}
+				c.aliases = append(c.aliases, o.device+"/"+o.key)
+				if o.status == "deleted" {
+					continue
+				}
+				c.SharedWith = append(c.SharedWith, Sharer{DeviceID: o.device, Name: o.Device, Last: o.lastSeen})
+				if o.status == "live" && c.status == "live" {
+					c.LastAct = max(c.LastAct, o.LastAct)
+				}
+			}
+		}
+		return c.status == "deleted"
+	})
 }
 
 // sharedSQL is whether a copy is shown to other members, given repos rp and
@@ -87,6 +125,7 @@ func (c *copyRow) checkout() *Checkout {
 	sn := &c.snap
 	out := &Checkout{Other: true, DeviceID: c.device, DeviceName: c.username + "/" + c.Device, UserID: c.uid, DeviceLast: c.lastSeen,
 		Key: c.key, RepoID: c.repoID, Kind: string(sn.Kind), ParentKey: c.parent, Name: c.Name, Branch: c.Branch, Status: c.status,
+		SharedWith: c.SharedWith, aliases: c.aliases,
 		LastAct: c.LastAct, AgentTool: c.Agent, DirtySince: c.dirtySince, ObservedAt: sn.ObservedAt,
 		Snap: proto.Snapshot{Kind: sn.Kind, Head: sn.Head, Counts: sn.Counts, Stash: sn.Stash}}
 	if sn.Agent != nil {
@@ -131,13 +170,13 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 	me := viewer(ctx)
 	q := `SELECT c.repo_id, u.id, u.username, u.display_name, d.id, d.name, d.last_seen, c.key, c.parent_key, c.name, c.kind, c.branch,
 			c.status, c.last_activity, c.agent_tool, c.state, COALESCE(r.branches, ''), COALESCE(r.remotes, ''),
-			c.dirty_since, d.private, COALESCE(sh.share, rp.org)
+			c.dirty_since, d.private, COALESCE(sh.share, rp.org), c.shared_key, c.gone, c.observed_at, c.updated_at
 		FROM checkouts c JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		JOIN users u ON u.id = d.user_id
 		JOIN repos rp ON rp.id = c.repo_id
 		LEFT JOIN repo_sharing sh ON sh.repo_id = c.repo_id AND sh.user_id = u.id
 		LEFT JOIN repo_refs r ON r.device_id = c.device_id AND r.checkout_key = c.key
-		WHERE ? IN (0, c.repo_id) AND c.status != 'deleted'`
+		WHERE ? IN (0, c.repo_id) AND (c.status != 'deleted' OR c.shared_key != '')`
 	args := []any{repoID}
 	if !me.Can(PermEveryone) {
 		q += ` AND (u.id = ? OR (` + sharedSQL + `))`
@@ -154,14 +193,15 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		return nil, err
 	}
 	var all []*copyRow
+	at := map[*copyRow]*Checkout{}
 	byKey := map[string]*copyRow{} // main checkouts hold their worktrees' refs
 	for rows.Next() {
-		c := &copyRow{}
+		c, co := &copyRow{}, &Checkout{}
 		var display, kind, state, refs, remotes string
 		var private, share bool
 		if err := rows.Scan(&c.repoID, &c.uid, &c.username, &display, &c.device, &c.Device, &c.lastSeen, &c.key, &c.parent, &c.Name, &kind, &c.Branch,
 			&c.status, &c.LastAct, &c.Agent, &state, &refs, &remotes,
-			&c.dirtySince, &private, &share); err != nil {
+			&c.dirtySince, &private, &share, &co.SharedKey, &co.Gone, &co.ObservedAt, &co.UpdatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -173,7 +213,6 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		case private:
 			c.Hidden = "private device"
 		}
-		c.Stale = time.Since(time.Unix(c.lastSeen, 0)) > StaleAfter
 		_ = json.Unmarshal([]byte(state), &c.snap)
 		if refs != "" {
 			_ = json.Unmarshal([]byte(refs), &c.refs)
@@ -181,23 +220,28 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		if remotes != "" {
 			_ = json.Unmarshal([]byte(remotes), &c.remotes)
 		}
-		byKey[c.device+"/"+c.key] = c
+		co.Status, co.Snap = c.status, c.snap
+		at[c] = co
 		all = append(all, c)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// Branches checked out somewhere have a row of their own.
-	checkedOut := map[string]bool{}
+	all = mergeSharedRows(all, at)
 	for _, c := range all {
-		key := c.key
-		if c.Worktree {
-			key = c.parent
+		byKey[c.device+"/"+c.key] = c
+		for _, a := range c.aliases {
+			byKey[a] = c // another device's worktree of a shared copy
 		}
-		checkedOut[c.device+"/"+key+"/"+c.Branch] = true
+		c.Stale = (&Checkout{DeviceLast: c.lastSeen, SharedWith: c.SharedWith}).DeviceStale()
 	}
-
+	// Branches checked out somewhere have a row of their own.
+	type branchOf struct {
+		main   *copyRow
+		branch string
+	}
+	checkedOut := map[branchOf]bool{}
 	for _, c := range all {
 		c.main = c
 		if c.Worktree {
@@ -205,6 +249,10 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 				c.main = m
 			}
 		}
+		checkedOut[branchOf{c.main, c.Branch}] = true
+	}
+
+	for _, c := range all {
 		sn := &c.snap
 		c.Detached = sn.Head.Detached
 		c.Head = shortOID(sn.Head.OID)
@@ -217,7 +265,7 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		}
 		var elsewhere []string
 		for _, b := range c.refs {
-			if !checkedOut[c.device+"/"+c.key+"/"+b.Name] && unpushed(b, len(sn.RepoHints.Remotes) > 0) {
+			if !checkedOut[branchOf{c, b.Name}] && unpushed(b, len(sn.RepoHints.Remotes) > 0) {
 				elsewhere = append(elsewhere, b.Name)
 			}
 		}
