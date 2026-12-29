@@ -73,6 +73,9 @@ type Checkout struct {
 	Refs       []proto.Branch
 	Remotes    []proto.RemoteInfo // as this device sees them (main checkouts)
 	FetchedAt  int64
+	RefsAt     int64             // when Refs, Remotes and FetchedAt were read,
+	refsFrom   string            // and by which device (see mergeShared)
+	Base       *proto.BranchBase // of the current branch; nil if unknown (see readRepo)
 	// Forge compares the current branch with every connected forge that
 	// hosts one of its remotes, the tracked one first.
 	Forge []*ForgeCompare
@@ -138,10 +141,12 @@ func (c *Checkout) DeviceStale() bool {
 	return time.Since(time.Unix(at, 0)) > StaleAfter
 }
 
+// LocalOnlyBranches are the branches on no remote that have commits beyond
+// the default branch, as far as is known.
 func (c *Checkout) LocalOnlyBranches() []string {
 	var out []string
 	for _, b := range c.Refs {
-		if b.Upstream == "" || b.UpstreamGone {
+		if (b.Upstream == "" || b.UpstreamGone) && (b.Base == nil || b.Base.Ahead > 0) {
 			out = append(out, b.Name)
 		}
 	}
@@ -200,7 +205,7 @@ func (c *Checkout) Badges() []Badge {
 		if u.Gone {
 			add("warn", "upstream gone", u.Ref+" was deleted on the remote")
 		}
-	} else if !s.Head.Detached && len(s.RepoHints.Remotes) > 0 && s.Head.Branch != "" {
+	} else if neverPushed(s, c.Base) {
 		add("warn", "branch never pushed", "")
 	}
 	for _, f := range c.Forge {
@@ -346,7 +351,7 @@ func labelViewer(ctx context.Context) any {
 func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted bool) ([]*Checkout, error) {
 	q := `SELECT c.id, c.device_id, ` + deviceLabelSQL + `, COALESCE(d.user_id, 0), d.last_seen, c.key, COALESCE(c.repo_id, 0), c.kind, c.parent_key, c.name,
 			c.display_path, c.branch, c.status, c.landed, c.observed_at, c.dirty_since, c.last_activity, c.agent_tool, c.state,
-			COALESCE(r.branches, ''), COALESCE(r.remotes, '[]'), COALESCE(r.fetched_at, 0),
+			COALESCE(r.branches, ''), COALESCE(r.remotes, '[]'), COALESCE(r.fetched_at, 0), COALESCE(r.observed_at, 0),
 			c.shared_key, c.gone, c.updated_at
 		FROM checkouts c
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
@@ -375,7 +380,7 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 		var state, refs, remotes string
 		if err := rows.Scan(&c.ID, &c.DeviceID, &c.DeviceName, &c.UserID, &c.DeviceLast, &c.Key, &c.RepoID, &c.Kind, &c.ParentKey,
 			&c.Name, &c.Path, &c.Branch, &c.Status, &c.Landed, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs,
-			&remotes, &c.FetchedAt, &c.SharedKey, &c.Gone, &c.UpdatedAt); err != nil {
+			&remotes, &c.FetchedAt, &c.RefsAt, &c.SharedKey, &c.Gone, &c.UpdatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -384,13 +389,19 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 			_ = json.Unmarshal([]byte(refs), &c.Refs)
 		}
 		_ = json.Unmarshal([]byte(remotes), &c.Remotes)
+		c.refsFrom = c.DeviceID
 		all = append(all, c)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(mergeShared(all), func(c *Checkout) bool {
+	all = mergeShared(all)
+	mains := copiesByKey(all)
+	for _, c := range all {
+		c.readRepo(c.mainIn(mains))
+	}
+	all = slices.DeleteFunc(all, func(c *Checkout) bool {
 		return repoID != 0 && c.RepoID != repoID || !includeDeleted && c.Status == "deleted"
 	})
 	if err := s.attachForge(ctx, all); err != nil {
@@ -399,8 +410,8 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 	return all, nil
 }
 
-// nest moves linked worktrees under their main checkout; returns top level.
-func nest(all []*Checkout) []*Checkout {
+// copiesByKey indexes copies by "device/key", a shared one by each device's.
+func copiesByKey(all []*Checkout) map[string]*Checkout {
 	byKey := map[string]*Checkout{}
 	for _, c := range all {
 		byKey[c.DeviceID+"/"+c.Key] = c
@@ -408,15 +419,30 @@ func nest(all []*Checkout) []*Checkout {
 			byKey[a] = c // another device's worktree of a shared copy
 		}
 	}
+	return byKey
+}
+
+// mainIn is the main checkout of a linked worktree; c itself if it isn't one
+// or its main checkout isn't known.
+func (c *Checkout) mainIn(byKey map[string]*Checkout) *Checkout {
+	if c.Kind == string(proto.KindLinkedWorktree) {
+		if m := byKey[c.DeviceID+"/"+c.ParentKey]; m != nil {
+			return m
+		}
+	}
+	return c
+}
+
+// nest moves linked worktrees under their main checkout; returns top level.
+func nest(all []*Checkout) []*Checkout {
+	byKey := copiesByKey(all)
 	var top []*Checkout
 	for _, c := range all {
-		if c.Kind == string(proto.KindLinkedWorktree) {
-			if p := byKey[c.DeviceID+"/"+c.ParentKey]; p != nil {
-				p.Children = append(p.Children, c)
-				continue
-			}
+		if m := c.mainIn(byKey); m != c {
+			m.Children = append(m.Children, c)
+		} else {
+			top = append(top, c)
 		}
-		top = append(top, c)
 	}
 	return top
 }

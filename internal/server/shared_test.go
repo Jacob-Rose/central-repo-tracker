@@ -265,3 +265,98 @@ func TestSharedCopyInOrgView(t *testing.T) {
 		t.Errorf("a copy deleted from the drive still shows to others (%v)", err)
 	}
 }
+
+// A worktree only Windows can read, on a branch in the .git both share: what
+// Linux does to the branch shows on it, and what Windows does later wins.
+func TestSharedRepoRefreshesOtherSystemsWorktree(t *testing.T) {
+	b := newDualBoot(t)
+	ctx := context.Background()
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	fixtures.Git(t, b.app, "init", "-q", "--bare", remote)
+	fixtures.Git(t, b.app, "config", "url."+remote+".insteadOf", "git@github.com:me/app.git")
+	fixtures.Git(t, b.app, "push", "-qu", "origin", "main")
+	fixtures.Git(t, b.app, "remote", "set-head", "origin", "main")
+	side := filepath.Join(t.TempDir(), "side")
+	fixtures.Git(t, b.app, "worktree", "add", "-q", "-b", "side", side)
+	fixtures.Write(t, filepath.Join(side, "wip.txt"), "work")
+
+	// boot, except that Linux can't see Windows' worktree.
+	linux := func() {
+		b.boot(b.linux)
+		b.srv.DB.Exec(`DELETE FROM checkouts WHERE kind = 'linked-worktree' AND device_id = ?`, b.linux.cl.DeviceID)
+	}
+	worktree := func() *Checkout {
+		t.Helper()
+		b.srv.DB.Exec(`UPDATE repo_refs SET observed_at = observed_at - 100`) // as boot does checkouts
+		b.srv.DB.Exec(`UPDATE checkouts SET observed_at = observed_at - 100, updated_at = updated_at - 100, last_activity = 1`)
+		var wt *Checkout
+		for _, c := range b.copies() {
+			if c.Kind == string(proto.KindLinkedWorktree) {
+				wt = c
+			}
+		}
+		if wt == nil || wt.DeviceName != "windows" || !wt.Snap.Counts.Dirty() {
+			t.Fatalf("want windows' worktree with its uncommitted file, got %+v", wt)
+		}
+		// Others are told the same as its owner.
+		admin := &User{ID: 1, Role: RoleAdmin}
+		rows, err := b.srv.sharedCopies(withViewer(ctx, admin), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Worktree && (r.snap.Head.OID != wt.Snap.Head.OID || upAhead(&r.snap) != upAhead(&wt.Snap) ||
+				neverPushed(&r.snap, r.Base) != neverPushed(&wt.Snap, wt.Base)) {
+				t.Errorf("people sees %+v, its owner %+v", r.snap, wt.Snap)
+			}
+		}
+		return wt
+	}
+	flagged := func() bool {
+		items, err := b.srv.evaluate(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(items, func(i Item) bool { return i.Rule == "never_pushed" })
+	}
+
+	b.boot(b.windows)
+	if wt := worktree(); neverPushed(&wt.Snap, wt.Base) || flagged() || len(wt.LocalOnlyBranches()) != 0 {
+		t.Error("a branch with no commits of its own is flagged as never pushed")
+	}
+
+	fixtures.Git(t, side, "commit", "-q", "--allow-empty", "-m", "side work")
+	b.boot(b.windows)
+	if wt := worktree(); !neverPushed(&wt.Snap, wt.Base) || !flagged() {
+		t.Error("a branch with unpushed commits isn't flagged")
+	}
+
+	fixtures.Git(t, b.app, "push", "-qu", "origin", "side")
+	linux()
+	wt := worktree()
+	if u := wt.Snap.Upstream; u == nil || u.Remote != "origin" || u.Branch != "side" || u.Ahead != 0 || u.OID != wt.Snap.Head.OID || flagged() {
+		t.Errorf("pushed from linux, but the worktree has upstream %+v", u)
+	}
+
+	// Back to how Windows last reported it: it has nothing new to send of its
+	// own, so the server has to ask.
+	fixtures.Git(t, b.app, "branch", "--unset-upstream", "side")
+	fixtures.Git(t, b.app, "push", "-q", "origin", ":side")
+	b.boot(b.windows)
+	if wt := worktree(); wt.Snap.Upstream != nil || !flagged() {
+		t.Errorf("unpushed again on windows, but linux's older report wins: %+v", wt.Snap.Upstream)
+	}
+}
+
+// Branches are reported apart from the rest of a copy, so the system with the
+// newest report of the copy needn't have the newest of its branches.
+func TestSharedCopyNewestBranches(t *testing.T) {
+	row := func(dev string, observed, refsAt int64) *Checkout {
+		return &Checkout{DeviceID: dev, SharedKey: "k", Status: "live", ObservedAt: observed,
+			Refs: []proto.Branch{{Name: "from-" + dev}}, RefsAt: refsAt, refsFrom: dev}
+	}
+	got := mergeShared([]*Checkout{row("linux", 20, 5), row("windows", 10, 10)})
+	if len(got) != 1 || got[0].DeviceID != "linux" || got[0].Refs[0].Name != "from-windows" || got[0].refsFrom != "windows" {
+		t.Fatalf("got %+v, want linux's copy with windows' branches", got[0])
+	}
+}
