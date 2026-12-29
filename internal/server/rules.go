@@ -123,7 +123,8 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 			wtCount[fmt.Sprintf("%s|%d", c.DeviceID, c.RepoID)]++
 		}
 		if c.Status != "deleted" && (c.Snap.Counts.Dirty() || upAhead(&c.Snap) > 0) {
-			devDirty[c.DeviceID]++
+			id, _ := c.lastSeenOn()
+			devDirty[id]++
 		}
 	}
 	for k, n := range wtCount {
@@ -156,7 +157,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 
 func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	s := &c.Snap
-	subj := "checkout:" + itoa(c.ID)
+	subj := "checkout:" + itoa(c.subjectID())
 	where := fmt.Sprintf("%s on %s", c.Name, c.DeviceName)
 	if rn := rc.repoNames[c.RepoID]; rn != "" && rn != c.Name {
 		where = fmt.Sprintf("%s (%s) on %s", rn, c.Name, c.DeviceName)

@@ -138,6 +138,9 @@ type Tombstone struct {
 	// Landed: a deleted linked worktree's branch, work included, is on the
 	// default branch, so the unfinished work in its last snapshot isn't lost.
 	Landed bool `json:"landed,omitempty"`
+	// Gone: the folder is gone from a drive that is plugged in, so for every
+	// device that shares it. Otherwise it may just not be tracked here.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // --- reconcile (anti-entropy) ---

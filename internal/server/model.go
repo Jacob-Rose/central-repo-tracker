@@ -79,6 +79,14 @@ type Checkout struct {
 	remoteLabel map[string]string
 
 	Children []*Checkout // linked worktrees (main checkouts only)
+
+	// A copy on a drive several devices use (see mergeShared).
+	SharedKey  string
+	SharedWith []Sharer // the other devices that have it
+	SubjectID  int64    // names the copy in attention items; 0 = ID
+	Gone       bool     // deleted from the drive itself
+	UpdatedAt  int64
+	aliases    []string // device/key of the other devices' rows
 }
 
 // ForgeCompare is the forge-side view of the checkout's current branch.
@@ -117,7 +125,11 @@ func (c *Checkout) resolveRemotes(ix *remoteIndex) {
 	}
 }
 
-func (c *Checkout) DeviceStale() bool { return time.Since(time.Unix(c.DeviceLast, 0)) > StaleAfter }
+// DeviceStale reports whether no device that has this copy reported recently.
+func (c *Checkout) DeviceStale() bool {
+	_, at := c.lastSeenOn()
+	return time.Since(time.Unix(at, 0)) > StaleAfter
+}
 
 func (c *Checkout) LocalOnlyBranches() []string {
 	var out []string
@@ -203,7 +215,8 @@ func (c *Checkout) Badges() []Badge {
 		add("info", fmt.Sprintf("≡ %d stash", s.Stash.Count), "")
 	}
 	if c.Status == "live" && c.DeviceStale() {
-		add("muted", "last seen "+Age(c.DeviceLast)+" ago", "device has not reported recently")
+		_, at := c.lastSeenOn()
+		add("muted", "last seen "+Age(at)+" ago", "device has not reported recently")
 	}
 	if len(b) == 0 {
 		add("clean", "✓ clean", "")
@@ -306,18 +319,21 @@ func (s *Server) loadDevices(ctx context.Context, includeRevoked bool) ([]Device
 func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted bool) ([]*Checkout, error) {
 	q := `SELECT c.id, c.device_id, d.name, d.last_seen, c.key, COALESCE(c.repo_id, 0), c.kind, c.parent_key, c.name,
 			c.display_path, c.branch, c.status, c.landed, c.observed_at, c.dirty_since, c.last_activity, c.agent_tool, c.state,
-			COALESCE(r.branches, ''), COALESCE(r.remotes, '[]'), COALESCE(r.fetched_at, 0)
+			COALESCE(r.branches, ''), COALESCE(r.remotes, '[]'), COALESCE(r.fetched_at, 0),
+			c.shared_key, c.gone, c.updated_at
 		FROM checkouts c
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		LEFT JOIN repo_refs r ON r.device_id = c.device_id AND r.checkout_key = c.key
 		WHERE 1=1`
 	var args []any
 	if repoID != 0 {
-		q += ` AND c.repo_id = ?`
-		args = append(args, repoID)
+		// And other devices' rows for the same copies, wherever they are filed.
+		q += ` AND (c.repo_id = ? OR c.shared_key IN (SELECT shared_key FROM checkouts WHERE repo_id = ? AND shared_key != ''))`
+		args = append(args, repoID, repoID)
 	}
 	if !includeDeleted {
-		q += ` AND c.status != 'deleted'`
+		// A shared copy deleted on one device is needed to outrank the others.
+		q += ` AND (c.status != 'deleted' OR c.shared_key != '')`
 	}
 	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY d.name, c.display_path`, args...)
 	if err != nil {
@@ -329,7 +345,7 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 		var state, refs, remotes string
 		if err := rows.Scan(&c.ID, &c.DeviceID, &c.DeviceName, &c.DeviceLast, &c.Key, &c.RepoID, &c.Kind, &c.ParentKey,
 			&c.Name, &c.Path, &c.Branch, &c.Status, &c.Landed, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs,
-			&remotes, &c.FetchedAt); err != nil {
+			&remotes, &c.FetchedAt, &c.SharedKey, &c.Gone, &c.UpdatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -344,6 +360,9 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	all = slices.DeleteFunc(mergeShared(all), func(c *Checkout) bool {
+		return repoID != 0 && c.RepoID != repoID || !includeDeleted && c.Status == "deleted"
+	})
 	if err := s.attachForge(ctx, all); err != nil {
 		return nil, err
 	}
@@ -355,6 +374,9 @@ func nest(all []*Checkout) []*Checkout {
 	byKey := map[string]*Checkout{}
 	for _, c := range all {
 		byKey[c.DeviceID+"/"+c.Key] = c
+		for _, a := range c.aliases {
+			byKey[a] = c // another device's worktree of a shared copy
+		}
 	}
 	var top []*Checkout
 	for _, c := range all {
@@ -538,11 +560,12 @@ func (r *Repo) Where() []Where {
 	seen := map[string]bool{}
 	var out []Where
 	for _, c := range r.Checkouts {
-		if seen[c.DeviceID] {
-			continue
+		for _, d := range append([]Sharer{{DeviceID: c.DeviceID, Name: c.DeviceName, Last: c.DeviceLast}}, c.SharedWith...) {
+			if !seen[d.DeviceID] {
+				seen[d.DeviceID] = true
+				out = append(out, Where{Name: d.Name, Stale: d.Stale(), Last: d.Last})
+			}
 		}
-		seen[c.DeviceID] = true
-		out = append(out, Where{Name: c.DeviceName, Stale: c.DeviceStale(), Last: c.DeviceLast})
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out

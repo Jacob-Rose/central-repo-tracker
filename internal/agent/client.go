@@ -148,8 +148,8 @@ func (c *Client) Reconcile(ctx context.Context, st *Store) (int, error) {
 }
 
 // ReconcileKeys is Reconcile, returning the keys of the checkouts the server
-// asked for again. Their refs go out with their next collection, so the
-// caller should collect them soon.
+// asked for again. Their refs, and all of a copy shared with other devices,
+// go out with their next collection, so the caller should collect them soon.
 func (c *Client) ReconcileKeys(ctx context.Context, st *Store) ([]string, error) {
 	rows, err := st.Checkouts()
 	if err != nil {
@@ -178,7 +178,13 @@ func (c *Client) ReconcileKeys(ctx context.Context, st *Store) ([]string, error)
 		if err := json.Unmarshal([]byte(r.LastSnapshot), &snap); err != nil {
 			continue
 		}
-		if err := st.Enqueue("checkout:"+k, proto.IngestItem{Type: proto.ItemCheckout, StateHash: r.LastHash, Snapshot: &snap}); err != nil {
+		if snap.SharedKey != "" {
+			// Another device may have changed this copy since our last report,
+			// so repeating that could be wrong: have it collected afresh.
+			if err := st.ClearHash(k); err != nil {
+				return sent, err
+			}
+		} else if err := st.Enqueue("checkout:"+k, proto.IngestItem{Type: proto.ItemCheckout, StateHash: r.LastHash, Snapshot: &snap}); err != nil {
 			return sent, err
 		}
 		_ = st.Unset("refs:" + k) // resend refs on the next scan too

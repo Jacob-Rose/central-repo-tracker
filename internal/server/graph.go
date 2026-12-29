@@ -265,7 +265,14 @@ func capGraph(g []proto.GraphCommit) []proto.GraphCommit {
 // from the forge first, as needed), so a repo only on forges has one too.
 // rows is how many rows to draw.
 func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, rows int, fetch bool) (*Graph, error) {
-	q, err := s.DB.QueryContext(ctx, `SELECT r.graph FROM repo_refs r
+	// A shared copy's graph comes from the device that reported it last.
+	stale := map[string]bool{}
+	for _, c := range cos {
+		for _, a := range c.aliases {
+			stale[a] = true
+		}
+	}
+	q, err := s.DB.QueryContext(ctx, `SELECT r.device_id || '/' || r.checkout_key, r.graph FROM repo_refs r
 		JOIN checkouts c ON c.device_id = r.device_id AND c.key = r.checkout_key
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		WHERE c.repo_id = ? AND c.status != 'deleted'`, repoID)
@@ -274,10 +281,13 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, r
 	}
 	var graphs [][]proto.GraphCommit
 	for q.Next() {
-		var js string
-		if err := q.Scan(&js); err != nil {
+		var key, js string
+		if err := q.Scan(&key, &js); err != nil {
 			q.Close()
 			return nil, err
+		}
+		if stale[key] {
+			continue
 		}
 		var g []proto.GraphCommit
 		if json.Unmarshal([]byte(js), &g) == nil && len(g) > 0 {

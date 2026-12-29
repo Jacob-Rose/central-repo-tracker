@@ -61,17 +61,18 @@ func applySnapshot(ctx context.Context, tx *sql.Tx, dev string, seq, skew int64,
 
 	_, err = tx.ExecContext(ctx, `INSERT INTO checkouts (device_id, key, repo_id, kind, parent_key, name, display_path,
 			branch, head_oid, state, state_hash, last_seq, observed_at, dirty_since, last_activity, is_dirty, ahead,
-			agent_tool, status, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live', ?)
+			agent_tool, status, updated_at, shared_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?)
 		ON CONFLICT(device_id, key) DO UPDATE SET repo_id = excluded.repo_id, kind = excluded.kind,
 			parent_key = excluded.parent_key, name = excluded.name, display_path = excluded.display_path,
 			branch = excluded.branch, head_oid = excluded.head_oid, state = excluded.state,
 			state_hash = excluded.state_hash, last_seq = excluded.last_seq, observed_at = excluded.observed_at,
 			dirty_since = excluded.dirty_since, last_activity = excluded.last_activity, is_dirty = excluded.is_dirty,
-			ahead = excluded.ahead, agent_tool = excluded.agent_tool, status = 'live', updated_at = excluded.updated_at`,
+			ahead = excluded.ahead, agent_tool = excluded.agent_tool, status = 'live', updated_at = excluded.updated_at,
+			shared_key = excluded.shared_key, gone = 0`,
 		dev, snap.CheckoutKey, repoID, string(snap.Kind), snap.ParentKey, snap.Name, snap.DisplayPath,
 		snap.Head.Branch, snap.Head.OID, string(state), hash, seq, adj(snap.ObservedAt), adj(snap.DirtySince),
-		adj(snap.LastActivity), boolInt(snap.Counts.Dirty()), ahead, tool, now)
+		adj(snap.LastActivity), boolInt(snap.Counts.Dirty()), ahead, tool, now, snap.SharedKey)
 	if err != nil {
 		return false, err
 	}
