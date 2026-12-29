@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"strings"
 	"time"
 
@@ -15,7 +13,7 @@ import (
 // commits, and a repo that's only on a forge has no device at all. Its
 // default branch is read from the forge a page at a time, as far back as
 // the graph has been scrolled, and cached (commits never change); a new tip
-// starts it over.
+// reads only down to what's cached.
 
 const (
 	forgeHistoryPage    = 100
@@ -84,53 +82,93 @@ func (s *Server) forgeHistory(ctx context.Context, repoID int64, want int, fetch
 		return nil, tips, false
 	}
 	if fetch && !s.Offline {
-		s.readForgeHistory(ctx, from.id, from.account, from.full, from.br, from.tip, want)
+		s.readForgeHistory(ctx, from.id, from.account, from.full, from.tip, want)
 	}
 
-	var done int
-	var tip string
-	if s.DB.QueryRowContext(ctx, `SELECT tip, done FROM forge_history WHERE forge_repo_id = ?`, from.id).Scan(&tip, &done) != nil || tip != from.tip {
-		return nil, tips, false // nothing read for this tip: unavailable
-	}
-	crows, err := s.DB.QueryContext(ctx, `SELECT oid, parents, at, subject FROM forge_commits WHERE forge_repo_id = ?`, from.id)
+	cached, err := s.cachedHistory(ctx, from.id)
 	if err != nil {
 		return nil, tips, false
 	}
-	defer crows.Close()
-	for crows.Next() {
-		var c proto.GraphCommit
-		var parents string
-		if crows.Scan(&c.OID, &parents, &c.At, &c.Subject) == nil {
-			c.Parents = strings.Fields(parents)
-			commits = append(commits, c)
-		}
+	commits, missing := walkHistory(cached, from.tip)
+	if len(commits) == 0 {
+		// Nothing read for this tip yet (an offline server, a read-only
+		// view, a forge that's down): the history as of the last one read.
+		var last string
+		_ = s.DB.QueryRowContext(ctx, `SELECT tip FROM forge_history WHERE forge_repo_id = ?`, from.id).Scan(&last)
+		commits, _ = walkHistory(cached, last)
+		return commits, tips, false
 	}
-	return commits, tips, done == 0
+	return commits, tips, missing != ""
 }
 
-// readForgeHistory reads pages of a forge repo's default branch from tip
-// until want commits are cached, the branch's first commit is reached, or
-// forgeHistoryPerView pages were read.
-func (s *Server) readForgeHistory(ctx context.Context, frID, account int64, full, branch, tip string, want int) {
+// cachedHistory is every commit read so far from a forge repo, by SHA.
+func (s *Server) cachedHistory(ctx context.Context, frID int64) (map[string]proto.GraphCommit, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT oid, parents, at, subject FROM forge_commits WHERE forge_repo_id = ?`, frID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]proto.GraphCommit{}
+	for rows.Next() {
+		var c proto.GraphCommit
+		var parents string
+		if err := rows.Scan(&c.OID, &parents, &c.At, &c.Subject); err != nil {
+			return nil, err
+		}
+		c.Parents = strings.Fields(parents)
+		out[c.OID] = c
+	}
+	return out, rows.Err()
+}
+
+// walkHistory returns the cached commits reachable from tip, and the SHA to
+// read next: the newest one they lead to that isn't cached ("": none, the
+// history is complete).
+func walkHistory(cached map[string]proto.GraphCommit, tip string) (commits []proto.GraphCommit, missing string) {
+	if tip == "" {
+		return nil, ""
+	}
+	if _, ok := cached[tip]; !ok {
+		return nil, tip
+	}
+	var missingAt int64 // the time of missing's child; its own isn't known
+	seen := map[string]bool{tip: true}
+	for stack := []string{tip}; len(stack) > 0; {
+		c := cached[stack[len(stack)-1]]
+		stack = stack[:len(stack)-1]
+		commits = append(commits, c)
+		for _, p := range c.Parents {
+			if _, ok := cached[p]; !ok {
+				if missing == "" || c.At > missingAt {
+					missing, missingAt = p, c.At
+				}
+			} else if !seen[p] {
+				seen[p] = true
+				stack = append(stack, p)
+			}
+		}
+	}
+	return commits, missing
+}
+
+// readForgeHistory reads a forge repo's default branch from tip until want
+// commits are cached, the branch's first commit is reached, or
+// forgeHistoryPerView pages were read. Each read starts at a commit the
+// cached ones lead to, so a new tip only costs what was pushed, and a forge
+// that sends shorter pages than asked for (Gitea's default limit is 50)
+// isn't mistaken for the end of the history.
+func (s *Server) readForgeHistory(ctx context.Context, frID, account int64, full, tip string, want int) {
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 
-	var oldTip, errMsg string
-	var pages, done int
-	err := s.DB.QueryRowContext(ctx, `SELECT tip, pages, done, error FROM forge_history WHERE forge_repo_id = ?`, frID).
-		Scan(&oldTip, &pages, &done, &errMsg)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	cached, err := s.cachedHistory(ctx, frID)
+	if err != nil {
 		return
 	}
-	if oldTip != tip { // pushed (or first time): start over from the new tip
-		if _, err := s.DB.ExecContext(ctx, `DELETE FROM forge_commits WHERE forge_repo_id = ?`, frID); err != nil {
-			return
-		}
-		pages, done = 0, 0
-	}
-	var have int
-	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM forge_commits WHERE forge_repo_id = ?`, frID).Scan(&have)
-	if done == 1 || have >= want && oldTip == tip {
+	have, next := walkHistory(cached, tip)
+	if next == "" || len(have) >= want {
+		// A new tip that's already cached (a branch moved back) needs no reading.
+		_, _ = s.DB.ExecContext(ctx, `UPDATE forge_history SET tip = ?, done = ? WHERE forge_repo_id = ? AND tip != ?`, tip, next == "", frID, tip)
 		return
 	}
 	f, _, err := s.forgeClient(ctx, account)
@@ -138,14 +176,14 @@ func (s *Server) readForgeHistory(ctx context.Context, frID, account int64, full
 	if err != nil || !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, forgeHistoryTimeout)
+	rctx, cancel := context.WithTimeout(ctx, forgeHistoryTimeout)
 	defer cancel()
-	errMsg = ""
-	for read := 0; read < forgeHistoryPerView && have < want && done == 0; read++ {
-		cs, err := lister.Commits(ctx, full, tip, pages+1, forgeHistoryPage)
+	errMsg, pages := "", 0
+	for pages < forgeHistoryPerView && len(have) < want && next != "" {
+		cs, err := lister.Commits(rctx, full, next, 1, forgeHistoryPage)
 		if err != nil {
 			errMsg = err.Error()
-			s.Log.Warn("forge history", "repo", full, "page", pages+1, "err", err)
+			s.Log.Warn("forge history", "repo", full, "from", next, "err", err)
 			break
 		}
 		tx, err := s.DB.BeginTx(ctx, nil)
@@ -155,21 +193,25 @@ func (s *Server) readForgeHistory(ctx context.Context, frID, account int64, full
 		for _, c := range cs {
 			subj := c.Subject
 			if len(subj) > proto.MaxGraphSubject {
-				subj = subj[:proto.MaxGraphSubject]
+				subj = strings.ToValidUTF8(subj[:proto.MaxGraphSubject], "") + "…"
 			}
 			_, _ = tx.ExecContext(ctx, `INSERT OR IGNORE INTO forge_commits (forge_repo_id, oid, parents, at, subject) VALUES (?, ?, ?, ?, ?)`,
 				frID, c.OID, strings.Join(c.Parents, " "), c.At, subj)
+			cached[c.OID] = proto.GraphCommit{OID: c.OID, Parents: c.Parents, At: c.At, Subject: subj}
 		}
 		if err := tx.Commit(); err != nil {
 			break
 		}
 		pages++
-		have += len(cs)
-		if len(cs) < forgeHistoryPage {
-			done = 1
+		was := next
+		if have, next = walkHistory(cached, tip); next == was {
+			break // the forge didn't send the commit asked for
 		}
 	}
+	if len(have) == 0 {
+		return // keep the last tip that has a history
+	}
 	_, _ = s.DB.ExecContext(ctx, `INSERT INTO forge_history (forge_repo_id, tip, pages, done, error, fetched_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(forge_repo_id) DO UPDATE SET tip = excluded.tip, pages = excluded.pages, done = excluded.done,
-			error = excluded.error, fetched_at = excluded.fetched_at`, frID, tip, pages, done, errMsg, time.Now().Unix())
+		ON CONFLICT(forge_repo_id) DO UPDATE SET tip = excluded.tip, pages = forge_history.pages + excluded.pages, done = excluded.done,
+			error = excluded.error, fetched_at = excluded.fetched_at`, frID, tip, pages, next == "", errMsg, time.Now().Unix())
 }

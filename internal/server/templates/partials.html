@@ -51,7 +51,7 @@
 </select>{{end}}
 
 {{/* A commit graph point: (list row x y). */}}
-{{define "graph-point"}}{{$r := index . 0}}<circle class="lane-{{$r.Color}}{{if $r.Merge}} merge{{end}}{{if $r.Wip}} wip {{if working $r.ActAt}}is-working{{else}}is-idle{{end}}{{else if $r.Unpushed}} unpushed{{end}}"{{if $r.Wip}} data-act-at="{{$r.ActAt}}"{{end}} cx="{{index . 1}}" cy="{{index . 2}}" r="{{if $r.Merge}}3.5{{else}}4.5{{end}}" tabindex="0" data-tip="{{$r.Tip}}"/>{{end}}
+{{define "graph-point"}}{{$r := index . 0}}<circle class="lane-{{$r.Color}}{{if $r.Merge}} merge{{end}}{{if $r.Folded}} folded{{end}}{{if $r.Wip}} wip {{if working $r.ActAt}}is-working{{else}}is-idle{{end}}{{else if $r.Unpushed}} unpushed{{end}}"{{if $r.Wip}} data-act-at="{{$r.ActAt}}"{{end}} cx="{{index . 1}}" cy="{{index . 2}}" r="{{if $r.Merge}}3.5{{else if $r.Folded}}6.5{{else}}4.5{{end}}" tabindex="0" data-row="{{$r.OID}}" data-tip="{{$r.Tip}}"/>{{end}}
 
 {{/* A label that shows whether its checkout is being worked on: (list class text actAt [title]). */}}
 {{define "activity"}}{{$at := index . 2}}<span class="{{index . 0}} {{if working $at}}is-working{{else}}is-idle{{end}}" data-act-at="{{$at}}"{{if gt (len .) 3}} title="{{index . 3}}"{{end}}>{{index . 1}} <span class="act">{{activity $at}}</span></span>{{end}}
@@ -62,4 +62,6 @@
       {{range .Rows}}{{$r := .}}{{with .Tag}}<line class="htag-lead" x1="{{$r.HX}}" y1="{{$tagY}}" x2="{{$r.HX}}" y2="{{$r.HY}}"/><text class="htag htag-{{.Class}}{{if .ActAt}} {{if working .ActAt}}is-working{{else}}is-idle{{end}}{{end}}" x="{{$r.HX}}" y="{{$tagY}}" transform="rotate(-35 {{$r.HX}} {{$tagY}})">{{.Text}}</text>{{end}}{{end}}
       {{range .HEdges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
       {{range .Rows}}{{template "graph-point" (list . .HX .HY)}}{{end}}
+      {{$descY := .HDescY}}
+      {{range .Rows}}{{$r := .}}{{with .Desc}}<text class="hdesc{{if not $r.Subject}} none{{end}}" x="{{$r.HX}}" y="{{$descY}}" transform="rotate(35 {{$r.HX}} {{$descY}})" data-tip-of="{{$r.OID}}">{{.}}</text>{{end}}{{end}}
     </svg>{{end}}

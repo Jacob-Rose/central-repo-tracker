@@ -25,7 +25,9 @@ const (
 	graphColW   = 34  // px per commit: angled labels 34·sin 35° ≈ 19px apart
 	graphHLaneH = 22  // px per lane
 	graphHTop   = 84  // px above the first lane, for tip labels
-	graphHRight = 100 // px right of the newest commit, for its label
+	graphHRight = 160 // px right of the newest commit, for its label and description
+	graphHDescH = 122 // px below the last lane, for angled descriptions
+	graphHDesc  = 30  // runes of a description in the horizontal view
 	graphHTag   = 16  // runes of a tip label
 	// activeFor is how recent a checkout's last activity must be for an
 	// agent or uncommitted changes to count as being worked on now.
@@ -34,6 +36,12 @@ const (
 	// time it's scrolled to its oldest end, up to graphRowsMax.
 	graphRowsStep = 60
 	graphRowsMax  = 1200
+	// Squashed, rows are still counted in commits, of which it takes more
+	// to fill the view. forgeHistoryPerView pages must cover a step.
+	graphSquashStep = 120
+	// graphLabelsShown is how many refs a list row prints before "+n", so
+	// a commit many refs point at still has room for its description.
+	graphLabelsShown = 3
 	// graphMaxLanes bounds the lanes drawn; commits on further lanes are
 	// drawn on the last one.
 	graphMaxLanes = 16
@@ -50,11 +58,13 @@ type Graph struct {
 	HEdges          []GraphEdge
 	HWidth, HHeight int
 	HTagY           int  // baseline of the tip labels
+	HDescY          int  // baseline of the descriptions
 	Truncated       bool // history continues below the last row
 	More            bool // older rows can be loaded (on scrolling to the old end)
 	Subjects        bool // some commit has a subject
 	Unpushed        bool // some commit is on no remote
 	Wip             bool // some row is a copy's uncommitted changes
+	Squashed        bool // runs of commits are folded into one row each
 }
 
 type GraphRow struct {
@@ -73,19 +83,56 @@ type GraphRow struct {
 	Unpushed bool
 	// ActAt is when a wip row's checkout was last worked on.
 	ActAt int64
+	// Folded is, in a squashed graph, every commit this row stands for,
+	// newest first (the row's own is the first); nil for a single commit.
+	Folded []*proto.GraphCommit
+}
+
+const noDescription = "(no description)"
+
+// Desc is the text by the point in the horizontal view.
+func (r GraphRow) Desc() string {
+	d := r.Subject
+	if r.Wip {
+		return "" // its tag says so
+	}
+	if d == "" {
+		d = noDescription
+	}
+	if n := len(r.Folded); n > 0 {
+		d = fmt.Sprintf("%d× %s", n, d)
+	}
+	if rs := []rune(d); len(rs) > graphHDesc {
+		d = strings.TrimRight(string(rs[:graphHDesc-1]), " ") + "…"
+	}
+	return d
+}
+
+// ShownLabels are the refs a list row prints.
+func (r GraphRow) ShownLabels() []GraphLabel {
+	return r.Labels[:min(len(r.Labels), graphLabelsShown)]
+}
+
+// HiddenLabels names the rest.
+func (r GraphRow) HiddenLabels() []string {
+	var out []string
+	for _, l := range r.Labels[len(r.ShownLabels()):] {
+		out = append(out, l.Text)
+	}
+	return out
 }
 
 // Tip is the hover text for the row's point: everything the horizontal view
 // has no room to print.
 func (r GraphRow) Tip() string {
 	var b strings.Builder
-	if r.Wip {
+	switch {
+	case r.Wip:
 		b.WriteString(r.Subject)
-	} else {
-		b.WriteString(r.Short + " · " + ago(r.At))
-		if r.Subject != "" {
-			b.WriteString("\n" + r.Subject)
-		}
+	case len(r.Folded) > 0:
+		fmt.Fprintf(&b, "%d commits · %s to %s", len(r.Folded), ago(r.Folded[len(r.Folded)-1].At), ago(r.At))
+	default:
+		b.WriteString(r.Short + " · " + ago(r.At) + "\n" + cmp.Or(r.Subject, noDescription))
 	}
 	for _, l := range r.Labels {
 		name, devs, _ := strings.Cut(l.Text, " · ")
@@ -102,6 +149,12 @@ func (r GraphRow) Tip() string {
 	}
 	if r.Unpushed {
 		b.WriteString("\nOn no remote yet")
+	}
+	if len(r.Folded) > 0 {
+		b.WriteString("\n")
+		for _, c := range r.Folded {
+			b.WriteString("\n" + shortOID(c.OID) + "  " + cmp.Or(c.Subject, noDescription))
+		}
 	}
 	return b.String()
 }
@@ -263,8 +316,8 @@ func capGraph(g []proto.GraphCommit) []proto.GraphCommit {
 // cos (the repo's checkouts, with withShared). Returns nil when no copy sent a graph.
 // It also holds older history read from a forge copy (fetch: reading more
 // from the forge first, as needed), so a repo only on forges has one too.
-// rows is how many rows to draw.
-func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, rows int, fetch bool) (*Graph, error) {
+// rows is how many commits to draw; squash folds runs of them together.
+func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, rows int, fetch, squash bool) (*Graph, error) {
 	// A shared copy's graph comes from the device that reported it last.
 	stale := map[string]bool{}
 	for _, c := range cos {
@@ -326,7 +379,7 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, r
 			}
 		}
 	}
-	g := layoutGraph(graphs, graphLabels(cos, forgeTips), graphWips(cos), tips, rows)
+	g := layoutGraph(graphs, graphLabels(cos, forgeTips), graphWips(cos), tips, rows, squash)
 	if g != nil && forgeMore {
 		g.More = true
 	}
@@ -436,8 +489,9 @@ func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel 
 // every child before its parents, and assigns each a lane.
 // wips become rows above their HEADs; commits not reachable from remoteTips
 // are marked unpushed.
-// At most maxRows rows are drawn.
-func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, wips []wipNode, remoteTips []string, maxRows int) *Graph {
+// At most maxRows commits are drawn, each its own row unless squash is set
+// (see squashRuns).
+func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, wips []wipNode, remoteTips []string, maxRows int, squash bool) *Graph {
 	commits := map[string]*proto.GraphCommit{}
 	for _, g := range graphs {
 		for i := range g {
@@ -475,9 +529,15 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 	if len(order) > maxRows {
 		order, g.Truncated, g.More = order[:max(maxRows, 1)], true, true
 	}
-	row := map[string]int{}
-	for i, c := range order {
-		row[c.OID] = i
+	var folded map[string][]*proto.GraphCommit
+	if squash {
+		g.Squashed = true
+		order, folded = squashRuns(order, func(c *proto.GraphCommit) bool {
+			_, wip := wipOf[c.OID]
+			return !wip && len(c.Parents) < 2
+		}, func(child, c *proto.GraphCommit) bool {
+			return len(labels[c.OID]) == 0 && pushed[child.OID] == pushed[c.OID]
+		})
 	}
 
 	type pending struct {
@@ -522,7 +582,7 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 		gr := GraphRow{
 			OID: c.OID, Short: shortOID(c.OID), At: c.At, Subject: c.Subject,
 			Color: lane % graphColors, Merge: len(c.Parents) > 1,
-			Labels: labels[c.OID],
+			Labels: labels[c.OID], Folded: folded[c.OID],
 		}
 		if w, ok := wipOf[c.OID]; ok {
 			gr.Wip, gr.Short, gr.Labels, gr.ActAt = true, "", w.Labels, w.At
@@ -576,8 +636,51 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 	}
 	g.Width, g.Height = laneX(lanesUsed-1)+graphLaneW, n*graphRowH
 	g.HTagY = graphHTop - 8
-	g.HWidth, g.HHeight = graphPad*2+n*graphColW+graphHRight, graphHTop+lanesUsed*graphHLaneH+graphPad
+	g.HWidth, g.HHeight = graphPad*2+n*graphColW+graphHRight, graphHTop+lanesUsed*graphHLaneH+graphHDescH
+	g.HDescY = graphHTop + lanesUsed*graphHLaneH + 12
 	return g
+}
+
+// squashRuns folds each straight run of commits into its newest one, as if
+// the branch had been squashed there: what's left is where history splits,
+// merges, or a ref points. It only changes the drawing. A run is a chain of
+// commits that are each other's only parent and only child, all plain, and
+// where joins allows each commit to follow its child. order is newest first;
+// folded is the runs of two or more, by the SHA of their newest commit.
+func squashRuns(order []*proto.GraphCommit, plain func(*proto.GraphCommit) bool, joins func(child, c *proto.GraphCommit) bool) (out []*proto.GraphCommit, folded map[string][]*proto.GraphCommit) {
+	children := map[string]int{}
+	byOID := map[string]*proto.GraphCommit{}
+	for _, c := range order {
+		byOID[c.OID] = c
+		for _, p := range slices.Compact(slices.Clone(c.Parents)) {
+			children[p]++
+		}
+	}
+	folded = map[string][]*proto.GraphCommit{}
+	gone := map[string]bool{}
+	for _, top := range order {
+		if gone[top.OID] {
+			continue
+		}
+		run := []*proto.GraphCommit{top}
+		for c := top; plain(c) && len(c.Parents) == 1; {
+			p := byOID[c.Parents[0]]
+			if p == nil || children[p.OID] != 1 || !plain(p) || !joins(c, p) {
+				break
+			}
+			gone[p.OID] = true
+			run = append(run, p)
+			c = p
+		}
+		if len(run) > 1 {
+			folded[top.OID] = run
+			sq := *top
+			sq.Parents = run[len(run)-1].Parents
+			top = &sq
+		}
+		out = append(out, top)
+	}
+	return out, folded
 }
 
 func laneX(l int) int { return graphPad + l*graphLaneW }

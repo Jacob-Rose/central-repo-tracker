@@ -150,13 +150,15 @@
 {{/* The commit graph card: the repo page's, and alone at /repos/{repo}/graph. */}}
 {{define "graph-card"}}
 {{if or .Graph .Agents}}
-<div class="card graph-card" id="graph-card" data-mode="timeline" data-active-for="{{activeFor}}" data-rows="{{.GraphRows}}"{{if .GraphMore}} data-more-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphMore}}"{{end}}>
+<div class="card graph-card" id="graph-card" data-mode="timeline" data-active-for="{{activeFor}}" data-rows="{{.GraphRows}}" data-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphRows}}"{{if .GraphMore}} data-more-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphMore}}"{{end}}>
   <div class="graph-head">
     <h2>Commit graph</h2>
-    {{if .Graph}}<div class="seg" role="group" aria-label="Graph layout">
+    {{if .Graph}}<div class="graph-opts">
+    <div class="seg"><button type="button" class="small" data-graph-squash aria-pressed="{{.Squash}}" title="Fold each straight run of commits into one point, leaving merges, splits and branch tips. Only the drawing: nothing is squashed in git.">Squashed</button></div>
+    <div class="seg" role="group" aria-label="Graph layout">
       <button type="button" class="small" data-graph-mode="timeline" aria-pressed="true">Timeline</button>
       <button type="button" class="small" data-graph-mode="list" aria-pressed="false">List</button>
-    </div>{{end}}
+    </div></div>{{end}}
   </div>
   {{with .Agents}}
   <ul class="plain agents-here">
@@ -165,7 +167,7 @@
   </ul>
   {{end}}
   {{with .Graph}}
-  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit messages appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
+  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if .Squashed}} Squashed view: a large point stands for a run of commits; hover it to list them. Nothing is changed in git.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit descriptions appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
   <div class="graph graph-v" id="graph">
     <svg class="graph-svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}">
       {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
@@ -174,8 +176,10 @@
     <ol class="graph-rows" style="padding-left: {{.Width}}px">
       {{range .Rows}}<li{{if .Wip}} class="wip"{{end}}>
         {{if .Short}}<code class="small muted" title="{{.OID}}{{if .Unpushed}} · on no remote{{end}}">{{.Short}}</code>{{end}}
-        {{range .Labels}}{{if or (eq .Class "agent") (eq .Class "wip")}}{{template "activity" (list (print "ref ref-" .Class) .Text .ActAt .Title)}}{{else}}<span class="ref ref-{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}
-        <span class="subj">{{.Subject}}</span>
+        {{range .ShownLabels}}{{if or (eq .Class "agent") (eq .Class "wip")}}{{template "activity" (list (print "ref ref-" .Class) .Text .ActAt .Title)}}{{else}}<span class="ref ref-{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}
+        {{with .HiddenLabels}}<span class="ref ref-remote ref-more" title="{{join . "\n"}}">+{{len .}}</span>{{end}}
+        {{if .Folded}}<span class="ref ref-folded" data-tip-of="{{.OID}}">{{len .Folded}} commits</span>{{end}}
+        {{if .Subject}}<span class="subj" title="{{.Subject}}">{{.Subject}}</span>{{else}}<span class="subj muted" title="The copy that has this commit doesn't share descriptions (privacy level below paths), or the commit has none">(no description)</span>{{end}}
         <span class="when small muted" title="{{time .At}}">{{age .At}}</span>
       </li>{{end}}
     </ol>
