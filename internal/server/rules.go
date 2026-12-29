@@ -136,7 +136,7 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 			Rule: "worktree_sprawl", Subject: "repo:" + repoS + ":" + dev, RepoID: repoID, Severity: "info",
 			Title:       fmt.Sprintf("%d worktrees of %s on %s", n, rc.repoNames[repoID], rc.devices[dev].Name),
 			Detail:      "Agents leave worktrees behind. Clean ones are marked safe to remove.",
-			Hint:        "git worktree prune",
+			Hint:        "git worktree remove <path>",
 			Fingerprint: strconv.Itoa(n),
 		})
 	}
@@ -193,7 +193,7 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 				workSummary(s)+" at last report. Unpushed commits may still be on branch "+s.Head.Branch+" in the main repo.",
 				"git branch --list "+s.Head.Branch)
 		} else {
-			add("worktree_missing", "info", "Stale worktree registration: "+where, "The directory no longer exists.", "git worktree prune")
+			add("worktree_missing", "info", "Stale worktree registration: "+where, "The directory no longer exists.", "git worktree remove "+c.Path)
 		}
 		return out
 	}

@@ -42,6 +42,24 @@ func TestClean(t *testing.T) {
 	}
 }
 
+// A repo cloned on Linux has core.fileMode=true; on Windows, which has no
+// executable bit, that alone must not make files look modified.
+func TestSharedRepoFileMode(t *testing.T) {
+	fixtures.Isolate(t)
+	dir := fixtures.Clean(t, t.TempDir(), "shared")
+	fixtures.Write(t, filepath.Join(dir, "run.sh"), "#!/bin/sh\n")
+	fixtures.Git(t, dir, "add", "run.sh")
+	fixtures.Git(t, dir, "update-index", "--chmod=+x", "run.sh")
+	fixtures.Git(t, dir, "commit", "-m", "script")
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixtures.Git(t, dir, "config", "core.fileMode", "true")
+	if s := status(t, dir); len(s.Entries) != 0 {
+		t.Errorf("mode-only difference reported: %+v", s.Entries)
+	}
+}
+
 func TestUnborn(t *testing.T) {
 	fixtures.Isolate(t)
 	dir := fixtures.Init(t, t.TempDir(), "unborn")
