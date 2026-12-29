@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"fmt"
 	"html/template"
@@ -33,11 +34,23 @@ var funcs = template.FuncMap{
 	"join":  strings.Join,
 	"list":  func(v ...any) []any { return v },
 	"lower": strings.ToLower,
+	"asset": asset,
 	// Commit graph: whether a checkout is being worked on, and as text.
 	"working":   working,
 	"activity":  activity,
 	"activeFor": func() int { return activeFor },
 	"minutes":   func(s int) int { return s / 60 },
+}
+
+// asset is a static file's address. It changes with the file, so a new
+// version's pages never run with the last one's cached script or styles.
+func asset(name string) (string, error) {
+	b, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return fmt.Sprintf("/static/%s?v=%x", name, sum[:6]), nil
 }
 
 func mustParsePages() *pages {

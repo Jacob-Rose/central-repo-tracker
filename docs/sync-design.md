@@ -313,6 +313,12 @@ run of commits into one point, leaving merges, splits, refs, uncommitted
 changes and the pushed/unpushed boundary. It only changes the drawing.
 Hovering the point lists its commits. `graph_rows` still counts commits.
 
+The default branch keeps the first lane and color. A squash- or rebase-merged
+branch has no link to the default branch in git, so the server asks the forge
+which commit each merged pull request landed as (`forge_merges`, read after a
+push and on pull request webhooks) and draws that as a dashed line. It can only
+do so while some copy still has the branch's commits.
+
 ### Checkout identity
 - `checkout_key` is a random ID created the first time the agent sees a path and kept in
   the agent DB (path → key). It stays stable across restarts and never reveals the path.

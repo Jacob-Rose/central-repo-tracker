@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
@@ -64,6 +65,7 @@ type Graph struct {
 	Subjects        bool // some commit has a subject
 	Unpushed        bool // some commit is on no remote
 	Wip             bool // some row is a copy's uncommitted changes
+	Landed          bool // some branch is joined to the commit it was squash-merged as
 	Squashed        bool // runs of commits are folded into one row each
 }
 
@@ -81,6 +83,9 @@ type GraphRow struct {
 	// Unpushed: on no remote, as of devices' last fetch (only when some
 	// remote's branches are known).
 	Unpushed bool
+	// Landed names the pull requests that landed as this commit without git
+	// recording a merge.
+	Landed []string
 	// ActAt is when a wip row's checkout was last worked on.
 	ActAt int64
 	// Folded is, in a squashed graph, every commit this row stands for,
@@ -147,6 +152,9 @@ func (r GraphRow) Tip() string {
 			b.WriteString(" · " + activity(l.ActAt))
 		}
 	}
+	for _, l := range r.Landed {
+		b.WriteString("\nMerges " + l)
+	}
 	if r.Unpushed {
 		b.WriteString("\nOn no remote yet")
 	}
@@ -199,16 +207,20 @@ func (r GraphRow) Tag() *GraphLabel {
 
 // GraphLabel is a ref pointing at a commit.
 type GraphLabel struct {
-	Text  string
-	Class string // branch | current | remote | forge | head | agent | wip
-	Title string
-	ActAt int64 // agent and wip: the checkout's last activity, to show working or idle
+	Text   string
+	Class  string // branch | current | remote | forge | head | agent | wip | merged
+	Title  string
+	Branch string // the branch it is, without remote or devices; "" for other things
+	ActAt  int64  // agent and wip: the checkout's last activity, to show working or idle
 }
 
 type GraphEdge struct {
 	D     string // SVG path
 	Color int
 	Wip   bool // from uncommitted changes to their HEAD
+	// Landed: from a squash- or rebase-merged branch's commit on the base
+	// branch to the branch. The forge says so; git has no such parent.
+	Landed bool
 }
 
 // wipNode is a checkout's uncommitted changes, drawn as a row on its HEAD.
@@ -379,18 +391,68 @@ func (s *Server) repoGraph(ctx context.Context, repoID int64, cos []*Checkout, r
 			}
 		}
 	}
-	g := layoutGraph(graphs, graphLabels(cos, forgeTips), graphWips(cos), tips, rows, squash)
+	merges, err := s.repoMerges(ctx, repoID)
+	if err != nil {
+		return nil, err
+	}
+	o := graphOpts{Squash: squash, Merges: merges, Main: s.mainBranch(ctx, repoID, cos)}
+	for _, t := range forgeTips {
+		if t.Branch == o.Main {
+			o.MainTips = append(o.MainTips, t.OID)
+		}
+	}
+	for _, c := range cos {
+		for _, r := range c.Remotes {
+			if oid := r.Heads[o.Main]; oid != "" {
+				o.MainTips = append(o.MainTips, oid)
+			}
+		}
+		for _, b := range c.Refs {
+			if b.Name == o.Main {
+				o.MainLocal = append(o.MainLocal, b.OID)
+			}
+		}
+	}
+	g := layoutGraph(graphs, graphLabels(cos, forgeTips), graphWips(cos), tips, rows, o)
 	if g != nil && forgeMore {
 		g.More = true
 	}
 	return g, nil
 }
 
+// mainBranch is the repo's default branch: as a forge has it, else as the
+// devices' remotes do, else a branch with a usual name; "" for none.
+func (s *Server) mainBranch(ctx context.Context, repoID int64, cos []*Checkout) string {
+	own, args := scope(ctx, ownForge)
+	var name string
+	_ = s.DB.QueryRowContext(ctx, `SELECT fr.default_branch FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id
+		WHERE fr.repo_id = ? AND fr.default_branch != ''`+own+` ORDER BY fr.mirror, fr.pushed_at DESC, fr.id LIMIT 1`,
+		append([]any{repoID}, args...)...).Scan(&name)
+	if name != "" {
+		return name
+	}
+	has := map[string]bool{}
+	for _, c := range cos {
+		for _, b := range c.Refs {
+			if b.Base != nil && b.Base.Branch != "" {
+				return b.Base.Branch
+			}
+			has[b.Name] = true
+		}
+	}
+	for _, n := range []string{"main", "master"} {
+		if has[n] {
+			return n
+		}
+	}
+	return ""
+}
+
 // graphLabels maps commit SHAs to the refs pointing at them, across devices.
 // Forge branch tips are labeled too, unless a device's remote-tracking ref
 // already names that branch at that commit.
 func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel {
-	type key struct{ oid, text, class string }
+	type key struct{ oid, text, class, branch string }
 	devs := map[key][]string{}
 	actAt := map[key]int64{}
 	var order []key
@@ -416,30 +478,30 @@ func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel 
 			if current[c.DeviceID+"/"+b.Name] {
 				class = "current"
 			}
-			add(key{b.OID, b.Name, class}, c.DeviceName)
+			add(key{b.OID, b.Name, class, b.Name}, c.DeviceName)
 		}
 		for _, r := range c.Remotes {
 			if c.Other {
 				break // which remotes others have isn't shown
 			}
 			for b, oid := range r.Heads {
-				add(key{oid, r.Name + "/" + b, "remote"}, "")
+				add(key{oid, r.Name + "/" + b, "remote", b}, "")
 				tracked[oid+"\x00"+b] = true
 			}
 		}
 		if c.Snap.Head.Branch == "" && c.Snap.Head.OID != "" {
-			add(key{c.Snap.Head.OID, "HEAD", "head"}, c.DeviceName)
+			add(key{c.Snap.Head.OID, "HEAD", "head", ""}, c.DeviceName)
 		}
 		// An agent with uncommitted work is shown on that work instead.
 		if c.Snap.Agent != nil && c.Snap.Head.OID != "" && !c.Snap.Counts.Dirty() {
-			k := key{c.Snap.Head.OID, c.Snap.Agent.Tool, "agent"}
+			k := key{c.Snap.Head.OID, c.Snap.Agent.Tool, "agent", ""}
 			add(k, c.DeviceName)
 			actAt[k] = max(actAt[k], c.LastAct)
 		}
 	}
 	for _, t := range forgeTips {
 		if !tracked[t.OID+"\x00"+t.Branch] {
-			add(key{t.OID, t.Host + ":" + t.Branch, "forge"}, "")
+			add(key{t.OID, t.Host + ":" + t.Branch, "forge", t.Branch}, "")
 		}
 	}
 	// A branch checked out on one device and only present on another is
@@ -447,7 +509,7 @@ func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel 
 	merged := map[key]bool{}
 	for _, k := range order {
 		if k.class == "branch" {
-			if cur := (key{k.oid, k.text, "current"}); devs[cur] != nil {
+			if cur := (key{k.oid, k.text, "current", k.branch}); devs[cur] != nil {
 				devs[cur] = append(devs[cur], devs[k]...)
 				merged[k] = true
 			}
@@ -462,7 +524,7 @@ func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel 
 		if merged[k] {
 			continue
 		}
-		l := GraphLabel{Text: k.text, Class: k.class, ActAt: actAt[k]}
+		l := GraphLabel{Text: k.text, Class: k.class, Branch: k.branch, ActAt: actAt[k]}
 		switch k.class {
 		case "current":
 			l.Title = "checked out on " + strings.Join(devs[k], ", ")
@@ -485,13 +547,113 @@ func graphLabels(cos []*Checkout, forgeTips []forgeTip) map[string][]GraphLabel 
 	return out
 }
 
+// graphOpts is what layoutGraph can do without.
+type graphOpts struct {
+	Squash bool
+	Merges []forge.Merge // merged pull requests, to join branches to where they landed
+	Main   string        // the default branch, drawn in the first lane
+	// Main's tips, on remotes and in local checkouts.
+	MainTips, MainLocal []string
+}
+
+// linkMerges gives each commit a pull request landed as the pull request's
+// last commit as a further parent, where git doesn't already lead there: a
+// squash or rebase merge. It labels the branch as merged. The links are
+// returned as "child parent" with what to call them.
+func linkMerges(commits map[string]*proto.GraphCommit, labels map[string][]GraphLabel, merges []forge.Merge) map[string]string {
+	reaches := func(from, to string) bool {
+		seen := map[string]bool{}
+		for stack := []string{from}; len(stack) > 0; {
+			oid := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if oid == to {
+				return true
+			}
+			if c := commits[oid]; c != nil && !seen[oid] {
+				seen[oid] = true
+				stack = append(stack, c.Parents...)
+			}
+		}
+		return false
+	}
+	out := map[string]string{}
+	for _, m := range merges {
+		// Neither may lead to the other: that's a real merge, or a loop.
+		if commits[m.Landed] == nil || commits[m.HeadOID] == nil || reaches(m.Landed, m.HeadOID) || reaches(m.HeadOID, m.Landed) {
+			continue
+		}
+		c := *commits[m.Landed]
+		if len(c.Parents) == 0 {
+			continue // the first parent is the line it is on
+		}
+		c.Parents = append(slices.Clone(c.Parents), m.HeadOID)
+		commits[m.Landed] = &c
+		out[m.Landed+" "+m.HeadOID] = fmt.Sprintf("#%d from %s", m.Number, m.Head)
+		l := GraphLabel{Text: fmt.Sprintf("merged #%d", m.Number), Class: "merged", Title: "landed as " + shortOID(m.Landed)}
+		if labels != nil {
+			if len(branchNames(labels, commits[m.HeadOID])) == 0 {
+				l.Text = m.Head + " · " + l.Text // its branch was deleted
+				l.Title = l.Title + ", #" + fmt.Sprint(m.Number)
+			}
+			labels[m.HeadOID] = append(labels[m.HeadOID], l)
+		}
+	}
+	return out
+}
+
+func branchNames(labels map[string][]GraphLabel, c *proto.GraphCommit) []string {
+	var out []string
+	for _, l := range labels[c.OID] {
+		if l.Branch != "" {
+			out = append(out, l.Branch)
+		}
+	}
+	return out
+}
+
+// mainLine is the default branch's own commits: its newest remote tip (else
+// local one), and the first parents from there. Local commits on top of it
+// count too.
+func mainLine(commits map[string]*proto.GraphCommit, o graphOpts) map[string]bool {
+	line := func(tip string) (out []string) {
+		for c := commits[tip]; c != nil; c = commits[c.Parents[0]] {
+			if out = append(out, c.OID); len(c.Parents) == 0 {
+				break
+			}
+		}
+		return out
+	}
+	newest := func(tips []string) (best []string) {
+		for _, t := range tips {
+			if commits[t] != nil && (best == nil || commits[t].At > commits[best[0]].At) {
+				best = line(t)
+			}
+		}
+		return best
+	}
+	best := newest(o.MainTips)
+	if best == nil {
+		best = newest(o.MainLocal)
+	}
+	for _, t := range o.MainLocal {
+		if l := line(t); len(l) > len(best) && slices.Contains(l, best[0]) {
+			best = l
+		}
+	}
+	out := map[string]bool{}
+	for _, oid := range best {
+		out[oid] = true
+	}
+	return out
+}
+
 // layoutGraph joins graphs by SHA, orders the commits newest first with
 // every child before its parents, and assigns each a lane.
 // wips become rows above their HEADs; commits not reachable from remoteTips
 // are marked unpushed.
-// At most maxRows commits are drawn, each its own row unless squash is set
+// At most maxRows commits are drawn, each its own row unless o.Squash is set
 // (see squashRuns).
-func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, wips []wipNode, remoteTips []string, maxRows int, squash bool) *Graph {
+func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, wips []wipNode, remoteTips []string, maxRows int, o graphOpts) *Graph {
 	commits := map[string]*proto.GraphCommit{}
 	for _, g := range graphs {
 		for i := range g {
@@ -524,13 +686,15 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 		commits[oid] = &proto.GraphCommit{OID: oid, Parents: []string{w.Head}, At: w.At, Subject: w.Text}
 		wipOf[oid] = w
 	}
+	landed := linkMerges(commits, labels, o.Merges)
+	main := mainLine(commits, o)
 	order := topoOrder(commits)
 	g := &Graph{}
 	if len(order) > maxRows {
 		order, g.Truncated, g.More = order[:max(maxRows, 1)], true, true
 	}
 	var folded map[string][]*proto.GraphCommit
-	if squash {
+	if o.Squash {
 		g.Squashed = true
 		order, folded = squashRuns(order, func(c *proto.GraphCommit) bool {
 			_, wip := wipOf[c.OID]
@@ -542,19 +706,31 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 
 	type pending struct {
 		r, lane, carrier int
-		wip              bool
+		wip, landed      bool
 	}
 	type edge struct {
 		r1, l1, c, r2, l2 int // r2 < 0: the parent is below the last row
-		wip               bool
+		wip, landed       bool
 	}
 	var edges []edge
 	laneOf := make([]int, 0, len(order))
 	var lanes []string // the commit each lane leads down to; "" = free
 	waiting := map[string][]pending{}
+	// The default branch has the first lane, and its color, to itself.
+	pinned := 0
+	if len(main) > 0 {
+		pinned = 1
+		lanes = append(lanes, "")
+	}
+	color := func(lane int) int {
+		if pinned == 1 && lane > 0 {
+			return 1 + (lane-1)%(graphColors-1)
+		}
+		return lane % graphColors
+	}
 	free := func() int {
-		if i := slices.Index(lanes, ""); i >= 0 {
-			return i
+		if i := slices.Index(lanes[pinned:], ""); i >= 0 {
+			return i + pinned
 		}
 		if len(lanes) < graphMaxLanes {
 			lanes = append(lanes, "")
@@ -565,7 +741,9 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 	used := 0
 	for r, c := range order {
 		lane := slices.Index(lanes, c.OID)
-		if lane < 0 {
+		if main[c.OID] {
+			lane = 0
+		} else if lane < 0 {
 			lane = free()
 		}
 		// Every lane leading here ends here.
@@ -575,13 +753,13 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 			}
 		}
 		for _, p := range waiting[c.OID] {
-			edges = append(edges, edge{p.r, p.lane, p.carrier, r, lane, p.wip})
+			edges = append(edges, edge{p.r, p.lane, p.carrier, r, lane, p.wip, p.landed})
 		}
 		laneOf = append(laneOf, lane)
 		delete(waiting, c.OID)
 		gr := GraphRow{
 			OID: c.OID, Short: shortOID(c.OID), At: c.At, Subject: c.Subject,
-			Color: lane % graphColors, Merge: len(c.Parents) > 1,
+			Color: color(lane), Merge: len(c.Parents) > 1,
 			Labels: labels[c.OID], Folded: folded[c.OID],
 		}
 		if w, ok := wipOf[c.OID]; ok {
@@ -589,6 +767,26 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 			g.Wip = true
 		} else {
 			gr.Unpushed = len(remoteTips) > 0 && !pushed[c.OID]
+			if main[c.OID] {
+				// Its own name before others' that point there too.
+				rank := func(l GraphLabel) int {
+					switch {
+					case l.Class == "agent":
+						return 0
+					case l.Branch == o.Main:
+						return 1
+					}
+					return 2
+				}
+				gr.Labels = slices.Clone(gr.Labels)
+				slices.SortStableFunc(gr.Labels, func(a, b GraphLabel) int { return cmp.Compare(rank(a), rank(b)) })
+			}
+			for _, p := range c.Parents {
+				if l := landed[c.OID+" "+p]; l != "" {
+					gr.Landed = append(gr.Landed, l)
+					g.Landed = true
+				}
+			}
 			g.Unpushed = g.Unpushed || gr.Unpushed
 			g.Subjects = g.Subjects || c.Subject != ""
 		}
@@ -604,7 +802,7 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 				carrier = free()
 			}
 			lanes[carrier] = p
-			waiting[p] = append(waiting[p], pending{r, lane, carrier, gr.Wip})
+			waiting[p] = append(waiting[p], pending{r, lane, carrier, gr.Wip, landed[c.OID+" "+p] != ""})
 		}
 		used = max(used, len(lanes))
 	}
@@ -616,7 +814,7 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 	slices.Sort(below)
 	for _, p := range below {
 		for _, w := range waiting[p] {
-			edges = append(edges, edge{w.r, w.lane, w.carrier, -1, w.carrier, w.wip})
+			edges = append(edges, edge{w.r, w.lane, w.carrier, -1, w.carrier, w.wip, w.landed})
 		}
 		g.Truncated = true
 	}
@@ -630,9 +828,9 @@ func layoutGraph(graphs [][]proto.GraphCommit, labels map[string][]GraphLabel, w
 		g.Rows[i].HX, g.Rows[i].HY = h.pt(float64(i), laneOf[i])
 	}
 	for _, e := range edges {
-		col := e.c % graphColors
-		g.Edges = append(g.Edges, GraphEdge{D: v.edge(e.r1, e.l1, e.c, e.r2, e.l2), Color: col, Wip: e.wip})
-		g.HEdges = append(g.HEdges, GraphEdge{D: h.edge(e.r1, e.l1, e.c, e.r2, e.l2), Color: col, Wip: e.wip})
+		col := color(e.c)
+		g.Edges = append(g.Edges, GraphEdge{D: v.edge(e.r1, e.l1, e.c, e.r2, e.l2), Color: col, Wip: e.wip, Landed: e.landed})
+		g.HEdges = append(g.HEdges, GraphEdge{D: h.edge(e.r1, e.l1, e.c, e.r2, e.l2), Color: col, Wip: e.wip, Landed: e.landed})
 	}
 	g.Width, g.Height = laneX(lanesUsed-1)+graphLaneW, n*graphRowH
 	g.HTagY = graphHTop - 8
