@@ -289,18 +289,54 @@ func TestDenyPatterns(t *testing.T) {
 }
 
 func TestForeignPath(t *testing.T) {
-	if runtimeGOOS() == "windows" {
-		t.Skip()
-	}
-	for p, want := range map[string]bool{
-		"/mnt/x/.git/worktrees/dmx/C:/Users/me/Temp/wt": true,
-		"C:/Users/me/wt":   true,
-		"/home/me/code/wt": false,
-		"/home/me/a:b/wt":  false,
+	for _, tc := range []struct {
+		goos, path string
+		want       bool
+	}{
+		{"linux", "/mnt/x/.git/worktrees/dmx/C:/Users/me/Temp/wt", true},
+		{"linux", "C:/Users/me/wt", true},
+		{"linux", "/home/me/code/wt", false},
+		{"linux", "/home/me/a:b/wt", false},
+		{"darwin", "/Users/me/wt", false},
+		{"windows", "/home/me/code/wt", true},
+		{"windows", `\home\me\code\wt`, true},
+		{"windows", "C:/Users/me/wt", false},
+		{"windows", `E:\code\wt`, false},
+		{"windows", "//server/share/wt", false},
+		{"windows", `\\server\share\wt`, false},
 	} {
-		if got := foreignPath(p); got != want {
-			t.Errorf("foreignPath(%q) = %v", p, got)
+		if got := foreignPathOn(tc.goos, tc.path); got != tc.want {
+			t.Errorf("foreignPathOn(%s, %q) = %v", tc.goos, tc.path, got)
 		}
+	}
+}
+
+// Dual boot: a worktree the other OS registered in a shared repo is skipped,
+// while one of this OS whose folder is gone still counts as missing.
+func TestOtherOSWorktreeSkipped(t *testing.T) {
+	e := setup(t, proto.PrivacyMeta)
+	main := fixtures.Clean(t, e.root, "app")
+	other := "/home/me/wt-other/.git"
+	if runtimeGOOS() != "windows" {
+		other = "C:/Users/me/wt-other/.git"
+	}
+	for _, name := range []string{"wt-other", "wt-gone"} {
+		dir := filepath.Join(e.root, name)
+		fixtures.Git(t, main, "worktree", "add", "-b", name, dir)
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitdir := filepath.Join(main, ".git", "worktrees", "wt-other", "gitdir")
+	if err := os.WriteFile(gitdir, []byte(other+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, f := range e.scan(t).Found {
+		got[filepath.Base(f.Path)] = f.Missing
+	}
+	if missing, ok := got["wt-gone"]; len(got) != 2 || !ok || !missing {
+		t.Errorf("found (name: missing) %v, want app and a missing wt-gone", got)
 	}
 }
 

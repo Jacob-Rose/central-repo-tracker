@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -25,7 +26,14 @@ var GitBinary = "git"
 func Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
 	defer cancel()
-	full := append([]string{"--no-optional-locks", "-c", "core.quotepath=off", "-c", "color.ui=never"}, args...)
+	full := []string{"--no-optional-locks", "-c", "core.quotepath=off", "-c", "color.ui=never"}
+	if runtime.GOOS == "windows" {
+		// Windows has no executable bit. A repo cloned on Linux (dual boot,
+		// shared drive) says core.fileMode=true, which would report every
+		// executable file as modified.
+		full = append(full, "-c", "core.fileMode=false")
+	}
+	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, GitBinary, full...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),

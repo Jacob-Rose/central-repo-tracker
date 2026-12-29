@@ -11,7 +11,9 @@
 #    is in fact still open, T3 recreates the worktree when it's next used.
 # Always kept: main's own checkout, locked worktrees, worktrees with
 # uncommitted or untracked changes, and worktrees a running process is
-# inside of (an agent or shell working there right now).
+# inside of (an agent or shell working there right now), and worktrees made by
+# another OS (dual boot, shared drive): their folders can't be seen from here,
+# so neither can uncommitted work in them.
 #
 # Usage: scripts/prune-merged-worktrees.sh [-n]   (-n: only print)
 # Installed as post-commit/post-merge/post-checkout hooks by `make hooks`.
@@ -40,6 +42,21 @@ in_use() {
 		awk -v d="$1/" 'index($0 "/", d) == 1 { f = 1 } END { exit !f }'
 }
 
+# foreign WT: the path belongs to another OS: no drive letter on Windows, a
+# drive letter elsewhere (git may show it as <gitdir>/C:/...).
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*) windows=1 ;;
+*) windows=0 ;;
+esac
+foreign() {
+	if [ $windows = 1 ]; then
+		case "$1" in //*) return 1 ;; /*) return 0 ;; esac
+	else
+		case "$1" in [A-Za-z]:/* | */[A-Za-z]:/*) return 0 ;; esac
+	fi
+	return 1
+}
+
 # recent WT: anything at the top of the worktree or its git dir (HEAD, index,
 # logs) changed within STALE_HOURS.
 recent() {
@@ -58,6 +75,7 @@ git worktree list --porcelain | awk '
 	[ "$br" = "$base" ] && continue
 	[ "$wt" = "$here" ] && continue
 	[ "$locked" = 1 ] && continue
+	foreign "$wt" && continue
 
 	if git reflog show --format=%gs "$ref" -- 2>/dev/null |
 		grep -Eq '^(commit|merge|cherry-pick|rebase)'; then
@@ -81,8 +99,9 @@ git worktree list --porcelain | awk '
 		echo "would remove $why $br ($wt)"
 		continue
 	fi
-	if git worktree remove "$wt" 2>/dev/null || [ ! -d "$wt" ]; then
-		git worktree prune
+	# Also unregisters a worktree whose folder is already gone. Not `git
+	# worktree prune`: that drops every one that can't be seen from here.
+	if git worktree remove "$wt" 2>/dev/null; then
 		git branch -D "$br" >/dev/null && echo "pruned $why worktree $br ($wt)"
 	fi
 done
