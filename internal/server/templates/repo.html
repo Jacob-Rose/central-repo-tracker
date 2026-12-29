@@ -28,6 +28,7 @@
       <span class="muted">default {{.DefaultBranch}} · pushed {{age .PushedAt}} ago</span></li>
   {{end}}
   </ul>
+  {{if .Repo.Issues}}<p class="small">{{template "issuecount" .Repo}}</p>{{end}}
 </div>
 {{end}}
 

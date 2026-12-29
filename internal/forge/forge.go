@@ -1,6 +1,6 @@
 // Package forge talks to code hosts (GitHub, Gitea/Forgejo, GitLab, any git
 // server over HTTPS) with read-only
-// API calls: list repos, branches and pull requests, compare commits.
+// API calls: list repos, branches, pull requests and issues, compare commits.
 package forge
 
 import (
@@ -37,6 +37,8 @@ type Repo struct {
 	// OpenPulls is at least the number of open pull requests (GitHub's count
 	// has issues in it), so 0 saves asking for them. -1: unknown.
 	OpenPulls int
+	// OpenIssues is the same for issues (GitHub's has pull requests in it).
+	OpenIssues int
 }
 
 type Branch struct {
@@ -61,6 +63,7 @@ type Forge interface {
 	ListPulls(ctx context.Context, fullName string) ([]Pull, error) // the open ones
 	// FillReview sets p.Review, and takes who already answered off p.Reviewers.
 	FillReview(ctx context.Context, fullName string, p *Pull) error
+	ListIssues(ctx context.Context, fullName string) ([]Issue, error) // the open ones, without pull requests
 }
 
 // New returns a client. baseURL is the web URL (https://github.com,

@@ -11,7 +11,7 @@ behind. So "did I forget to commit that on the other machine?" has an answer.
   `git status` only for the checkout that changed. Idle CPU is zero.
 - **Server (`rtd`)**: one small container with SQLite, built for a NAS
   (~20 MB RAM idle). Server-rendered UI with live updates, forge sync, open pull
-  requests from every forge, an
+  requests and issues from every forge, an
   attention inbox, ntfy push notifications, webhooks, and CI subscriptions.
 - **Privacy first**: by default only metadata leaves a machine (counts,
   branch names, ahead/behind). File paths and line stats are opt-in per root

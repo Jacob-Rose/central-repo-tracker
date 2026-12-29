@@ -432,6 +432,8 @@ type Repo struct {
 	Org       bool        // the organization's, not personal
 	Pulls     []*pullRow  // open ones the viewer wrote or is asked to review
 	MorePulls int         // other open ones
+	Issues    int         // open ones
+	MyIssues  int         // those assigned to the viewer
 	Severity  Severity
 	Count     int
 
@@ -693,12 +695,22 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 			r.MorePulls++
 		}
 	}
+	issues, err := s.loadIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range issues {
+		if r := byID[i.RepoID]; r != nil {
+			r.Issues++
+			r.MyIssues += boolInt(i.ForMe)
+		}
+	}
 	// Hide repos with nothing to show (e.g. all checkouts deleted, no forge).
 	out := repos[:0]
 	for _, r := range repos {
 		show := r.Count > 0 || len(r.Forge) > 0
 		if me != nil && me.Personal { // org-wide forge accounts list the organization's
-			show = r.Count > 0 || slices.ContainsFunc(r.Forge, func(f ForgeRepo) bool { return f.own }) || len(r.Pulls) > 0
+			show = r.Count > 0 || slices.ContainsFunc(r.Forge, func(f ForgeRepo) bool { return f.own }) || len(r.Pulls) > 0 || r.Issues > 0
 		}
 		if show || orgView && r.Org {
 			out = append(out, r)
