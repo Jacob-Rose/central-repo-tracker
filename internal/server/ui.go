@@ -255,8 +255,9 @@ type repoData struct {
 	Sync      *RemoteSync
 	Graph     *Graph
 	Agents    []GraphAgent
-	GraphRows int // rows loaded
-	GraphMore int // rows to ask for to load older history (0: none)
+	GraphRows int  // rows loaded
+	GraphMore int  // rows to ask for to load older history (0: none)
+	Squash    bool // the graph is squashed
 	People    *People
 	Share     *repoShare // nil: nobody to share with, or no copies
 	CanManage bool       // may rename and archive it
@@ -317,7 +318,8 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 
 // fillGraph adds the commit graph and the agents at work to a repo page.
 // The graph_rows parameter is how many rows the page has loaded (the graph
-// grows as it's scrolled to its oldest end). A read-only token gets what's
+// grows as it's scrolled to its oldest end); the graphSquash cookie, set by
+// the page's Squashed button, folds runs of commits. A read-only token gets what's
 // cached: only a signed-in GET reads more history from a forge.
 func (s *Server) fillGraph(r *http.Request, d *repoData, id int64, cos []*Checkout) {
 	var live []*Checkout
@@ -335,13 +337,18 @@ func (s *Server) fillGraph(r *http.Request, d *repoData, id int64, cos []*Checko
 	} else {
 		s.Log.Warn("shared copies", "repo", id, "err", err)
 	}
-	graph, err := s.repoGraph(r.Context(), id, live, rows, !isReadToken(r))
+	ck, err := r.Cookie("graphSquash")
+	squash, step := err == nil && ck.Value == "1", graphRowsStep
+	if squash {
+		step = graphSquashStep
+	}
+	graph, err := s.repoGraph(r.Context(), id, live, rows, !isReadToken(r), squash)
 	if err != nil {
 		s.Log.Warn("repo graph", "repo", id, "err", err)
 	}
-	d.Graph, d.Agents, d.GraphRows = graph, repoAgents(live), rows
+	d.Graph, d.Agents, d.GraphRows, d.Squash = graph, repoAgents(live), rows, squash
 	if graph != nil && graph.More && rows < graphRowsMax {
-		d.GraphMore = min(rows+graphRowsStep, graphRowsMax)
+		d.GraphMore = min(rows+step, graphRowsMax)
 	}
 }
 

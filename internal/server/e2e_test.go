@@ -276,7 +276,7 @@ func TestEndToEnd(t *testing.T) {
 		!strings.Contains(shared, "main · ") {
 		t.Error("repo page missing the commit graph or its branch labels")
 	}
-	if !strings.Contains(shared, `<span class="subj">initial</span>`) {
+	if !strings.Contains(shared, `<span class="subj" title="initial">initial</span>`) {
 		t.Error("commit graph missing the laptop copy's commit message")
 	}
 	if n := h.count(`SELECT COUNT(*) FROM repo_refs r JOIN checkouts c ON c.device_id = r.device_id AND c.key = r.checkout_key

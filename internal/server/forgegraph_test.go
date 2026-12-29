@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -23,13 +24,14 @@ func TestForgeHistoryGraph(t *testing.T) {
 	ctx := context.Background()
 	oid := func(i int) string { return fmt.Sprintf("%040d", i) }
 	var calls atomic.Int32
-	tip := 249
+	maxPage := 100
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/repos/me/solo/commits", func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		q := r.URL.Query()
 		page, _ := strconv.Atoi(q.Get("page"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
+		limit = min(limit, maxPage)
 		from, _ := strconv.Atoi(strings.TrimLeft(q.Get("sha"), "0"))
 		var out []map[string]any
 		for i := from - (page-1)*limit; i > from-page*limit && i >= 0; i-- {
@@ -56,9 +58,9 @@ func TestForgeHistoryGraph(t *testing.T) {
 	res, _ := h.srv.DB.Exec(`INSERT INTO forge_repos (account_id, repo_id, full_name, norm_url, html_url, default_branch)
 		VALUES (?, ?, 'me/solo', 'test/me/solo', '', 'main')`, acc, rid)
 	fr, _ := res.LastInsertId()
-	h.srv.DB.Exec(`INSERT INTO forge_branches (forge_repo_id, name, oid) VALUES (?, 'main', ?)`, fr, oid(tip))
+	h.srv.DB.Exec(`INSERT INTO forge_branches (forge_repo_id, name, oid) VALUES (?, 'main', ?)`, fr, oid(249))
 
-	g, err := h.srv.repoGraph(ctx, rid, nil, 60, true)
+	g, err := h.srv.repoGraph(ctx, rid, nil, 60, true, false)
 	if err != nil || g == nil {
 		t.Fatalf("graph %v %v", g, err)
 	}
@@ -72,24 +74,46 @@ func TestForgeHistoryGraph(t *testing.T) {
 		t.Fatal("forge commits are pushed")
 	}
 	// Cached: the same view reads nothing.
-	if g, _ = h.srv.repoGraph(ctx, rid, nil, 60, true); calls.Load() != 2 || len(g.Rows) != 60 {
+	if g, _ = h.srv.repoGraph(ctx, rid, nil, 60, true, false); calls.Load() != 2 || len(g.Rows) != 60 {
 		t.Fatalf("cached view made %d calls", calls.Load())
 	}
 	// Scrolled back: the last page (50 commits) ends the history.
-	g, _ = h.srv.repoGraph(ctx, rid, nil, 300, true)
+	g, _ = h.srv.repoGraph(ctx, rid, nil, 300, true, false)
 	if len(g.Rows) != 250 || g.More || g.Truncated || calls.Load() != 3 {
 		t.Fatalf("whole history: %d rows, more %v, truncated %v, %d calls", len(g.Rows), g.More, g.Truncated, calls.Load())
 	}
 
-	// A push moves the tip: a read-only view (no fetching) has nothing for
-	// it yet; a signed-in one starts over from the new tip.
-	tip = 245
-	h.srv.DB.Exec(`UPDATE forge_branches SET oid = ? WHERE forge_repo_id = ?`, oid(tip), fr)
-	if g, _ = h.srv.repoGraph(ctx, rid, nil, 60, false); g != nil || calls.Load() != 3 {
-		t.Fatalf("read-only view fetched or kept a stale history: %v, %d calls", g, calls.Load())
+	// The tip moves to a commit already read: nothing to fetch.
+	move := func(i int) {
+		h.srv.DB.Exec(`UPDATE forge_branches SET oid = ? WHERE forge_repo_id = ?`, oid(i), fr)
 	}
-	if g, _ = h.srv.repoGraph(ctx, rid, nil, 60, true); g == nil || g.Rows[0].Subject != "commit 245" {
-		t.Fatalf("new tip: %+v", g)
+	move(245)
+	if g, _ = h.srv.repoGraph(ctx, rid, nil, 300, true, false); len(g.Rows) != 246 || g.Rows[0].Subject != "commit 245" || calls.Load() != 3 {
+		t.Fatalf("moved back: %d rows, %d calls", len(g.Rows), calls.Load())
+	}
+	// A push: a read-only view (no fetching) keeps the history as last read;
+	// a signed-in one reads only down to it, and the old end is still there.
+	move(260)
+	if g, _ = h.srv.repoGraph(ctx, rid, nil, 300, false, false); g == nil || len(g.Rows) != 246 || calls.Load() != 3 {
+		t.Fatalf("read-only view after a push: %v, %d calls", g, calls.Load())
+	}
+	if g, _ = h.srv.repoGraph(ctx, rid, nil, 300, true, false); len(g.Rows) != 261 || g.Rows[0].Subject != "commit 260" || g.Truncated || calls.Load() != 4 {
+		t.Fatalf("after a push: %d rows, truncated %v, %d calls", len(g.Rows), g.Truncated, calls.Load())
+	}
+
+	// A forge that caps pages below what's asked for (Gitea's default) isn't
+	// at the end of its history, even where an older version noted it was.
+	maxPage = 50
+	h.srv.DB.Exec(`DELETE FROM forge_commits WHERE forge_repo_id = ? AND oid < ?`, fr, oid(211))
+	h.srv.DB.Exec(`UPDATE forge_history SET done = 1`)
+	if g, _ = h.srv.repoGraph(ctx, rid, nil, 60, true, false); len(g.Rows) != 60 || !g.More || g.Rows[59].Subject != "commit 201" {
+		t.Fatalf("capped pages: %d rows, more %v", len(g.Rows), g.More)
+	}
+	for range 2 {
+		g, _ = h.srv.repoGraph(ctx, rid, nil, 300, true, false)
+	}
+	if len(g.Rows) != 261 || g.More || g.Truncated {
+		t.Fatalf("capped pages, scrolled back: %d rows, more %v", len(g.Rows), g.More)
 	}
 
 	// The page loads more through /repos/{slug}/graph.
@@ -98,6 +122,19 @@ func TestForgeHistoryGraph(t *testing.T) {
 	if !strings.Contains(part, `id="graph-card"`) || !strings.Contains(part, `data-more-url="/repos/solo/graph?graph_rows=180"`) ||
 		strings.Contains(part, "<html") {
 		t.Fatalf("graph part:\n%s", part)
+	}
+	// The Squashed button's cookie: one straight branch is one point.
+	req, _ := http.NewRequest("GET", h.http.URL+"/repos/solo/graph?graph_rows=120", nil)
+	req.AddCookie(&http.Cookie{Name: "graphSquash", Value: "1"})
+	resp, err := web.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if sq := string(body); !strings.Contains(sq, "120 commits") || !strings.Contains(sq, "graph_rows=240") || strings.Count(sq, "<circle") != 2 ||
+		!strings.Contains(sq, "commit 141") {
+		t.Fatalf("squashed part:\n%s", sq)
 	}
 	if page := h.get(web, "/repos/solo"); !strings.Contains(page, `data-mode="timeline"`) || !strings.Contains(page, `data-rows="60"`) {
 		t.Fatal("repo page should start in the timeline with 60 rows")

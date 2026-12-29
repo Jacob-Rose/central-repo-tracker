@@ -302,8 +302,16 @@ The repo page draws the newest commits first and loads older ones as the
 graph scrolls to its old end (60 rows at a time, up to 1,200). Past the 150
 commits a device sends, and for repos no device has, the server reads the
 default branch's history from a GitHub, Gitea or GitLab copy, a few pages at
-a time, and caches it (`forge_commits`, `forge_history`) until that branch's
-tip moves.
+a time, and caches it (`forge_commits`, `forge_history`), back to that branch's
+first commit. A new tip is read only down to what's cached, and until it is,
+the history of the last tip read is shown. A forge's short page isn't taken
+for the end of its history (Gitea sends at most 50 by default): only a commit
+with no parents is.
+
+The page's **Squashed** button (the `graphSquash` cookie) folds each straight
+run of commits into one point, leaving merges, splits, refs, uncommitted
+changes and the pushed/unpushed boundary. It only changes the drawing.
+Hovering the point lists its commits. `graph_rows` still counts commits.
 
 ### Checkout identity
 - `checkout_key` is a random ID created the first time the agent sees a path and kept in

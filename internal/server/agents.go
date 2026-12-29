@@ -152,7 +152,7 @@ func (s *Server) agentGraphs(ctx context.Context, cos []*Checkout, names map[int
 	more := max(0, len(ids)-agentGraphs)
 	var out []agentGraph
 	for _, id := range ids[:len(ids)-more] {
-		g, err := s.repoGraph(ctx, id, byRepo[id], agentGraphRows, false)
+		g, err := s.repoGraph(ctx, id, byRepo[id], agentGraphRows, false, false)
 		if err != nil {
 			s.Log.Warn("agent graph", "repo", id, "err", err)
 		}
