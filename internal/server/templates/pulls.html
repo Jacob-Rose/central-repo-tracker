@@ -1,0 +1,28 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Pull requests</h1>
+<p class="small muted">Open pull requests on your forges, the same from every computer, and which computers have the branch checked out{{if $.User.Personal}}. Your repos only: tick <strong>Show people in org</strong> for everyone's{{end}}.</p>
+{{range .Blocked}}<p class="notice">The token for <strong>{{.}}</strong> can't read pull requests in some repos. Give it read access to pull requests there, or connect a new one on <a href="/forges">Forges</a>.</p>{{end}}
+{{if not .Accounts}}<div class="card empty"><h2>No forge connected</h2><p class="muted">Pull requests come from GitHub, Gitea or GitLab: connect an account on <a href="/forges">Forges</a>.</p></div>
+{{else if not (or .ForMe .ByMe .Others)}}<div class="card empty"><h2>No open pull requests</h2><p class="muted">Checked with every forge sync, and right away with a webhook.</p></div>{{end}}
+{{template "pullgroup" (list "Waiting for your review" .ForMe)}}
+{{template "pullgroup" (list "Yours" .ByMe)}}
+{{template "pullgroup" (list "Other open pull requests" .Others)}}
+{{end}}
+{{end}}
+
+{{define "pullgroup"}}{{$rows := index . 1}}
+{{if $rows}}
+<h2>{{index . 0}} <span class="muted">{{len $rows}}</span></h2>
+<table class="list">
+  <thead><tr><th>Pull request</th><th>State</th><th>Checked out on</th><th>Updated</th></tr></thead>
+  {{range $rows}}<tr>
+    <td><a href="{{.URL}}" rel="noreferrer" target="_blank">{{.Title}}</a>
+      <div class="small muted">{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a>{{else}}{{.RepoName}}{{end}} #{{.Number}} by {{.Author}} · <code>{{.Head}}</code>{{if .Fork}} (fork){{end}} → <code>{{.Base}}</code></div></td>
+    <td>{{with .State}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}{{with .Waiting}}<div class="small muted">asked: {{join . ", "}}</div>{{end}}</td>
+    <td>{{range .Copies}}<div{{if .Other}} data-other{{end}}>{{.DeviceName}} {{template "badges" .}}</div>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td class="small muted">{{ago .UpdatedAt}}</td>
+  </tr>{{end}}
+</table>
+{{end}}
+{{end}}

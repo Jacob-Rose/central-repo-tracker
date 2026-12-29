@@ -65,6 +65,7 @@ type pageData struct {
 	Authed bool
 	User   *User  // who is looking (nil: signed out)
 	Here   string // this page's URL
+	Review int    // pull requests waiting for this user's review
 	Asked  int    // repo requests waiting for this user's answer
 	Token  bool   // through a read-only API token
 	Data   any
@@ -84,6 +85,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	pd := pageData{Title: title, Nav: name, Authed: u != nil, User: u, Token: isReadToken(r), Data: data, Here: hereURL(r), Flash: r.URL.Query().Get("flash")}
 	if u.Can(PermRepos) {
 		pd.Asked = s.openRequests(r.Context())
+	}
+	if viewer(r.Context()) != nil {
+		pd.Review = s.waitingReviews(r.Context())
 	}
 	if err := t.Execute(&buf, pd); err != nil {
 		s.Log.Error("render", "page", name, "err", err)
@@ -206,6 +210,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		if rp.Count == 0 {
 			counts["remote"]++
 		}
+		if len(rp.Pulls)+rp.MorePulls > 0 {
+			counts["pulls"]++
+		}
 		if q != "" && !strings.Contains(strings.ToLower(rp.Name), q) {
 			continue
 		}
@@ -214,6 +221,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 			continue
 		case "attention":
 			if rp.Severity < SevWarn {
+				continue
+			}
+		case "pulls":
+			if len(rp.Pulls)+rp.MorePulls == 0 {
 				continue
 			}
 		case "local":

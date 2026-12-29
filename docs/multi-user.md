@@ -66,7 +66,7 @@ Anything else answers 404, not 403, so names don't leak.
 | Their own copies, devices, branches, history | everything |
 | Other people's copies | on the dashboard, in People, the commit graph and Agent work, if their copies of that repo are [shared](#personal-and-organization-repos) and the device isn't private |
 | Other people's paths, file names, commit messages | never |
-| Data from other people's forge accounts (tips, history) | never; only their own and org-wide accounts |
+| Data from other people's forge accounts (tips, history, pull requests) | never; only their own and org-wide accounts |
 | Attention items about the repo (remotes diverged, CI failing) | yes; these can name the project's remotes |
 | Attention items about other people's copies or devices | no |
 | Rename, archive, dismiss a repo's items | only a personal repo nobody else has; otherwise admins, since it changes what everyone sees |
@@ -83,6 +83,7 @@ first, and remembered per user (`users.org_view`).
 | --- | --- | --- |
 | Commit graph | your copies | also others' shared copies: branches, agents and states, without commit messages |
 | Agent work | your agents | everyone's who shares, with a commit graph for each repo that has an agent active in the last 2 hours |
+| Pull requests | in your repos (yours, or your own forge accounts list them), and any you wrote or are asked to review | also those org-wide forge accounts list |
 | Dashboard | repos you have, or your own forge accounts list; your copies | also organization repos, those of org-wide forge accounts, and others' shared copies as `user/device` |
 | Repo page | your copies | also People |
 | Devices, attention, forges | yours | the same for members; everyone's for admins |
@@ -138,6 +139,17 @@ out with two git calls per branch, again only when the branch or the default
 branch moves. Agents from before this don't send it and the column shows
 "–". It is as of the device's last fetch; when a forge the viewer can see has
 a newer default branch, the row says "older main".
+
+## Pull requests
+
+The repos list names the ones you wrote or are asked to review under their repo.
+`/pulls` lists all the open ones the viewer's forge accounts, or the org-wide ones,
+can see: waiting for your review, yours, and others, each with the computers
+that have its branch checked out. "You" are the usernames of your own forge
+accounts, so someone without one has no first two groups. For members to
+see the pull requests of organization repos, they connect their own account
+or an admin adds one **for everyone**. Requests to a team are shown but don't
+count as yours: the tracker doesn't know who is in it.
 
 ## Personal and organization repos
 

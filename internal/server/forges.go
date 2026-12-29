@@ -329,7 +329,7 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		fullName string
 		pushedAt int64
 	}
-	var refresh []need
+	var refresh, pulls []need
 
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -398,6 +398,9 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		if branchesAt == 0 || branchesAt != r.PushedAt {
 			refresh = append(refresh, need{frID, r.FullName, r.PushedAt})
 		}
+		if !r.Archived && (r.OpenPulls != 0 || hasPulls(ctx, tx, frID)) {
+			pulls = append(pulls, need{id: frID, fullName: r.FullName})
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM forge_host_aliases WHERE account_id = ? AND source = 'api'`, acc.ID); err != nil {
 		return err
@@ -454,6 +457,11 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 	for _, n := range refresh {
 		if err := s.refreshBranches(ctx, f, n.id, n.fullName, n.pushedAt); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", n.fullName, err)
+		}
+	}
+	for _, n := range pulls {
+		if err := s.refreshPulls(ctx, f, n.id, n.fullName); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("%s: pull requests: %w", n.fullName, err)
 		}
 	}
 	return firstErr

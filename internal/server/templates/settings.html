@@ -20,7 +20,7 @@
 <div class="card">
   <h2>Endpoints</h2>
   <ul class="plain small">
-    <li>GitHub webhook: <code>{{.Server}}/hooks/github</code> (content type JSON, events: push, create, delete)</li>
+    <li>GitHub webhook: <code>{{.Server}}/hooks/github</code> (content type JSON, events: push, create, delete, pull requests, pull request reviews)</li>
     <li>Gitea/Forgejo webhook: <code>{{.Server}}/hooks/gitea</code></li>
     <li>CI status: <code>{{.Server}}/v1/ci</code> (see the repo-tracker action)</li>
   </ul>

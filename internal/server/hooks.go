@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,7 +15,7 @@ import (
 
 // Forge webhooks: optional, they just make forge state fresh immediately
 // instead of at the next poll. One shared secret (Settings → Webhook secret).
-// Point a GitHub or Gitea/Forgejo webhook (push, create, delete events,
+// Point a GitHub or Gitea/Forgejo webhook (push, create, delete and pull request events,
 // content type application/json) at /hooks/github or /hooks/gitea.
 
 type hookPayload struct {
@@ -107,6 +108,12 @@ func (s *Server) applyHook(r *http.Request, event string, p hookPayload, urls []
 	rows.Close()
 	if len(ids) == 0 {
 		return 0, nil
+	}
+
+	if strings.HasPrefix(event, "pull_request") {
+		// Reviews and requests come in many shapes; ask the forge instead.
+		go s.refreshPullsOf(context.WithoutCancel(ctx), ids)
+		return len(ids), nil
 	}
 
 	var branch, oid string
