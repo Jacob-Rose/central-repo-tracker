@@ -74,7 +74,8 @@ ever cut from the `stable` branch, see [Releasing](#releasing)) and installs a n
 version itself (checksum-verified, then restarts in place). `rt update`
 does it now, `rt update --check` only looks, and `rt config auto_update off`
 turns the automatic part off. Builds from `go install` are development
-builds and never update themselves.
+builds and never update themselves. On Windows, see
+[Updating the agent on Windows](#updating-the-agent-on-windows) first.
 
 **Several workspaces, deleted folders:** every clone and worktree is
 tracked on its own, even many of the same repo on one machine. Deleting one
@@ -141,6 +142,31 @@ make            # fmt, vet, test, build → bin/rt, bin/rtd
 make cross      # every shipped OS/arch builds without cgo
 make run-server # rtd on :8080 with ./data, password "dev"
 ```
+
+### Updating the agent on Windows
+
+Until releases are signed, Windows Defender blocks the downloaded `rt.exe`, so
+don't use `rt update` or `install.ps1` on a Windows development machine. Build
+it there and swap it in, from the repo folder in PowerShell:
+
+```powershell
+$env:CGO_ENABLED = '0'
+$rt = "$env:LOCALAPPDATA\Programs\rt\rt.exe"
+& "C:\Program Files\Go\bin\go.exe" build -trimpath -ldflags "-s -w -X github.com/Jacob-Rose/central-repo-tracker/internal/version.Commit=$(git rev-parse --short HEAD)" -o bin\rt.exe ./cmd/rt
+if ($LASTEXITCODE) { throw 'build failed' }
+
+# A running rt.exe can't be overwritten.
+Stop-ScheduledTask -TaskName repo-tracker
+Get-Process rt -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 1
+Copy-Item bin\rt.exe $rt -Force
+Start-ScheduledTask -TaskName repo-tracker
+& $rt version
+```
+
+This leaves the version as `dev` on purpose: a build stamped with a release
+version would auto-update to the next, blocked, release. Repeat it after
+pulling agent changes.
 
 **Agent threads and worktrees** (T3 Code, Claude Code): a thread starts in
 the main checkout to read and answer, and moves to its own worktree and branch
