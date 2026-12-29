@@ -227,6 +227,32 @@ func TestPullsViews(t *testing.T) {
 	}
 }
 
+// Merged ones are read once, and again after a push.
+func TestMergesSync(t *testing.T) {
+	h := newHarness(t)
+	f := newPullForge(t)
+	p := pullOf(4, "Done", "x", "topic", 1)
+	p["head"].(map[string]any)["sha"], p["merge_commit_sha"], p["merged_at"] = "aaa", "bbb", "2026-12-01T00:00:00Z"
+	f.pulls = []map[string]any{p}
+	acc := h.addForge(t, "github", f.ts.URL, "gh-token")
+	h.srv.syncAccountLogged(context.Background(), acc)
+	if n := h.count(`SELECT COUNT(*) FROM forge_merges WHERE number = 4 AND head = 'topic' AND head_oid = 'aaa' AND landed_oid = 'bbb'`); n != 1 {
+		t.Fatalf("%d merges", n)
+	}
+	f.pulls = nil
+	h.srv.syncAccountLogged(context.Background(), acc) // sees the last open one go
+	lists := f.lists
+	h.srv.syncAccountLogged(context.Background(), acc)
+	if f.lists != lists || h.count(`SELECT COUNT(*) FROM forge_merges`) != 1 {
+		t.Error("read again without a push, or forgotten")
+	}
+	h.srv.DB.Exec(`UPDATE forge_repos SET merges_at = 1`)
+	h.srv.syncAccountLogged(context.Background(), acc)
+	if f.lists != lists+1 {
+		t.Error("not read after a push")
+	}
+}
+
 func TestPullWebhook(t *testing.T) {
 	h := newHarness(t)
 	f := newPullForge(t)

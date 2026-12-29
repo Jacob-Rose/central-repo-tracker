@@ -167,10 +167,10 @@
   </ul>
   {{end}}
   {{with .Graph}}
-  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if .Squashed}} Squashed view: a large point stands for a run of commits; hover it to list them. Nothing is changed in git.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit descriptions appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
+  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if .Landed}} A dashed line back into the default branch is a squash- or rebase-merged pull request: the forge knows where it landed, git doesn't.{{end}}{{if .Squashed}} Squashed view: a large point stands for a run of commits; hover it to list them. Nothing is changed in git.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit descriptions appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
   <div class="graph graph-v" id="graph">
     <svg class="graph-svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}">
-      {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
+      {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}{{if .Landed}} landed{{end}}" d="{{.D}}"/>{{end}}
       {{range .Rows}}{{template "graph-point" (list . .X .Y)}}{{end}}
     </svg>
     <ol class="graph-rows" style="padding-left: {{.Width}}px">

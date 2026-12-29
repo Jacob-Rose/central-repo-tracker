@@ -109,14 +109,15 @@ func (s *Server) refreshPullsOf(ctx context.Context, ids []int64) {
 	for _, id := range ids {
 		var acc int64
 		var name string
-		err := s.DB.QueryRowContext(ctx, `SELECT account_id, full_name FROM forge_repos WHERE id = ? AND archived = 0`, id).Scan(&acc, &name)
+		var pushedAt int64
+		err := s.DB.QueryRowContext(ctx, `SELECT account_id, full_name, pushed_at FROM forge_repos WHERE id = ? AND archived = 0`, id).Scan(&acc, &name, &pushedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err == nil {
 			var f forge.Forge
 			if f, _, err = s.forgeClient(ctx, acc); err == nil {
-				err = s.refreshPulls(ctx, f, id, name)
+				err = errors.Join(s.refreshPulls(ctx, f, id, name), s.refreshMerges(ctx, f, id, name, pushedAt))
 			}
 		}
 		if err != nil {

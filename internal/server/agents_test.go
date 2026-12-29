@@ -30,7 +30,7 @@ func TestAgentsPage(t *testing.T) {
 			t.Errorf("agents page missing %q", want)
 		}
 	}
-	if strings.Contains(page, ">main<") {
+	if _, forgeOnly, _ := strings.Cut(page, "Only on a forge"); strings.Contains(forgeOnly, ">main<") {
 		t.Error("non-agent forge branch listed")
 	}
 }

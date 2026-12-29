@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
@@ -32,7 +33,7 @@ func TestLayoutGraph(t *testing.T) {
 	one := []proto.GraphCommit{gc("d", 40, "b", "c"), gc("b", 20, "a"), gc("c", 30, "a"), gc("a", 10)}
 	two := []proto.GraphCommit{gc("e", 50, "d"), gc("d", 40, "b", "c"), gc("c", 30, "a")}
 	two[2].Subject = "from two"
-	g := layoutGraph([][]proto.GraphCommit{one, two}, map[string][]GraphLabel{strings.Repeat("e", 8): {{Text: "main"}}}, nil, nil, 100, false)
+	g := layoutGraph([][]proto.GraphCommit{one, two}, map[string][]GraphLabel{strings.Repeat("e", 8): {{Text: "main"}}}, nil, nil, 100, graphOpts{})
 
 	var order string
 	for _, r := range g.Rows {
@@ -57,11 +58,11 @@ func TestLayoutGraph(t *testing.T) {
 	}
 
 	// A parent outside the window runs off the bottom.
-	g = layoutGraph([][]proto.GraphCommit{{gc("b", 2, "a")}}, nil, nil, nil, 100, false)
+	g = layoutGraph([][]proto.GraphCommit{{gc("b", 2, "a")}}, nil, nil, nil, 100, graphOpts{})
 	if !g.Truncated || len(g.Edges) != 1 || !strings.HasSuffix(g.Edges[0].D, "L8 26") {
 		t.Fatalf("truncated graph %+v", g)
 	}
-	if layoutGraph(nil, nil, nil, nil, 100, false) != nil {
+	if layoutGraph(nil, nil, nil, nil, 100, graphOpts{}) != nil {
 		t.Fatal("no graphs should be no graph")
 	}
 }
@@ -87,7 +88,7 @@ func TestLayoutGraphWipAndUnpushed(t *testing.T) {
 	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil,
 		[]wipNode{{Head: strings.Repeat("b", 8), At: 40, Text: "Uncommitted: 2 modified"},
 			{Head: "notinthegraph", At: 50, Text: "skipped"}},
-		[]string{strings.Repeat("a", 8)}, 100, false)
+		[]string{strings.Repeat("a", 8)}, 100, graphOpts{})
 	if len(g.Rows) != 4 || !g.Rows[0].Wip || g.Rows[0].Subject != "Uncommitted: 2 modified" || !g.Wip {
 		t.Fatalf("wip row: %+v", g.Rows)
 	}
@@ -104,7 +105,7 @@ func TestLayoutGraphWipAndUnpushed(t *testing.T) {
 		t.Fatalf("wip edges %d", wipEdges)
 	}
 	// Without known remote branches nothing is called unpushed.
-	if g := layoutGraph([][]proto.GraphCommit{{gc("a", 10)}}, nil, nil, nil, 100, false); g.Unpushed {
+	if g := layoutGraph([][]proto.GraphCommit{{gc("a", 10)}}, nil, nil, nil, 100, graphOpts{}); g.Unpushed {
 		t.Fatal("unpushed without remotes")
 	}
 }
@@ -132,7 +133,7 @@ func TestGraphRowTagAndTip(t *testing.T) {
 }
 
 func TestGraphHorizontalMirrorsVertical(t *testing.T) {
-	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil, nil, nil, 100, false)
+	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil, nil, nil, 100, graphOpts{})
 	// Newest on the right, oldest on the left, same lane on one row.
 	if !(g.Rows[0].HX > g.Rows[1].HX && g.Rows[1].HX > g.Rows[2].HX) || g.Rows[0].HY != g.Rows[2].HY {
 		t.Fatalf("horizontal points %+v", g.Rows)
@@ -164,7 +165,7 @@ func TestLayoutGraphSquash(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	g := layoutGraph([][]proto.GraphCommit{cs}, nil, nil, nil, 100, true)
+	g := layoutGraph([][]proto.GraphCommit{cs}, nil, nil, nil, 100, graphOpts{Squash: true})
 	if got := rows(g); got != "hg f ed 21 ba" {
 		t.Fatalf("squashed rows %q", got)
 	}
@@ -185,12 +186,12 @@ func TestLayoutGraphSquash(t *testing.T) {
 	// A ref, uncommitted work and the pushed boundary each end a run.
 	line := []proto.GraphCommit{gc("f", 60, "e"), gc("e", 50, "d"), gc("d", 40, "c"), gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}
 	g = layoutGraph([][]proto.GraphCommit{line}, map[string][]GraphLabel{strings.Repeat("e", 8): {{Text: "x"}}},
-		[]wipNode{{Head: strings.Repeat("f", 8), At: 70, Text: "Uncommitted"}}, []string{strings.Repeat("c", 8)}, 100, true)
+		[]wipNode{{Head: strings.Repeat("f", 8), At: 70, Text: "Uncommitted"}}, []string{strings.Repeat("c", 8)}, 100, graphOpts{Squash: true})
 	if got := rows(g); got != "w f ed cba" {
 		t.Fatalf("bounded runs %q", got)
 	}
 	// History cut off below still runs off the end.
-	g = layoutGraph([][]proto.GraphCommit{line}, nil, nil, nil, 3, true)
+	g = layoutGraph([][]proto.GraphCommit{line}, nil, nil, nil, 3, graphOpts{Squash: true})
 	if rows(g) != "fed" || !g.More || !g.Truncated || len(g.Edges) != 1 {
 		t.Fatalf("cut off: %q %+v", rows(g), g)
 	}
@@ -208,5 +209,60 @@ func TestGraphRowText(t *testing.T) {
 	r.Labels = []GraphLabel{{Text: "a"}, {Text: "b"}, {Text: "c"}, {Text: "d"}, {Text: "e"}}
 	if len(r.ShownLabels()) != 3 || strings.Join(r.HiddenLabels(), "") != "de" {
 		t.Fatalf("labels %v + %v", r.ShownLabels(), r.HiddenLabels())
+	}
+}
+
+// A squash-merged branch joins the commit it landed as, and the default
+// branch keeps the first lane.
+func TestLayoutGraphLandedMerge(t *testing.T) {
+	r := func(s string) string { return strings.Repeat(s, 8) }
+	// main: a ─ b ─ m ─ n. The branch 1 ─ 2 left a, was squashed as m, and
+	// went on to 3. "9" left b and isn't merged.
+	cs := []proto.GraphCommit{gc("9", 80, "b"), gc("3", 70, "2"), gc("n", 60, "m"), gc("m", 50, "b"), gc("2", 40, "1"),
+		gc("1", 30, "a"), gc("b", 20, "a"), gc("a", 10)}
+	o := graphOpts{Main: "main", MainTips: []string{r("m")}, MainLocal: []string{r("n"), r("a")}, Merges: []forge.Merge{
+		{Number: 7, Head: "topic", HeadOID: r("2"), Landed: r("m")},
+		{Number: 5, Head: "real", HeadOID: r("a"), Landed: r("b")}, // git knows
+		{Number: 6, Head: "gone", HeadOID: "elsewhere", Landed: r("b")}}}
+	labels := map[string][]GraphLabel{}
+	g := layoutGraph([][]proto.GraphCommit{cs}, labels, nil, nil, 100, o)
+	l := lanes(g)
+	for _, c := range []string{"n", "m", "b", "a"} {
+		if l[c] != 0 {
+			t.Errorf("main's %s in lane %d", c, l[c])
+		}
+	}
+	for _, c := range []string{"9", "3", "2", "1"} {
+		if l[c] == 0 {
+			t.Errorf("%s in main's lane", c)
+		}
+	}
+	landed := 0
+	for _, e := range g.Edges {
+		if e.Landed {
+			landed++
+		}
+	}
+	if landed != 1 || !g.Landed || labels[r("2")][0].Text != "topic · merged #7" {
+		t.Fatalf("%d landed edges, labels %v", landed, labels)
+	}
+	for _, row := range g.Rows {
+		if row.OID == r("m") && (!row.Merge || !strings.Contains(row.Tip(), "Merges #7 from topic")) {
+			t.Errorf("landing row %q", row.Tip())
+		}
+	}
+	if len(cs[3].Parents) != 1 {
+		t.Error("changed the commit it was given")
+	}
+
+	// Squashed, the landing commit and the branch's merged tip keep points.
+	o.Squash = true
+	g = layoutGraph([][]proto.GraphCommit{cs}, nil, nil, nil, 100, o)
+	var got string
+	for _, row := range g.Rows {
+		got += row.OID[:1]
+	}
+	if got != "93nm2ba" {
+		t.Fatalf("squashed %q", got)
 	}
 }

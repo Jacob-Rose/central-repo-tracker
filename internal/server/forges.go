@@ -329,7 +329,7 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		fullName string
 		pushedAt int64
 	}
-	var refresh, pulls []need
+	var refresh, pulls, merges []need
 
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -380,7 +380,7 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		var frID, branchesAt int64
+		var frID, branchesAt, mergesAt int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO forge_repos (account_id, repo_id, full_name, norm_url, html_url, default_branch,
 				description, private, archived, fork, mirror, mirror_interval, pushed_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -388,15 +388,18 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 				html_url = excluded.html_url, default_branch = excluded.default_branch, description = excluded.description,
 				private = excluded.private, archived = excluded.archived, fork = excluded.fork, mirror = excluded.mirror,
 				mirror_interval = excluded.mirror_interval, pushed_at = excluded.pushed_at
-			RETURNING id, branches_at`,
+			RETURNING id, branches_at, merges_at`,
 			acc.ID, repoID, r.FullName, norm, r.HTMLURL, r.DefaultBranch, r.Description,
 			boolInt(r.Private), boolInt(r.Archived), boolInt(r.Fork), boolInt(r.Mirror), int64(r.MirrorInterval.Seconds()),
-			r.PushedAt).Scan(&frID, &branchesAt)
+			r.PushedAt).Scan(&frID, &branchesAt, &mergesAt)
 		if err != nil {
 			return err
 		}
 		if branchesAt == 0 || branchesAt != r.PushedAt {
 			refresh = append(refresh, need{frID, r.FullName, r.PushedAt})
+		}
+		if mergesAt != r.PushedAt { // merging pushes
+			merges = append(merges, need{frID, r.FullName, r.PushedAt})
 		}
 		if !r.Archived && (r.OpenPulls != 0 || hasPulls(ctx, tx, frID)) {
 			pulls = append(pulls, need{id: frID, fullName: r.FullName})
@@ -462,6 +465,11 @@ func (s *Server) syncAccount(ctx context.Context, id int64) error {
 	for _, n := range pulls {
 		if err := s.refreshPulls(ctx, f, n.id, n.fullName); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: pull requests: %w", n.fullName, err)
+		}
+	}
+	for _, n := range merges {
+		if err := s.refreshMerges(ctx, f, n.id, n.fullName, n.pushedAt); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("%s: merged pull requests: %w", n.fullName, err)
 		}
 	}
 	return firstErr

@@ -174,6 +174,7 @@ details.owners form > p { margin: 0 0 0.5rem; }
 .ref-head { border-color: var(--warn); color: var(--warn); background: var(--warn-bg); }
 .ref-remote, .ref-forge { color: var(--muted); }
 .ref-forge { border-style: dotted; }
+.graph-svg path.landed { stroke-dasharray: 7 4; }
 .graph-svg path.wip { stroke-dasharray: 3 3; opacity: 0.8; }
 .graph-svg circle.wip { fill: var(--card); stroke-dasharray: 2 2; stroke-width: 2; }
 .graph-svg circle.unpushed { fill: var(--card); stroke-width: 2.5; }
@@ -205,6 +206,7 @@ details.owners form > p { margin: 0 0 0.5rem; }
 .graph-svg circle[data-tip]:hover, .graph-svg circle[data-tip]:focus-visible { stroke: var(--fg); stroke-width: 2.5; }
 .htag { font-size: 11px; fill: var(--muted); }
 .htag-current { fill: var(--clean); font-weight: 600; }
+.htag-merged { fill: var(--muted); }
 .htag-branch { fill: var(--accent); }
 .htag-head, .htag-wip { fill: var(--warn); }
 .htag-agent { fill: var(--accent); font-weight: 600; }

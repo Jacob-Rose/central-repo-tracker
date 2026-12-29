@@ -60,7 +60,7 @@
 {{define "graph-timeline"}}<svg class="graph-svg" width="{{.HWidth}}" height="{{.HHeight}}" viewBox="0 0 {{.HWidth}} {{.HHeight}}">
       {{$tagY := .HTagY}}
       {{range .Rows}}{{$r := .}}{{with .Tag}}<line class="htag-lead" x1="{{$r.HX}}" y1="{{$tagY}}" x2="{{$r.HX}}" y2="{{$r.HY}}"/><text class="htag htag-{{.Class}}{{if .ActAt}} {{if working .ActAt}}is-working{{else}}is-idle{{end}}{{end}}" x="{{$r.HX}}" y="{{$tagY}}" transform="rotate(-35 {{$r.HX}} {{$tagY}})">{{.Text}}</text>{{end}}{{end}}
-      {{range .HEdges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
+      {{range .HEdges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}{{if .Landed}} landed{{end}}" d="{{.D}}"/>{{end}}
       {{range .Rows}}{{template "graph-point" (list . .HX .HY)}}{{end}}
       {{$descY := .HDescY}}
       {{range .Rows}}{{$r := .}}{{with .Desc}}<text class="hdesc{{if not $r.Subject}} none{{end}}" x="{{$r.HX}}" y="{{$descY}}" transform="rotate(35 {{$r.HX}} {{$descY}})" data-tip-of="{{$r.OID}}">{{.}}</text>{{end}}{{end}}
