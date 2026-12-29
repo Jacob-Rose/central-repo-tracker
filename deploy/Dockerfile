@@ -14,6 +14,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/rtd /rtd
+COPY LICENSE /LICENSE
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV RT_DATA=/data RT_LISTEN=:8080 GOMEMLIMIT=96MiB GOGC=50
 EXPOSE 8080
