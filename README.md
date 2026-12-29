@@ -153,3 +153,13 @@ branch has landed on main, or when it's an agent branch (`t3/*`, `claude/*`,
 chat). Worktrees with uncommitted changes, locked ones, and ones a running
 process is inside of are always kept. `make prune-worktrees N=1` shows what
 would go.
+
+## License
+
+Copyright (C) 2026 Jake Rose. Licensed under the
+[GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`): use it, change it
+and share it, but if you distribute a modified version, its source has to be
+available under the same license.
+
+Please send improvements here as issues or pull requests rather than
+maintaining a separate public fork. That's a request, not a license condition.

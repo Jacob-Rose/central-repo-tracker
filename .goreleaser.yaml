@@ -53,7 +53,10 @@ nfpms:
     homepage: https://github.com/Jacob-Rose/central-repo-tracker
     maintainer: Jacob-Rose (https://github.com/Jacob-Rose)
     formats: [deb, rpm, archlinux]
-    license: TBD
+    license: GPL-3.0-only
+    contents:
+      - src: LICENSE
+        dst: /usr/share/licenses/repo-tracker/LICENSE
 
 checksum:
   name_template: checksums.txt
