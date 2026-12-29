@@ -333,7 +333,11 @@ do so while some copy still has the branch's commits.
   other's notices. A folder deleted from the drive (`gone`) is gone for all of them; one
   that a device just stopped tracking isn't. When a device reconnects, reconcile asks it to
   look again at copies another device has reported differently. Worktrees outside the drive
-  belong to the system that has them, listed under the shared copy.
+  belong to the system that has them, listed under the shared copy. Their branches are in
+  the shared `.git`, though, which either system reports: the newest report of a branch's
+  tip and upstream (`repo_refs`) goes for the worktrees on it too, so pushing it from one
+  system clears the other's notice. Their uncommitted files stay as last seen by the system
+  that has them.
 - Every checkout is its own: a main checkout, its linked worktrees and other clones of
   the same history on the same machine each get a key, and nothing is ever matched across
   paths. A folder that's moved is a deletion at the old path and a new checkout at the new

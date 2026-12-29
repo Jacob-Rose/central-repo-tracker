@@ -89,6 +89,8 @@ func mergeSharedRows(all []*copyRow, at map[*copyRow]*Checkout) []*copyRow {
 			if currentCopy(rows) != at[c] {
 				return true
 			}
+			at[c].takeRefs(rows)
+			c.refs, c.remotes = at[c].Refs, at[c].Remotes
 			for _, o := range g {
 				if o == c {
 					continue
@@ -169,7 +171,7 @@ func (s *Server) withShared(ctx context.Context, repoID int64, cos []*Checkout) 
 func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, error) {
 	me := viewer(ctx)
 	q := `SELECT c.repo_id, u.id, u.username, u.display_name, d.id, d.name, d.last_seen, c.key, c.parent_key, c.name, c.kind, c.branch,
-			c.status, c.last_activity, c.agent_tool, c.state, COALESCE(r.branches, ''), COALESCE(r.remotes, ''),
+			c.status, c.last_activity, c.agent_tool, c.state, COALESCE(r.branches, ''), COALESCE(r.remotes, ''), COALESCE(r.observed_at, 0),
 			c.dirty_since, d.private, COALESCE(sh.share, rp.org), c.shared_key, c.gone, c.observed_at, c.updated_at
 		FROM checkouts c JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		JOIN users u ON u.id = d.user_id
@@ -200,7 +202,7 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		var display, kind, state, refs, remotes string
 		var private, share bool
 		if err := rows.Scan(&c.repoID, &c.uid, &c.username, &display, &c.device, &c.Device, &c.lastSeen, &c.key, &c.parent, &c.Name, &kind, &c.Branch,
-			&c.status, &c.LastAct, &c.Agent, &state, &refs, &remotes,
+			&c.status, &c.LastAct, &c.Agent, &state, &refs, &remotes, &co.RefsAt,
 			&c.dirtySince, &private, &share, &co.SharedKey, &co.Gone, &co.ObservedAt, &co.UpdatedAt); err != nil {
 			rows.Close()
 			return nil, err
@@ -220,7 +222,8 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		if remotes != "" {
 			_ = json.Unmarshal([]byte(remotes), &c.remotes)
 		}
-		co.Status, co.Snap = c.status, c.snap
+		co.Status, co.Snap, co.DeviceID, co.refsFrom = c.status, c.snap, c.device, c.device
+		co.Refs, co.Remotes = c.refs, c.remotes
 		at[c] = co
 		all = append(all, c)
 	}
@@ -250,19 +253,14 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 			}
 		}
 		checkedOut[branchOf{c.main, c.Branch}] = true
+		at[c].readRepo(at[c.main])
+		c.snap, c.Base = at[c].Snap, at[c].Base
 	}
 
 	for _, c := range all {
 		sn := &c.snap
 		c.Detached = sn.Head.Detached
 		c.Head = shortOID(sn.Head.OID)
-		if !c.Detached {
-			for _, b := range c.main.refs {
-				if b.Name == c.Branch {
-					c.Base = b.Base
-				}
-			}
-		}
 		var elsewhere []string
 		for _, b := range c.refs {
 			if !checkedOut[branchOf{c, b.Name}] && unpushed(b, len(sn.RepoHints.Remotes) > 0) {
@@ -461,7 +459,7 @@ func (p *PersonRow) badges(s *proto.Snapshot, status string, dirtySince int64, e
 	case u != nil && u.Ahead > 0:
 		add("warn", fmt.Sprintf("↑%d unpushed", u.Ahead), "commits not pushed to "+u.Ref)
 		p.unique = true
-	case u == nil && !s.Head.Detached && !s.Head.Unborn && (p.Base == nil || p.Base.Ahead > 0) && len(s.RepoHints.Remotes) > 0:
+	case neverPushed(s, p.Base):
 		add("warn", "branch never pushed", "")
 		p.unique = true
 	}

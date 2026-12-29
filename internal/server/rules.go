@@ -225,7 +225,7 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	if ahead > 0 && idleFor > 24*time.Hour {
 		add("unpushed", "warn", fmt.Sprintf("%d unpushed commit%s on %s: %s", ahead, plural(ahead, "", "s"), s.Head.Branch, where), "", "git push")
 	}
-	if s.Upstream == nil && !s.Head.Detached && !s.Head.Unborn && len(s.RepoHints.Remotes) > 0 && idleFor > 24*time.Hour {
+	if neverPushed(s, c.Base) && idleFor > 24*time.Hour {
 		add("never_pushed", "warn", "Branch "+s.Head.Branch+" was never pushed: "+where, "", "git push -u origin "+s.Head.Branch)
 	}
 	if s.Upstream != nil && s.Upstream.Gone && (dirty || ahead > 0) {
