@@ -1,0 +1,10 @@
+{{define "content"}}
+<form class="login card" method="post" action="/admin/confirm">
+  <h1>Confirm it's you</h1>
+  <p class="small muted">Changing other people's accounts needs your password again after 15 minutes.</p>
+  {{with .Data.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  <label>Your password <input type="password" name="password" required autofocus autocomplete="current-password"></label>
+  <input type="hidden" name="next" value="{{.Data.Next}}">
+  <button>Continue</button>
+</form>
+{{end}}

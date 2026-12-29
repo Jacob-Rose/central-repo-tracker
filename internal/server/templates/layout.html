@@ -15,12 +15,21 @@
   <nav>
     <a href="/" {{if eq .Nav "dashboard"}}class="on"{{end}}>Repos</a>
     <a href="/attention" {{if eq .Nav "attention"}}class="on"{{end}}>Attention</a>
+    <a href="/pulls" {{if eq .Nav "pulls"}}class="on"{{end}}>Pull requests{{with .Review}} <span class="n" title="Waiting for your review">{{.}}</span>{{end}}</a>
     <a href="/agents" {{if eq .Nav "agents"}}class="on"{{end}}>Agent work</a>
     <a href="/devices" {{if eq .Nav "devices"}}class="on"{{end}}>Devices</a>
     <a href="/forges" {{if eq .Nav "forges"}}class="on"{{end}}>Forges</a>
-    <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Settings</a>
+    {{if .User.Team}}<a href="/sharing" {{if eq .Nav "sharing"}}class="on"{{end}}>Sharing</a>{{end}}
+    {{if .User.Can "server"}}<a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Settings</a>{{end}}
+    {{if .User.Can "users"}}<a href="/admin" {{if or (eq .Nav "admin") (eq .Nav "user")}}class="on"{{end}}>Users{{with .Asked}} <span class="n" title="Requests to share a repo with the organization">{{.}}</span>{{end}}</a>{{end}}
   </nav>
+  {{if .User.Team}}<form class="view" method="post" action="/view" autocomplete="off">
+    <input type="hidden" name="back" value="{{.Here}}">
+    <label class="check" title="Off: only your own work. On: the organization's repos too, and what other people share."><input type="checkbox" name="org" value="1"{{if .User.OrgView}} checked{{end}} data-autosubmit> Show people in org</label>
+    <noscript><button class="small">Apply</button></noscript>
+  </form>{{end}}
   <span class="live" id="live" title="live updates">●</span>
+  <a class="who{{if eq .Nav "account"}} on{{end}}" href="/account" title="Your account">{{.User.Label}}</a>
   <form method="post" action="/logout"><button class="link">Sign out</button></form>
 </header>
 {{end}}

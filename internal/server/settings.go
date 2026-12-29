@@ -21,18 +21,14 @@ var settingOrder = []struct{ key, label, help, typ string }{
 	{"worktree_sprawl", "Flag this many worktrees of one repo on one device", "", "number"},
 	{"forge_poll_minutes", "Poll forges every (minutes)", "Webhooks make this nearly irrelevant.", "number"},
 	{"remote_sync_hours", "Remotes may disagree for (hours)", "Before a repo whose remotes hold different commits (GitHub vs a Gitea copy) is flagged. Pull mirrors also get their own sync interval.", "number"},
-	{"ntfy_url", "ntfy topic URL for push notifications", "e.g. https://ntfy.sh/my-secret-topic or your own ntfy server. Empty = off.", "url"},
 	{"public_url", "Public URL of this server", "Used for links in notifications, e.g. https://repos.example.lan", "url"},
-	{"notify_min", "Notify for", "alert = only the important things; warn = also warnings.", "text"},
 	{"webhook_secret", "Webhook secret", "Shared secret for GitHub/Gitea webhooks to /hooks/github and /hooks/gitea.", "text"},
 	{"ci_token", "CI token", "Bearer token the repo-tracker GitHub/Gitea action uses to post CI status.", "text"},
 }
 
-func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) { s.renderSettings(w, r, "") }
-
-// renderSettings shows the settings page; newToken is a just-created read
-// token to show once. A read token sees secrets masked, and no tokens.
-func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, newToken string) {
+// settingsPage shows the server-wide settings (admins). A read token sees
+// secrets masked.
+func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	readOnly := isReadToken(r)
 	var fields []settingField
@@ -43,21 +39,15 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, newToken
 		}
 		fields = append(fields, settingField{Key: f.key, Label: f.label, Help: f.help, Type: f.typ, Value: v})
 	}
-	scheme := "http"
+	s.render(w, r, "settings", "Settings", map[string]any{"Fields": fields, "Server": requestBase(r), "ReadOnly": readOnly})
+}
+
+// requestBase is this server's address as the browser used it.
+func requestBase(r *http.Request) string {
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
+		return "https://" + r.Host
 	}
-	data := map[string]any{"Fields": fields, "Server": scheme + "://" + r.Host, "ReadOnly": readOnly}
-	if !readOnly {
-		toks, err := s.apiTokens(ctx)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		data["Tokens"] = toks
-		data["NewToken"] = newToken
-	}
-	s.render(w, r, "settings", "Settings", data)
+	return "http://" + r.Host
 }
 
 // maskSecret is how a secret setting is shown to a read token.
@@ -91,13 +81,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if k == "notify_min" && v != "alert" && v != "warn" && v != "info" {
+		if k == "public_url" && v != "" && !webURL(v) {
 			continue
-		}
-		if (k == "ntfy_url" || k == "public_url") && v != "" {
-			if u, err := url.Parse(v); err != nil || (u.Scheme != "https" && u.Scheme != "http") {
-				continue
-			}
 		}
 		if err := setSetting(ctx, s.DB, k, v); err != nil {
 			s.fail(w, err)
@@ -109,6 +94,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Changed()
 	http.Redirect(w, r, "/settings?flash=Saved", http.StatusSeeOther)
+}
+
+func webURL(v string) bool {
+	u, err := url.Parse(v)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }
 
 func redirectBack(w http.ResponseWriter, r *http.Request, fallback string) {

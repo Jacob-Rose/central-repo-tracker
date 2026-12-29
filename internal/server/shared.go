@@ -13,6 +13,8 @@ import (
 // systems of a dual boot. Each device keeps its own row, and reading them
 // combines the rows into the one copy they describe: the newest report wins,
 // whichever device sent it, so work finished on one clears everywhere.
+// Only one user's devices are combined: when a drive goes between people, each
+// keeps their own copy, notices and choice of what to share.
 
 // Sharer is another device that has the same copy.
 type Sharer struct {
@@ -23,16 +25,23 @@ type Sharer struct {
 // Stale reports whether the device hasn't reported recently.
 func (s Sharer) Stale() bool { return (&Checkout{DeviceLast: s.Last}).DeviceStale() }
 
+// sharedID names a shared copy: one user's, on one place of one drive.
+type sharedID struct {
+	uid int64
+	key string
+}
+
 // mergeShared replaces the rows of each shared copy with its current one.
 func mergeShared(all []*Checkout) []*Checkout {
-	groups := map[string][]*Checkout{}
+	groups := map[sharedID][]*Checkout{}
 	for _, c := range all {
 		if c.SharedKey != "" {
-			groups[c.SharedKey] = append(groups[c.SharedKey], c)
+			id := sharedID{c.UserID, c.SharedKey}
+			groups[id] = append(groups[id], c)
 		}
 	}
 	return slices.DeleteFunc(all, func(c *Checkout) bool {
-		g := groups[c.SharedKey]
+		g := groups[sharedID{c.UserID, c.SharedKey}]
 		if c.SharedKey == "" || len(g) < 2 {
 			return false
 		}
@@ -106,14 +115,15 @@ func (c *Checkout) subjectID() int64 {
 	return c.ID
 }
 
-// sharedOutdated lists the device's checkouts that another device has since
+// sharedOutdated lists the device's checkouts that another of its user's has since
 // reported differently. An agent only sends changes since its own last
 // report, so it has to be asked: the copy may be back to how it left it.
 func (s *Server) sharedOutdated(ctx context.Context, dev string) ([]string, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.device_id, c.key, c.shared_key, c.status, c.gone, c.observed_at, c.updated_at, c.state
 		FROM checkouts c JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
 		WHERE c.shared_key IN (SELECT shared_key FROM checkouts WHERE device_id = ? AND shared_key != '')
-		ORDER BY c.id`, dev)
+			AND d.user_id IS (SELECT user_id FROM devices WHERE id = ?)
+		ORDER BY c.id`, dev, dev)
 	if err != nil {
 		return nil, err
 	}

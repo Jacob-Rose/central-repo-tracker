@@ -94,11 +94,11 @@ func TestNtfy(t *testing.T) {
 	defer ts.Close()
 
 	items := []Item{
-		{Rule: "a", Severity: "warn", Title: "minor"},
-		{Rule: "b", Severity: "alert", Title: "Uncommitted work on laptop", Detail: "3 files, 15 days"},
+		{Rule: "a", Severity: "warn", Title: "minor", UserID: 1},
+		{Rule: "b", Severity: "alert", Title: "Uncommitted work on laptop", Detail: "3 files, 15 days", UserID: 1},
 	}
 	h.srv.notify(ctx, items) // not configured: nothing
-	setSetting(ctx, h.srv.DB, "ntfy_url", ts.URL+"/topic")
+	setUserSetting(ctx, h.srv.DB, 1, "ntfy_url", ts.URL+"/topic")
 	h.srv.notify(ctx, items)
 	select {
 	case r := <-got:
@@ -111,7 +111,7 @@ func TestNtfy(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no notification")
 	}
-	setSetting(ctx, h.srv.DB, "notify_min", "warn")
+	setUserSetting(ctx, h.srv.DB, 1, "notify_min", "warn")
 	h.srv.notify(ctx, items)
 	select {
 	case r := <-got:

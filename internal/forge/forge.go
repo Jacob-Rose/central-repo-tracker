@@ -1,6 +1,6 @@
 // Package forge talks to code hosts (GitHub, Gitea/Forgejo, GitLab, any git
 // server over HTTPS) with read-only
-// API calls: list repos, list branches, compare commits.
+// API calls: list repos, branches and pull requests, compare commits.
 package forge
 
 import (
@@ -34,6 +34,9 @@ type Repo struct {
 	// (Gitea), so lagging behind it for that long is expected.
 	MirrorInterval time.Duration
 	PushedAt       int64
+	// OpenPulls is at least the number of open pull requests (GitHub's count
+	// has issues in it), so 0 saves asking for them. -1: unknown.
+	OpenPulls int
 }
 
 type Branch struct {
@@ -55,6 +58,9 @@ type Forge interface {
 	// Compare returns ErrNotFound if either commit is unknown to the forge
 	// (e.g. it only exists on a laptop).
 	Compare(ctx context.Context, fullName, base, head string) (Comparison, error)
+	ListPulls(ctx context.Context, fullName string) ([]Pull, error) // the open ones
+	// FillReview sets p.Review, and takes who already answered off p.Reviewers.
+	FillReview(ctx context.Context, fullName string, p *Pull) error
 }
 
 // New returns a client. baseURL is the web URL (https://github.com,

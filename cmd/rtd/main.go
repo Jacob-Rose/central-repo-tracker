@@ -4,7 +4,10 @@
 //
 //	RT_DATA            data directory (default ./data; /data in the container)
 //	RT_LISTEN          listen address (default :8080)
-//	RT_ADMIN_PASSWORD  web UI password (if unset, one is generated and logged)
+//	RT_ADMIN_USER      username of the first admin (default "admin"), and
+//	RT_ADMIN_PASSWORD  its first password (if unset, one is generated and
+//	                   logged). Both are read only until it has a password.
+//	                   Locked out later: rtd admin reset-password <username>
 //	RT_SECRET_KEY      key for encrypting forge tokens (if unset, generated
 //	                   into $RT_DATA/secret.key)
 //	RT_TAILSCALE_SOCKET tailscaled's LocalAPI socket, to put the tailnet name
@@ -18,6 +21,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -51,6 +55,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "admin": // rtd admin list-users | reset-password <username>
+			if err := adminCommand(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		}
 	}
 	// Logs go to stdout and to an in-memory ring for GET /api/v1/logs.
@@ -60,6 +70,19 @@ func main() {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
+}
+
+func adminCommand(args []string) error {
+	ctx := context.Background()
+	db, err := server.OpenDB(env("RT_DATA", "data"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if _, err := server.Migrate(ctx, db); err != nil {
+		return err
+	}
+	return server.AdminCommand(ctx, db, args, os.Stdout)
 }
 
 func env(k, def string) string {
@@ -95,26 +118,19 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 	} else if len(envKeys) > 0 {
 		log.Info("settings from environment", "keys", envKeys)
 	}
-	pw := os.Getenv("RT_ADMIN_PASSWORD")
-	if pw == "" {
-		pw, err = generatedPassword(dataDir)
-		if err != nil {
-			return err
-		}
-		ring.Redact(pw) // stdout keeps it; the logs API must not
-		log.Warn("RT_ADMIN_PASSWORD not set; using generated password from " + filepath.Join(dataDir, "admin-password") + ": " + pw)
+	if err := firstPassword(ctx, db, dataDir, log, ring); err != nil {
+		return err
 	}
 	key, err := secretKey(dataDir)
 	if err != nil {
 		return err
 	}
 
-	ring.Redact(pw)
 	offline := os.Getenv("RT_OFFLINE") == "1"
 	if offline {
 		log.Info("offline mode: no forge calls, notifications or backups")
 	}
-	s := &server.Server{DB: db, Log: log, AdminPassword: pw, SecretKey: key, DataDir: dataDir,
+	s := &server.Server{DB: db, Log: log, SecretKey: key, DataDir: dataDir,
 		TailscaleSocket: env("RT_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("RT_HOST_PORT"),
 		Logs: ring, Offline: offline, EnvSettings: envKeys, StartedAt: time.Now()}
 	srv := &http.Server{
@@ -144,6 +160,33 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// firstPassword gives the first admin a password on the first start with
+// accounts. After that the one in the database is the only one: the
+// variable is ignored, so it can't undo a password change.
+func firstPassword(ctx context.Context, db *sql.DB, dataDir string, log *slog.Logger, ring *server.LogRing) error {
+	pw := os.Getenv("RT_ADMIN_PASSWORD")
+	if pw != "" {
+		ring.Redact(pw)
+	}
+	need, err := server.NeedsAdminPassword(ctx, db)
+	if err != nil || !need {
+		return err
+	}
+	if pw == "" {
+		if pw, err = generatedPassword(dataDir); err != nil {
+			return err
+		}
+		ring.Redact(pw) // stdout keeps it; the logs API must not
+		log.Warn("RT_ADMIN_PASSWORD not set; using generated password from " + filepath.Join(dataDir, "admin-password") + ": " + pw)
+	}
+	name, err := server.SetInitialAdminPassword(ctx, db, os.Getenv("RT_ADMIN_USER"), pw)
+	if err != nil {
+		return err
+	}
+	log.Info("admin password set; change it on the Account page", "user", name)
+	return nil
 }
 
 func readOrCreate(path string, gen func() string) (string, error) {

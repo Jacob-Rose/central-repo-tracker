@@ -31,6 +31,7 @@ type ghRepo struct {
 	Archived      bool   `json:"archived"`
 	Fork          bool   `json:"fork"`
 	PushedAt      string `json:"pushed_at"`
+	OpenIssues    int    `json:"open_issues_count"`
 }
 
 // ListRepos returns repos the user owns or can access through orgs.
@@ -47,7 +48,7 @@ func (g *GitHub) ListRepos(ctx context.Context) ([]Repo, error) {
 			out = append(out, Repo{
 				FullName: r.FullName, HTMLURL: r.HTMLURL, CloneURL: r.CloneURL, SSHURL: r.SSHURL,
 				DefaultBranch: r.DefaultBranch, Description: r.Description, Private: r.Private,
-				Archived: r.Archived, Fork: r.Fork, PushedAt: parseTime(r.PushedAt),
+				Archived: r.Archived, Fork: r.Fork, PushedAt: parseTime(r.PushedAt), OpenPulls: r.OpenIssues,
 			})
 		}
 		next = ""

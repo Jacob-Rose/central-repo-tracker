@@ -39,6 +39,9 @@ type Device struct {
 	LastSeen, CreatedAt              int64
 	QueueDepth                       int
 	Revoked                          bool
+	UserID                           int64
+	Owner                            string // its user, for admins
+	Private                          bool   // never shown to other members
 }
 
 func (d Device) Stale() bool { return time.Since(time.Unix(d.LastSeen, 0)) > StaleAfter }
@@ -50,7 +53,8 @@ func (d Device) NeverConnected() bool { return d.LastSeen <= d.CreatedAt }
 type Checkout struct {
 	ID         int64
 	DeviceID   string
-	DeviceName string
+	DeviceName string // for admins, other people's as "user/device"
+	UserID     int64  // the device's owner
 	DeviceLast int64
 	Key        string
 	RepoID     int64
@@ -77,6 +81,9 @@ type Checkout struct {
 	// shared by every URL of one repository, and its display name.
 	remoteKey   map[string]string
 	remoteLabel map[string]string
+
+	Other  bool       // someone else's, which they share: see copyRow.checkout
+	shared *PersonRow // its state as shown to others (Other only)
 
 	Children []*Checkout // linked worktrees (main checkouts only)
 
@@ -143,6 +150,9 @@ func (c *Checkout) LocalOnlyBranches() []string {
 
 // Badges summarize a checkout's state, worst first.
 func (c *Checkout) Badges() []Badge {
+	if c.shared != nil {
+		return c.shared.Badges
+	}
 	s := &c.Snap
 	var b []Badge
 	add := func(class, text, title string) { b = append(b, Badge{Text: text, Class: class, Title: title}) }
@@ -294,11 +304,14 @@ func Age(unix int64) string {
 // --- loading ---
 
 func (s *Server) loadDevices(ctx context.Context, includeRevoked bool) ([]Device, error) {
-	q := `SELECT id, name, os, arch, agent_version, last_seen, created_at, queue_depth, revoked_at IS NOT NULL FROM devices`
+	q := `SELECT d.id, d.name, d.os, d.arch, d.agent_version, d.last_seen, d.created_at, d.queue_depth, d.revoked_at IS NOT NULL,
+			COALESCE(d.user_id, 0), COALESCE(u.username, ''), d.private
+		FROM devices d LEFT JOIN users u ON u.id = d.user_id WHERE 1=1`
 	if !includeRevoked {
-		q += ` WHERE revoked_at IS NULL`
+		q += ` AND d.revoked_at IS NULL`
 	}
-	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY name`)
+	own, args := scope(ctx, ownDevice)
+	rows, err := s.DB.QueryContext(ctx, q+own+` ORDER BY d.name`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +319,8 @@ func (s *Server) loadDevices(ctx context.Context, includeRevoked bool) ([]Device
 	var ds []Device
 	for rows.Next() {
 		var d Device
-		if err := rows.Scan(&d.ID, &d.Name, &d.OS, &d.Arch, &d.AgentVersion, &d.LastSeen, &d.CreatedAt, &d.QueueDepth, &d.Revoked); err != nil {
+		if err := rows.Scan(&d.ID, &d.Name, &d.OS, &d.Arch, &d.AgentVersion, &d.LastSeen, &d.CreatedAt, &d.QueueDepth, &d.Revoked,
+			&d.UserID, &d.Owner, &d.Private); err != nil {
 			return nil, err
 		}
 		ds = append(ds, d)
@@ -314,18 +328,34 @@ func (s *Server) loadDevices(ctx context.Context, includeRevoked bool) ([]Device
 	return ds, rows.Err()
 }
 
-// loadCheckouts returns checkouts (optionally for one repo), with refs and
+// deviceLabelSQL is a device's name, with its owner in front when an admin
+// (the ? is labelViewer) looks at someone else's.
+const deviceLabelSQL = `CASE WHEN COALESCE(?, d.user_id) != d.user_id THEN COALESCE(u.username || '/', '') ELSE '' END || d.name`
+
+// labelViewer is nil for background jobs: they use plain names.
+func labelViewer(ctx context.Context) any {
+	if u := viewer(ctx); u != nil {
+		return u.ID
+	}
+	return nil
+}
+
+// loadCheckouts returns checkouts the viewer owns (all of them for admins
+// and background jobs) (optionally for one repo), with refs and
 // linked worktrees nested under their main checkout.
 func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted bool) ([]*Checkout, error) {
-	q := `SELECT c.id, c.device_id, d.name, d.last_seen, c.key, COALESCE(c.repo_id, 0), c.kind, c.parent_key, c.name,
+	q := `SELECT c.id, c.device_id, ` + deviceLabelSQL + `, COALESCE(d.user_id, 0), d.last_seen, c.key, COALESCE(c.repo_id, 0), c.kind, c.parent_key, c.name,
 			c.display_path, c.branch, c.status, c.landed, c.observed_at, c.dirty_since, c.last_activity, c.agent_tool, c.state,
 			COALESCE(r.branches, ''), COALESCE(r.remotes, '[]'), COALESCE(r.fetched_at, 0),
 			c.shared_key, c.gone, c.updated_at
 		FROM checkouts c
 		JOIN devices d ON d.id = c.device_id AND d.revoked_at IS NULL
+		LEFT JOIN users u ON u.id = d.user_id
 		LEFT JOIN repo_refs r ON r.device_id = c.device_id AND r.checkout_key = c.key
 		WHERE 1=1`
-	var args []any
+	own, ownArgs := scope(ctx, ownDevice)
+	q += own
+	args := append([]any{labelViewer(ctx)}, ownArgs...)
 	if repoID != 0 {
 		// And other devices' rows for the same copies, wherever they are filed.
 		q += ` AND (c.repo_id = ? OR c.shared_key IN (SELECT shared_key FROM checkouts WHERE repo_id = ? AND shared_key != ''))`
@@ -343,7 +373,7 @@ func (s *Server) loadCheckouts(ctx context.Context, repoID int64, includeDeleted
 	for rows.Next() {
 		c := &Checkout{}
 		var state, refs, remotes string
-		if err := rows.Scan(&c.ID, &c.DeviceID, &c.DeviceName, &c.DeviceLast, &c.Key, &c.RepoID, &c.Kind, &c.ParentKey,
+		if err := rows.Scan(&c.ID, &c.DeviceID, &c.DeviceName, &c.UserID, &c.DeviceLast, &c.Key, &c.RepoID, &c.Kind, &c.ParentKey,
 			&c.Name, &c.Path, &c.Branch, &c.Status, &c.Landed, &c.ObservedAt, &c.DirtySince, &c.LastAct, &c.AgentTool, &state, &refs,
 			&remotes, &c.FetchedAt, &c.SharedKey, &c.Gone, &c.UpdatedAt); err != nil {
 			rows.Close()
@@ -398,6 +428,10 @@ type Repo struct {
 	Slug      string      // URL: /repos/<Slug>
 	Forge     []ForgeRepo // Phase 1
 	Checkouts []*Checkout // every live checkout of this repo, across devices
+	Others    []*copyRow  // what others share of it, for members in the organization view
+	Org       bool        // the organization's, not personal
+	Pulls     []*pullRow  // open ones the viewer wrote or is asked to review
+	MorePulls int         // other open ones
 	Severity  Severity
 	Count     int
 
@@ -427,6 +461,9 @@ func (r *Repo) LastCommit() int64 {
 func (r *Repo) LastActive() int64 {
 	var t int64
 	for _, c := range r.Checkouts {
+		t = max(t, c.LastAct)
+	}
+	for _, c := range r.Others {
 		t = max(t, c.LastAct)
 	}
 	return t
@@ -512,6 +549,7 @@ type Callout struct {
 	Branch   string
 	Worktree bool
 	Path     string
+	Other    bool // someone else's, which they share
 	Severity Severity
 	Badges   []Badge // only the ones worth reading: alert, warn, info
 }
@@ -539,6 +577,20 @@ func (r *Repo) Callouts() []Callout {
 		out = append(out, Callout{Device: c.DeviceName, Branch: br, Worktree: c.Kind == "linked-worktree",
 			Path: c.Path, Severity: c.Severity(), Badges: bs})
 	}
+	for _, c := range r.Others {
+		sev := c.Severity()
+		if sev == SevClean {
+			continue
+		}
+		br := c.Branch
+		if c.Detached {
+			br = "@" + c.Head
+		} else if br == "" {
+			br = c.Name
+		}
+		out = append(out, Callout{Device: c.username + "/" + c.Device, Branch: br, Worktree: c.Worktree, Other: true,
+			Severity: sev, Badges: slices.DeleteFunc(slices.Clone(c.Badges), func(b Badge) bool { return b.Class == "muted" })})
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Severity != out[j].Severity {
 			return out[i].Severity > out[j].Severity
@@ -553,6 +605,7 @@ type Where struct {
 	Name  string
 	Stale bool
 	Last  int64
+	Other bool // someone else's
 }
 
 // Where lists the devices holding this repo, by name, once each.
@@ -567,12 +620,20 @@ func (r *Repo) Where() []Where {
 			}
 		}
 	}
+	for _, c := range r.Others {
+		for _, d := range append([]Sharer{{DeviceID: c.device, Name: c.Device, Last: c.lastSeen}}, c.SharedWith...) {
+			if !seen[d.DeviceID] {
+				seen[d.DeviceID] = true
+				out = append(out, Where{Name: c.username + "/" + d.Name, Stale: d.Stale(), Last: d.Last, Other: true})
+			}
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
 }
 
 func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+`, name, slug, created_at, archived_at FROM repos ORDER BY 2 COLLATE NOCASE`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, `+repoLabelSQL+`, name, slug, created_at, archived_at, org FROM repos ORDER BY 2 COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -580,7 +641,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 	var repos []*Repo
 	for rows.Next() {
 		r := &Repo{}
-		if err := rows.Scan(&r.ID, &r.Name, &r.AutoName, &r.Slug, &r.CreatedAt, &r.ArchivedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.AutoName, &r.Slug, &r.CreatedAt, &r.ArchivedAt, &r.Org); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -600,13 +661,46 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 			r.Count++
 		}
 	}
+	// Admins' checkouts are everyone's already.
+	me := viewer(ctx)
+	orgView := me != nil && me.Team && !me.Personal
+	if me.seesShared() {
+		shared, err := s.sharedCopies(ctx, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range shared {
+			if r := byID[c.repoID]; r != nil && c.uid != me.ID {
+				r.Others = append(r.Others, c)
+				r.Severity = max(r.Severity, c.Severity())
+				r.Count++
+			}
+		}
+	}
 	if err := s.attachForgeRepos(ctx, byID); err != nil {
 		return nil, err
+	}
+	pulls, err := s.loadPulls(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pulls {
+		switch r := byID[p.RepoID]; {
+		case r == nil:
+		case p.ByMe || p.ForMe:
+			r.Pulls = append(r.Pulls, p)
+		default:
+			r.MorePulls++
+		}
 	}
 	// Hide repos with nothing to show (e.g. all checkouts deleted, no forge).
 	out := repos[:0]
 	for _, r := range repos {
-		if r.Count > 0 || len(r.Forge) > 0 {
+		show := r.Count > 0 || len(r.Forge) > 0
+		if me != nil && me.Personal { // org-wide forge accounts list the organization's
+			show = r.Count > 0 || slices.ContainsFunc(r.Forge, func(f ForgeRepo) bool { return f.own }) || len(r.Pulls) > 0
+		}
+		if show || orgView && r.Org {
 			out = append(out, r)
 		}
 	}
@@ -616,7 +710,7 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 
 func (s *Server) repoByID(ctx context.Context, id int64) (*Repo, error) {
 	r := &Repo{ID: id}
-	err := s.DB.QueryRowContext(ctx, `SELECT `+repoLabelSQL+`, name, slug, created_at, archived_at FROM repos WHERE id = ?`, id).Scan(&r.Name, &r.AutoName, &r.Slug, &r.CreatedAt, &r.ArchivedAt)
+	err := s.DB.QueryRowContext(ctx, `SELECT `+repoLabelSQL+`, name, slug, created_at, archived_at, org FROM repos WHERE id = ?`, id).Scan(&r.Name, &r.AutoName, &r.Slug, &r.CreatedAt, &r.ArchivedAt, &r.Org)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -637,9 +731,11 @@ type Event struct {
 }
 
 func (s *Server) repoEvents(ctx context.Context, repoID int64, limit int) ([]Event, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT e.at, d.name, c.name, e.summary FROM checkout_events e
-		JOIN checkouts c ON c.id = e.checkout_id JOIN devices d ON d.id = c.device_id
-		WHERE c.repo_id = ? ORDER BY e.at DESC, e.id DESC LIMIT ?`, repoID, limit)
+	own, args := scope(ctx, ownDevice)
+	args = append([]any{labelViewer(ctx), repoID}, append(args, limit)...)
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.at, `+deviceLabelSQL+`, c.name, e.summary FROM checkout_events e
+		JOIN checkouts c ON c.id = e.checkout_id JOIN devices d ON d.id = c.device_id LEFT JOIN users u ON u.id = d.user_id
+		WHERE c.repo_id = ?`+own+` ORDER BY e.at DESC, e.id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -100,9 +100,10 @@ func Discover(ctx context.Context, roots []Root, owners []string) Discovery {
 		}
 		for _, w := range wts[min(1, len(wts)):] { // first entry is the main worktree
 			if w.Bare || foreignPath(w.Path) {
-				// A worktree created by another OS on a shared drive (e.g. a
-				// Windows "C:/..." path seen from Linux). That machine's agent
-				// reports it; here it would only look falsely "missing".
+				// A worktree created by another OS on a shared drive or dual
+				// boot (a Windows "C:/..." path seen from Linux, or "/home/..."
+				// seen from Windows). The agent over there reports it; here it
+				// would only look falsely "missing".
 				continue
 			}
 			p := realPath(w.Path)
@@ -307,15 +308,21 @@ func repoAt(dir string) (isRepo, linked bool) {
 	return true, false
 }
 
-// foreignPath reports a path that belongs to a different OS: a Windows drive
-// path seen on Unix (git renders it as "<gitdir>/C:/Users/...").
-func foreignPath(p string) bool {
-	if runtime.GOOS == "windows" {
-		return false
+// foreignPath reports a path that belongs to a different OS, as git lists a
+// worktree that was created on the other side of a dual boot or shared drive.
+func foreignPath(p string) bool { return foreignPathOn(runtime.GOOS, p) }
+
+// foreignPathOn is foreignPath for a given OS. On Windows that's a path with
+// no drive ("/home/..."; "//server/share" is a native UNC path). On Unix it's
+// a drive path, which git renders as "<gitdir>/C:/Users/...".
+func foreignPathOn(goos, p string) bool {
+	s := p
+	if goos == "windows" {
+		s = strings.ReplaceAll(p, `\`, "/")
+		return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//")
 	}
-	s := filepath.ToSlash(p)
-	for i := 0; i+2 < len(s); i++ {
-		if s[i] == '/' && i+3 < len(s) && isLetter(s[i+1]) && s[i+2] == ':' && s[i+3] == '/' {
+	for i := 0; i+3 < len(s); i++ {
+		if s[i] == '/' && isLetter(s[i+1]) && s[i+2] == ':' && s[i+3] == '/' {
 			return true
 		}
 	}

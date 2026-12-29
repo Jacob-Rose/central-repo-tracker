@@ -1,7 +1,7 @@
 {{define "badges"}}{{range .Badges}}<span class="badge {{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}{{end}}
 
 {{define "callout"}}{{/* one checkout that needs a look, named by its device */}}
-<li class="callout sev-{{.Severity.Class}}" title="{{.Path}}">
+<li class="callout sev-{{.Severity.Class}}"{{if .Other}} data-other{{else}} title="{{.Path}}"{{end}}>
   <strong class="dev">{{.Device}}</strong>
   <span class="br">{{.Branch}}</span>{{if .Worktree}} <span class="tag">wt</span>{{end}}
   {{range .Badges}}<span class="badge {{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}
@@ -38,3 +38,28 @@
   {{range .Children}}<div class="child">{{template "checkout" .}}</div>{{end}}
 </div>
 {{end}}
+
+{{/* The selects for a project's sharing (a repoShare). */}}
+{{define "share-org"}}<select name="org_{{.ID}}" aria-label="Whose repo {{.Name}} is">
+  <option value="personal"{{if not .Org}} selected{{end}}>personal</option>
+  <option value="org"{{if .Org}} selected{{end}}>organization</option>
+</select>{{end}}
+{{define "share-mine"}}<select name="mine_{{.ID}}" aria-label="Your copies of {{.Name}}">
+  <option value="default"{{if eq .Choice ""}} selected{{end}}>default ({{if .Org}}shared{{else}}not shared{{end}})</option>
+  <option value="on"{{if eq .Choice "on"}} selected{{end}}>shared</option>
+  <option value="off"{{if eq .Choice "off"}} selected{{end}}>not shared</option>
+</select>{{end}}
+
+{{/* A commit graph point: (list row x y). */}}
+{{define "graph-point"}}{{$r := index . 0}}<circle class="lane-{{$r.Color}}{{if $r.Merge}} merge{{end}}{{if $r.Wip}} wip {{if working $r.ActAt}}is-working{{else}}is-idle{{end}}{{else if $r.Unpushed}} unpushed{{end}}"{{if $r.Wip}} data-act-at="{{$r.ActAt}}"{{end}} cx="{{index . 1}}" cy="{{index . 2}}" r="{{if $r.Merge}}3.5{{else}}4.5{{end}}" tabindex="0" data-tip="{{$r.Tip}}"/>{{end}}
+
+{{/* A label that shows whether its checkout is being worked on: (list class text actAt [title]). */}}
+{{define "activity"}}{{$at := index . 2}}<span class="{{index . 0}} {{if working $at}}is-working{{else}}is-idle{{end}}" data-act-at="{{$at}}"{{if gt (len .) 3}} title="{{index . 3}}"{{end}}>{{index . 1}} <span class="act">{{activity $at}}</span></span>{{end}}
+
+{{/* A laid-out graph, oldest commit on the left. */}}
+{{define "graph-timeline"}}<svg class="graph-svg" width="{{.HWidth}}" height="{{.HHeight}}" viewBox="0 0 {{.HWidth}} {{.HHeight}}">
+      {{$tagY := .HTagY}}
+      {{range .Rows}}{{$r := .}}{{with .Tag}}<line class="htag-lead" x1="{{$r.HX}}" y1="{{$tagY}}" x2="{{$r.HX}}" y2="{{$r.HY}}"/><text class="htag htag-{{.Class}}{{if .ActAt}} {{if working .ActAt}}is-working{{else}}is-idle{{end}}{{end}}" x="{{$r.HX}}" y="{{$tagY}}" transform="rotate(-35 {{$r.HX}} {{$tagY}})">{{.Text}}</text>{{end}}{{end}}
+      {{range .HEdges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}" d="{{.D}}"/>{{end}}
+      {{range .Rows}}{{template "graph-point" (list . .HX .HY)}}{{end}}
+    </svg>{{end}}

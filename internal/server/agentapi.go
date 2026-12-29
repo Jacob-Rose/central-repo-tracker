@@ -3,7 +3,9 @@ package server
 import (
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,13 +48,16 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE enroll_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,
-		now, hashToken(normalizeCode(req.Code)), now)
-	if err != nil {
+	// The device belongs to the user the code was made for.
+	var owner int64
+	err = tx.QueryRowContext(ctx, `UPDATE enroll_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
+		AND user_id IN (SELECT id FROM users WHERE disabled_at IS NULL) RETURNING user_id`,
+		now, hashToken(normalizeCode(req.Code)), now).Scan(&owner)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
+	if err != nil {
 		httpError(w, http.StatusForbidden, "invalid or expired enrollment code")
 		return
 	}
@@ -61,8 +66,8 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = id
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, os, arch, agent_version, token_hash, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, req.OS, req.Arch, req.AgentVersion, hashToken(tok), now, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, os, arch, agent_version, token_hash, created_at, last_seen, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, req.OS, req.Arch, req.AgentVersion, hashToken(tok), now, now, owner); err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -280,7 +285,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if now-prev > int64(StaleAfter/time.Second) {
 		s.Changed() // device came back from stale
 	}
-	owners, err := s.userOwners(r.Context())
+	// The namespaces of the device's own user, not everyone's.
+	var owner int64
+	_ = s.DB.QueryRowContext(r.Context(), `SELECT COALESCE(user_id, 0) FROM devices WHERE id = ?`, deviceID(r)).Scan(&owner)
+	owners, err := s.userOwners(withViewer(r.Context(), &User{ID: owner, Role: RoleMember}))
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return

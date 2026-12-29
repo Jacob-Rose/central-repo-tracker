@@ -195,3 +195,73 @@ func TestSharedCopyStaleDevice(t *testing.T) {
 		t.Error("no system has been seen for weeks, and nothing says so")
 	}
 }
+
+// A drive that goes between two people: each keeps their own copy, and
+// neither's report stands in for the other's.
+func TestSharedDriveBetweenUsers(t *testing.T) {
+	b := newDualBoot(t)
+	ann := b.addUser("ann", RoleMember)
+	b.srv.DB.Exec(`UPDATE devices SET user_id = ? WHERE name = 'windows'`, ann)
+	fixtures.Write(t, filepath.Join(b.app, "wip.txt"), "work")
+	b.boot(b.linux)
+	fixtures.Commit(t, b.app, "wip.txt", "done")
+	b.boot(b.windows)
+	cos := b.copies()
+	if len(cos) != 2 {
+		t.Fatalf("%d copies, want one for each person", len(cos))
+	}
+	for _, c := range cos {
+		if len(c.SharedWith) != 0 || c.Snap.Counts.Dirty() != (c.DeviceName == "linux") {
+			t.Errorf("%s: dirty %v, shared with %+v", c.DeviceName, c.Snap.Counts.Dirty(), c.SharedWith)
+		}
+	}
+	if out, err := b.srv.sharedOutdated(context.Background(), b.linux.cl.DeviceID); err != nil || len(out) != 0 {
+		t.Errorf("one person's report made the server ask the other's device again: %v %v", out, err)
+	}
+}
+
+// Other members see a dual boot's copy once too, as last reported, and not at
+// all once it's deleted from the drive.
+func TestSharedCopyInOrgView(t *testing.T) {
+	b := newDualBoot(t)
+	bob := &User{ID: b.addUser("bob", RoleMember), Role: RoleMember, Team: true}
+	ann := b.addUser("ann", RoleMember)
+	b.srv.DB.Exec(`UPDATE devices SET user_id = ?`, ann)
+	fixtures.Git(t, b.app, "worktree", "add", "-q", "-b", "side", filepath.Join(t.TempDir(), "side"))
+	fixtures.Write(t, filepath.Join(b.app, "wip.txt"), "work")
+	b.boot(b.linux)
+	b.srv.DB.Exec(`UPDATE repos SET org = 1`)
+	fixtures.Commit(t, b.app, "wip.txt", "done")
+	b.boot(b.windows)
+	mains := func() (out []*copyRow) {
+		t.Helper()
+		all, err := b.srv.sharedCopies(withViewer(context.Background(), bob), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range all {
+			if !c.Worktree {
+				out = append(out, c)
+			} else if c.main == c {
+				t.Errorf("%s's worktree isn't linked to the shared copy", c.Device)
+			}
+		}
+		return out
+	}
+	got := mains()
+	if len(got) != 1 || got[0].Device != "windows" || got[0].snap.Counts.Dirty() ||
+		len(got[0].SharedWith) != 1 || got[0].SharedWith[0].Name != "linux" {
+		t.Fatalf("bob sees %d copies, want windows' clean one, shared with linux", len(got))
+	}
+	// A private device's report stays private; the other's still shows.
+	b.srv.DB.Exec(`UPDATE devices SET private = 1 WHERE name = 'windows'`)
+	if got := mains(); len(got) != 1 || got[0].Device != "linux" || len(got[0].SharedWith) != 0 {
+		t.Error("the private device shows, or hides the shared one")
+	}
+	b.srv.DB.Exec(`UPDATE devices SET private = 0`)
+	b.srv.DB.Exec(`UPDATE checkouts SET status = 'deleted', gone = 1 WHERE kind = 'main' AND device_id = ?`, b.windows.cl.DeviceID)
+	all, err := b.srv.sharedCopies(withViewer(context.Background(), bob), 0)
+	if err != nil || slices.ContainsFunc(all, func(c *copyRow) bool { return !c.Worktree }) {
+		t.Errorf("a copy deleted from the drive still shows to others (%v)", err)
+	}
+}

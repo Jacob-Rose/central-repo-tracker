@@ -2,10 +2,12 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,7 @@ type pages struct {
 
 var funcs = template.FuncMap{
 	"age":   Age,
+	"ago":   ago,
 	"short": shortOID,
 	"time": func(u int64) string {
 		if u == 0 {
@@ -60,6 +63,11 @@ type pageData struct {
 	Nav    string
 	Flash  string
 	Authed bool
+	User   *User  // who is looking (nil: signed out)
+	Here   string // this page's URL
+	Review int    // pull requests waiting for this user's review
+	Asked  int    // repo requests waiting for this user's answer
+	Token  bool   // through a read-only API token
 	Data   any
 }
 
@@ -70,7 +78,17 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		return
 	}
 	var buf bytes.Buffer
-	pd := pageData{Title: title, Nav: name, Authed: isReadToken(r) || s.loggedIn(r), Data: data, Flash: r.URL.Query().Get("flash")}
+	u := viewer(r.Context())
+	if u == nil {
+		u = s.sessionUser(r) // the login page
+	}
+	pd := pageData{Title: title, Nav: name, Authed: u != nil, User: u, Token: isReadToken(r), Data: data, Here: hereURL(r), Flash: r.URL.Query().Get("flash")}
+	if u.Can(PermRepos) {
+		pd.Asked = s.openRequests(r.Context())
+	}
+	if viewer(r.Context()) != nil {
+		pd.Review = s.waitingReviews(r.Context())
+	}
 	if err := t.Execute(&buf, pd); err != nil {
 		s.Log.Error("render", "page", name, "err", err)
 		http.Error(w, "render error", http.StatusInternalServerError)
@@ -81,40 +99,17 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	_, _ = buf.WriteTo(w)
 }
 
+// hereURL is the page's address without its one-time message.
+func hereURL(r *http.Request) string {
+	q := r.URL.Query()
+	q.Del("flash")
+	u := url.URL{Path: r.URL.Path, RawQuery: q.Encode()}
+	return u.String()
+}
+
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	s.Log.Error("ui", "err", err)
 	http.Error(w, "internal error", http.StatusInternalServerError)
-}
-
-// --- login ---
-
-func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "login", "Sign in", map[string]string{"Next": r.URL.Query().Get("next"), "Error": r.URL.Query().Get("error")})
-}
-
-func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
-	next := r.FormValue("next")
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
-		next = "/"
-	}
-	if !s.checkPassword(r.FormValue("password")) {
-		time.Sleep(500 * time.Millisecond)
-		http.Redirect(w, r, "/login?error=1&next="+urlQueryEscape(next), http.StatusSeeOther)
-		return
-	}
-	if err := s.newSession(r.Context(), w, r); err != nil {
-		s.fail(w, err)
-		return
-	}
-	http.Redirect(w, r, next, http.StatusSeeOther)
-}
-
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		_, _ = s.DB.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash = ?`, hashToken(c.Value))
-	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
 // --- live updates ---
@@ -215,6 +210,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		if rp.Count == 0 {
 			counts["remote"]++
 		}
+		if len(rp.Pulls)+rp.MorePulls > 0 {
+			counts["pulls"]++
+		}
 		if q != "" && !strings.Contains(strings.ToLower(rp.Name), q) {
 			continue
 		}
@@ -223,6 +221,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 			continue
 		case "attention":
 			if rp.Severity < SevWarn {
+				continue
+			}
+		case "pulls":
+			if len(rp.Pulls)+rp.MorePulls == 0 {
 				continue
 			}
 		case "local":
@@ -255,6 +257,9 @@ type repoData struct {
 	Agents    []GraphAgent
 	GraphRows int // rows loaded
 	GraphMore int // rows to ask for to load older history (0: none)
+	People    *People
+	Share     *repoShare // nil: nobody to share with, or no copies
+	CanManage bool       // may rename and archive it
 }
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
@@ -290,6 +295,23 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 	d := repoData{Repo: repo, Events: ev, CI: ci, Remotes: buildRemoteSummaries(cos), Sync: sync}
 	s.fillGraph(r, &d, id, cos)
 	d.Checkouts = nest(cos)
+	d.CanManage = s.canManageRepo(ctx, id)
+	if !viewer(ctx).Personal {
+		if d.People, err = s.repoPeople(ctx, id, r.URL.Query().Get("people")); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	if viewer(ctx).Team {
+		shares, err := s.repoShares(ctx, id)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if len(shares) > 0 {
+			d.Share = &shares[0]
+		}
+	}
 	s.render(w, r, "repo", repo.Name, d)
 }
 
@@ -307,6 +329,11 @@ func (s *Server) fillGraph(r *http.Request, d *repoData, id int64, cos []*Checko
 	rows := graphRowsStep
 	if n, err := strconv.Atoi(r.URL.Query().Get("graph_rows")); err == nil {
 		rows = min(max(n, graphRowsStep), graphRowsMax)
+	}
+	if all, err := s.withShared(r.Context(), id, live); err == nil {
+		live = all
+	} else {
+		s.Log.Warn("shared copies", "repo", id, "err", err)
 	}
 	graph, err := s.repoGraph(r.Context(), id, live, rows, !isReadToken(r))
 	if err != nil {
@@ -372,32 +399,62 @@ func (s *Server) devicesPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "devices", "Devices", d)
 }
 
+// createEnrollCode makes a single-use code whose device will belong to uid.
+func (s *Server) createEnrollCode(ctx context.Context, uid int64) (code string, exp time.Time, err error) {
+	code = enrollCode()
+	exp = time.Now().Add(15 * time.Minute)
+	if _, err = s.DB.ExecContext(ctx, `INSERT INTO enroll_codes (code_hash, expires_at, user_id) VALUES (?, ?, ?)`,
+		hashToken(normalizeCode(code)), exp.Unix(), uid); err != nil {
+		return "", exp, err
+	}
+	_, _ = s.DB.ExecContext(ctx, `DELETE FROM enroll_codes WHERE expires_at < ?`, time.Now().Add(-24*time.Hour).Unix())
+	return code, exp, nil
+}
+
 func (s *Server) newEnrollCode(w http.ResponseWriter, r *http.Request) {
-	code := enrollCode()
-	exp := time.Now().Add(15 * time.Minute)
-	if _, err := s.DB.ExecContext(r.Context(), `INSERT INTO enroll_codes (code_hash, expires_at) VALUES (?, ?)`,
-		hashToken(normalizeCode(code)), exp.Unix()); err != nil {
+	code, exp, err := s.createEnrollCode(r.Context(), viewer(r.Context()).ID)
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	_, _ = s.DB.ExecContext(r.Context(), `DELETE FROM enroll_codes WHERE expires_at < ?`, time.Now().Add(-24*time.Hour).Unix())
 	http.Redirect(w, r, "/devices?code="+code+"&exp="+exp.Format("15:04"), http.StatusSeeOther)
 }
 
-func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.DB.ExecContext(r.Context(), `UPDATE devices SET revoked_at = ? WHERE id = ?`, time.Now().Unix(), r.PathValue("id")); err != nil {
+// updateDevice changes one of the viewer's devices (any, for an admin). It
+// answers the request and returns false when there is no such device.
+func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request, set string, args ...any) bool {
+	own, ownArgs := scope(r.Context(), `user_id = ?`)
+	args = append(append(args, r.PathValue("id")), ownArgs...)
+	res, err := s.DB.ExecContext(r.Context(), `UPDATE devices SET `+set+` WHERE id = ?`+own, args...)
+	if err != nil {
 		s.fail(w, err)
+		return false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		http.NotFound(w, r)
+		return false
+	}
+	return true
+}
+
+func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) {
+	if !s.updateDevice(w, r, `revoked_at = ?`, time.Now().Unix()) {
 		return
 	}
+	me := viewer(r.Context())
+	var owner int64
+	var name string
+	_ = s.DB.QueryRowContext(r.Context(), `SELECT COALESCE(user_id, 0), name FROM devices WHERE id = ?`, r.PathValue("id")).Scan(&owner, &name)
+	if owner != me.ID {
+		s.audit(r, me.ID, "device.revoke", name, "")
+	}
 	s.Changed()
-	http.Redirect(w, r, "/devices?flash=Device+revoked", http.StatusSeeOther)
+	redirectBack(w, r, "/devices")
 }
 
 func (s *Server) renameDevice(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimSpace(r.FormValue("name"))
-	if name != "" {
-		if _, err := s.DB.ExecContext(r.Context(), `UPDATE devices SET name = ? WHERE id = ?`, name, r.PathValue("id")); err != nil {
-			s.fail(w, err)
+	if name := strings.TrimSpace(r.FormValue("name")); name != "" {
+		if !s.updateDevice(w, r, `name = ?`, name) {
 			return
 		}
 		s.Changed()
@@ -405,7 +462,19 @@ func (s *Server) renameDevice(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/devices", http.StatusSeeOther)
 }
 
+// setDevicePrivate keeps a device out of what other members see (private=1).
+func (s *Server) setDevicePrivate(w http.ResponseWriter, r *http.Request) {
+	if !s.updateDevice(w, r, `private = ?`, boolInt(r.FormValue("private") == "1")) {
+		return
+	}
+	s.Changed()
+	http.Redirect(w, r, "/devices", http.StatusSeeOther)
+}
+
 func (s *Server) rescanDevice(w http.ResponseWriter, r *http.Request) {
+	if !s.updateDevice(w, r, `id = id`) { // only checks whose it is
+		return
+	}
 	s.Hub.Hint(r.PathValue("id"), hintAll())
 	http.Redirect(w, r, "/devices?flash=Rescan+requested", http.StatusSeeOther)
 }

@@ -122,6 +122,18 @@ type Branch struct {
 	// OnRemotes lists every remote that has a branch of the same name.
 	// A remote missing from the list doesn't have this branch at all.
 	OnRemotes []BranchRemote `json:"on_remotes,omitempty"`
+	// Base is where this branch left the default branch, as of the last
+	// fetch. Nil for the default branch itself, without a remote default
+	// branch, and from agents that don't send it.
+	Base *BranchBase `json:"base,omitempty"`
+}
+
+// BranchBase is a branch's merge-base with the remote's default branch.
+type BranchBase struct {
+	Branch string `json:"branch"` // the default branch, e.g. "main"
+	OID    string `json:"oid"`    // merge-base commit
+	Ahead  int    `json:"ahead"`  // commits on the branch since then
+	Behind int    `json:"behind"` // commits on the default branch since then
 }
 
 type TombstoneReason string

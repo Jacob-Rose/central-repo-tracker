@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base32"
 	"encoding/hex"
 	"net/http"
@@ -41,7 +40,8 @@ type ctxKey int
 
 const deviceKey ctxKey = 1
 
-// deviceAuth resolves the bearer token to a non-revoked device.
+// deviceAuth resolves the bearer token to a non-revoked device whose owner
+// isn't disabled.
 func (s *Server) deviceAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -51,7 +51,8 @@ func (s *Server) deviceAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		var id string
 		err := s.DB.QueryRowContext(r.Context(),
-			`SELECT id FROM devices WHERE token_hash = ? AND revoked_at IS NULL`, hashToken(tok)).Scan(&id)
+			`SELECT d.id FROM devices d LEFT JOIN users u ON u.id = d.user_id
+			WHERE d.token_hash = ? AND d.revoked_at IS NULL AND u.disabled_at IS NULL`, hashToken(tok)).Scan(&id)
 		if err != nil {
 			httpError(w, http.StatusUnauthorized, "unknown or revoked device")
 			return
@@ -62,21 +63,21 @@ func (s *Server) deviceAuth(next http.HandlerFunc) http.HandlerFunc {
 
 func deviceID(r *http.Request) string { id, _ := r.Context().Value(deviceKey).(string); return id }
 
-// --- admin sessions ---
+// --- sessions ---
 
-func (s *Server) checkPassword(pw string) bool {
-	a := sha256.Sum256([]byte(pw))
-	b := sha256.Sum256([]byte(s.AdminPassword))
-	return s.AdminPassword != "" && subtle.ConstantTimeCompare(a[:], b[:]) == 1
-}
+const sessionFor = 30 * 24 * time.Hour
 
-func (s *Server) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
+// newSession signs the user in: call it only after checking their password.
+func (s *Server) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request, uid int64) error {
 	tok := randomToken(32)
-	exp := time.Now().Add(30 * 24 * time.Hour)
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)`, hashToken(tok), exp.Unix()); err != nil {
+	now := time.Now()
+	exp := now.Add(sessionFor)
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO sessions (token_hash, expires_at, user_id, auth_at, created_at, ip) VALUES (?, ?, ?, ?, ?, ?)`,
+		hashToken(tok), exp.Unix(), uid, now.Unix(), now.Unix(), clientIP(r)); err != nil {
 		return err
 	}
-	_, _ = s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, time.Now().Unix())
+	_, _ = s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, now.Unix())
+	_, _ = s.DB.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, now.Unix(), uid)
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: tok, Path: "/", Expires: exp,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
@@ -84,20 +85,48 @@ func (s *Server) newSession(ctx context.Context, w http.ResponseWriter, r *http.
 	return nil
 }
 
-func (s *Server) loggedIn(r *http.Request) bool {
+// sessionHash identifies the request's session in the database ("" = none).
+func sessionHash(r *http.Request) string {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil || c.Value == "" {
-		return false
+		return ""
 	}
-	var n int
-	_ = s.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM sessions WHERE token_hash = ? AND expires_at > ?`,
-		hashToken(c.Value), time.Now().Unix()).Scan(&n)
-	return n > 0
+	return hashToken(c.Value)
 }
 
+// sessionUser is the signed-in user, or nil.
+func (s *Server) sessionUser(r *http.Request) *User {
+	h := sessionHash(r)
+	if h == "" {
+		return nil
+	}
+	u, err := scanUser(s.DB.QueryRowContext(r.Context(), `SELECT `+userCols+` FROM sessions se JOIN users u ON u.id = se.user_id
+		WHERE se.token_hash = ? AND se.expires_at > ? AND u.disabled_at IS NULL`, h, time.Now().Unix()))
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
+// mustChangeFirst sends a user with a temporary password to choose their
+// own before anything else. It reports whether it answered the request.
+func mustChangeFirst(w http.ResponseWriter, r *http.Request, u *User) bool {
+	if !u.MustChange || r.URL.Path == "/account" || r.URL.Path == "/account/password" {
+		return false
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") || r.Header.Get("Accept") == "text/event-stream" {
+		httpError(w, http.StatusForbidden, "choose a new password first")
+	} else {
+		http.Redirect(w, r, "/account", http.StatusSeeOther)
+	}
+	return true
+}
+
+// requireLogin admits a signed-in user and puts them in the context (viewer).
 func (s *Server) requireLogin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.loggedIn(r) {
+		u := s.sessionUser(r)
+		if u == nil {
 			if r.Header.Get("Accept") == "text/event-stream" {
 				http.Error(w, "login required", http.StatusUnauthorized)
 				return
@@ -113,7 +142,38 @@ func (s *Server) requireLogin(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
+		if mustChangeFirst(w, r, u) {
+			return
+		}
+		next(w, r.WithContext(viewAs(r, u)))
+	}
+}
+
+// allow answers 404 to users without the permission, so the pages behind it
+// don't show that they exist. It goes inside requireLogin or requireRead.
+func allow(p Permission, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !viewer(r.Context()).Can(p) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				httpError(w, http.StatusNotFound, "not found")
+			} else {
+				http.NotFound(w, r)
+			}
+			return
+		}
 		next(w, r)
+	}
+}
+
+// require is requireLogin for users with a permission, never an API token.
+func (s *Server) require(p Permission, next http.HandlerFunc) http.HandlerFunc {
+	in := s.requireLogin(allow(p, next))
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := bearer(r); ok {
+			http.NotFound(w, r)
+			return
+		}
+		in(w, r)
 	}
 }
 

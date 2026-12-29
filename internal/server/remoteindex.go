@@ -62,7 +62,8 @@ func loadRemoteIndex(ctx context.Context, q querier) (*remoteIndex, error) {
 	for _, h := range caseInsensitiveHosts {
 		ix.ciHost[h] = true
 	}
-	rows, err := q.QueryContext(ctx, `SELECT id, kind, host, base_url FROM forge_accounts`)
+	own, args := scope(ctx, ownForge) // other people's forge accounts aren't the viewer's to see
+	rows, err := q.QueryContext(ctx, `SELECT a.id, a.kind, a.host, a.base_url FROM forge_accounts a WHERE 1=1`+own, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,8 @@ func loadRemoteIndex(ctx context.Context, q querier) (*remoteIndex, error) {
 		}
 	}
 	rows.Close()
-	rows, err = q.QueryContext(ctx, `SELECT account_id, host FROM forge_host_aliases`)
+	rows, err = q.QueryContext(ctx, `SELECT h.account_id, h.host FROM forge_host_aliases h
+		JOIN forge_accounts a ON a.id = h.account_id WHERE 1=1`+own, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +108,7 @@ func loadRemoteIndex(ctx context.Context, q querier) (*remoteIndex, error) {
 
 	rows, err = q.QueryContext(ctx, `SELECT fr.id, fr.account_id, a.kind, a.host, fr.full_name, fr.norm_url, fr.html_url,
 			fr.default_branch, COALESCE(fr.repo_id, 0), fr.mirror, fr.mirror_interval, fr.branches_at, a.last_sync
-		FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id ORDER BY fr.id`)
+		FROM forge_repos fr JOIN forge_accounts a ON a.id = fr.account_id WHERE 1=1`+own+` ORDER BY fr.id`, args...)
 	if err != nil {
 		return nil, err
 	}

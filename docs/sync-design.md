@@ -315,7 +315,7 @@ tip moves.
   that moves between computers. Snapshots of checkouts on a marked drive carry a
   `shared_key`, a hash of the volume's random ID and the path on it, which is the same from
   every device. Each device keeps its own row; when reading, the server combines the rows
-  into one copy and **the newest report wins**, so work committed from one system clears the
+  of one user's devices into one copy and **the newest report wins**, so work committed from one system clears the
   other's notices. A folder deleted from the drive (`gone`) is gone for all of them; one
   that a device just stopped tracking isn't. When a device reconnects, reconcile asks it to
   look again at copies another device has reported differently. Worktrees outside the drive

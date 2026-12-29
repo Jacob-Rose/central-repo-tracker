@@ -341,7 +341,7 @@ func createRepo(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
 }
 
 // repoTables lists every table with a repo_id column that a merge must repoint.
-var repoTables = []string{"ci_status", "repo_identities", "checkouts", "forge_repos", "attention_items", "repo_slugs"}
+var repoTables = []string{"ci_status", "repo_identities", "checkouts", "forge_repos", "attention_items", "repo_slugs", "repo_requests"}
 
 func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []mergeCand) error {
 	for _, m := range others {
@@ -350,6 +350,9 @@ func mergeRepos(ctx context.Context, tx *sql.Tx, target int64, others []mergeCan
 		_ = tx.QueryRowContext(ctx, `SELECT name, title, slug FROM repos WHERE id = ?`, o).Scan(&name, &title, &slug)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO repo_merges (at, target, merged, name, reason, detail) VALUES (?, ?, ?, ?, ?, ?)`,
 			time.Now().Unix(), target, o, name, m.reason, m.detail); err != nil {
+			return err
+		}
+		if err := mergeSharing(ctx, tx, target, o); err != nil {
 			return err
 		}
 		for _, t := range repoTables {

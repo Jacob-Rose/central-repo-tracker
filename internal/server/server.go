@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,12 +25,11 @@ var staticFS embed.FS
 var StaleAfter = 30 * time.Minute
 
 type Server struct {
-	DataDir       string // for daily backups (optional)
-	DB            *sql.DB
-	Log           *slog.Logger
-	Hub           *Hub
-	AdminPassword string
-	SecretKey     []byte // encrypts forge tokens at rest
+	DataDir   string // for daily backups (optional)
+	DB        *sql.DB
+	Log       *slog.Logger
+	Hub       *Hub
+	SecretKey []byte // encrypts forge tokens at rest
 	// TailscaleSocket is tailscaled's LocalAPI socket, used to show the
 	// tailnet name in the enroll command ("" or missing: not used).
 	TailscaleSocket string
@@ -54,6 +54,9 @@ type Server struct {
 	tsOnce    sync.Once
 	tsClient  *tailscale
 	jobs      jobStats
+
+	logins  throttle
+	loginMu sync.Mutex // password checks run one at a time
 
 	tokenMu   sync.Mutex
 	tokenSeen map[int64]time.Time // last last_used_at write per API token
@@ -125,6 +128,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.loginSubmit)
 	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /setup/{token}", s.linkPage("setup"))
+	mux.HandleFunc("POST /setup/{token}", s.linkSubmit("setup"))
+	mux.HandleFunc("GET /reset/{token}", s.linkPage("reset"))
+	mux.HandleFunc("POST /reset/{token}", s.linkSubmit("reset"))
 	// GET pages also take a read-only API token (requireRead). GET handlers
 	// must never change state: TestReadTokenGETsChangeNothing checks.
 	mux.HandleFunc("GET /ui/events", s.requireRead(s.uiEvents))
@@ -133,11 +140,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /repos/{repo}/graph", s.requireRead(s.repoGraphPart))
 	mux.HandleFunc("POST /repos/{repo}/rename", s.requireLogin(s.renameRepo))
 	mux.HandleFunc("POST /repos/{repo}/archive", s.requireLogin(s.archiveRepo))
+	mux.HandleFunc("POST /repos/{repo}/request", s.requireLogin(s.requestRepo))
+	mux.HandleFunc("POST /repos/{repo}/sharing", s.requireLogin(s.saveRepoSharing))
+	mux.HandleFunc("POST /view", s.requireLogin(s.setOrgView))
+	mux.HandleFunc("GET /sharing", s.requireLogin(s.sharingPage))
+	mux.HandleFunc("POST /sharing", s.requireLogin(s.saveSharing))
 	mux.HandleFunc("GET /devices", s.requireRead(s.devicesPage))
 	mux.HandleFunc("POST /devices/enroll-code", s.requireLogin(s.newEnrollCode))
 	mux.HandleFunc("POST /devices/{id}/revoke", s.requireLogin(s.revokeDevice))
 	mux.HandleFunc("POST /devices/{id}/rename", s.requireLogin(s.renameDevice))
+	mux.HandleFunc("POST /devices/{id}/private", s.requireLogin(s.setDevicePrivate))
 	mux.HandleFunc("POST /devices/{id}/rescan", s.requireLogin(s.rescanDevice))
+	mux.HandleFunc("GET /pulls", s.requireRead(s.pullsPage))
 	mux.HandleFunc("GET /agents", s.requireRead(s.agentsPage))
 	mux.HandleFunc("GET /attention", s.requireRead(s.attentionPage))
 	mux.HandleFunc("POST /attention/{id}/dismiss", s.requireLogin(s.dismissAttention))
@@ -146,20 +160,43 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /forges/{id}/delete", s.requireLogin(s.deleteForge))
 	mux.HandleFunc("POST /forges/{id}/sync", s.requireLogin(s.syncForgeNow))
 	mux.HandleFunc("POST /forges/{id}/owners", s.requireLogin(s.setForgeOwners))
-	mux.HandleFunc("POST /forges/{id}/aliases", s.requireLogin(s.addAlias))
-	mux.HandleFunc("POST /forges/{id}/aliases/delete", s.requireLogin(s.deleteAlias))
-	mux.HandleFunc("POST /forges/{id}/aliases/reject", s.requireLogin(s.rejectAlias))
-	mux.HandleFunc("GET /settings", s.requireRead(s.settingsPage))
-	mux.HandleFunc("POST /settings", s.requireLogin(s.saveSettings))
-	mux.HandleFunc("POST /settings/tokens", s.requireLogin(s.createAPIToken))
-	mux.HandleFunc("POST /settings/tokens/{id}/revoke", s.requireLogin(s.revokeAPIToken))
+	mux.HandleFunc("POST /forges/{id}/aliases", s.require(PermForges, s.addAlias))
+	mux.HandleFunc("POST /forges/{id}/aliases/delete", s.require(PermForges, s.deleteAlias))
+	mux.HandleFunc("POST /forges/{id}/aliases/reject", s.require(PermForges, s.rejectAlias))
+	mux.HandleFunc("GET /settings", s.requireRead(allow(PermServer, s.settingsPage)))
+	mux.HandleFunc("POST /settings", s.require(PermServer, s.saveSettings))
+
+	// Each user's own account.
+	mux.HandleFunc("GET /account", s.requireLogin(s.accountPage))
+	mux.HandleFunc("POST /account", s.requireLogin(s.saveAccount))
+	mux.HandleFunc("POST /account/username", s.require(PermUsers, s.changeUsername))
+	mux.HandleFunc("POST /account/password", s.requireLogin(s.changePassword))
+	mux.HandleFunc("POST /account/sessions/end", s.requireLogin(s.endOtherSessions))
+	mux.HandleFunc("POST /account/tokens", s.requireLogin(s.createAPIToken))
+	mux.HandleFunc("POST /account/tokens/{id}/revoke", s.requireLogin(s.revokeAPIToken))
+
+	// Users, for admins. An API token can't open these.
+	mux.HandleFunc("POST /admin/requests/{id}", s.require(PermRepos, s.answerRequest))
+	mux.HandleFunc("POST /admin/users/{id}/username", s.require(PermUsers, s.renameUser))
+	mux.HandleFunc("GET /admin", s.require(PermUsers, s.adminPage))
+	mux.HandleFunc("GET /admin/confirm", s.require(PermUsers, s.confirmPage))
+	mux.HandleFunc("POST /admin/confirm", s.require(PermUsers, s.confirmSubmit))
+	mux.HandleFunc("POST /admin/users", s.require(PermUsers, s.createUser))
+	mux.HandleFunc("GET /admin/users/{id}", s.require(PermUsers, s.userPage))
+	mux.HandleFunc("POST /admin/users/{id}/reset", s.require(PermUsers, s.resetUser))
+	mux.HandleFunc("POST /admin/users/{id}/role", s.require(PermUsers, s.setUserRole))
+	mux.HandleFunc("POST /admin/users/{id}/disable", s.require(PermUsers, s.disableUser))
+	mux.HandleFunc("POST /admin/users/{id}/delete", s.require(PermUsers, s.deleteUser))
+	mux.HandleFunc("POST /admin/users/{id}/sessions/end", s.require(PermUsers, s.endUserSessions))
+	mux.HandleFunc("POST /admin/users/{id}/enroll-code", s.require(PermUsers, s.enrollCodeFor))
+	mux.HandleFunc("POST /admin/devices/{id}/move", s.require(PermUsers, s.moveDevice))
 
 	// Read-only debug API (session or read token). See docs/debug-access.md.
 	mux.HandleFunc("GET /api/v1/status", s.requireRead(s.apiStatus))
-	mux.HandleFunc("GET /api/v1/export", s.requireRead(s.apiExport))
-	mux.HandleFunc("GET /api/v1/export/db", s.requireRead(s.apiExportDB))
+	mux.HandleFunc("GET /api/v1/export", s.requireRead(allow(PermServer, s.apiExport)))
+	mux.HandleFunc("GET /api/v1/export/db", s.requireRead(allow(PermServer, s.apiExportDB)))
 	mux.HandleFunc("GET /api/v1/repos/{id}/explain", s.requireRead(s.apiExplain))
-	mux.HandleFunc("GET /api/v1/logs", s.requireRead(s.apiLogs))
+	mux.HandleFunc("GET /api/v1/logs", s.requireRead(allow(PermServer, s.apiLogs)))
 
 	return logRequests(s.Log, securityHeaders(refuseBearerWrites(mux)))
 }
@@ -228,8 +265,18 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 			(rec.code < 400 && len(r.URL.Path) > 7 && r.URL.Path[:8] == "/static/") {
 			return
 		}
-		log.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.code, "dur_ms", time.Since(start).Milliseconds())
+		log.Info("http", "method", r.Method, "path", loggedPath(r.URL.Path), "status", rec.code, "dur_ms", time.Since(start).Milliseconds())
 	})
+}
+
+// loggedPath is a request path without the secret in one-time links.
+func loggedPath(p string) string {
+	for _, pre := range []string{"/setup/", "/reset/"} {
+		if strings.HasPrefix(p, pre) {
+			return pre + "…"
+		}
+	}
+	return p
 }
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }

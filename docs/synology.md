@@ -35,6 +35,7 @@ Create `/volume1/docker/repo-tracker` and put two files from `deploy/` in it,
 
 ```
 RT_IMAGE=ghcr.io/jacob-rose/repo-tracker:stable
+RT_ADMIN_USER=<your username>
 RT_ADMIN_PASSWORD=<a long password>
 ```
 
@@ -102,9 +103,14 @@ Tailscale for anything beyond your own LAN.
 
 ## 4. First login, enroll machines
 
-1. Open the UI, log in with `RT_ADMIN_PASSWORD` (if you left it empty, the
+1. Open the UI, log in as `RT_ADMIN_USER` (`admin` if you left it out) with `RT_ADMIN_PASSWORD` (if you left it empty, the
    generated password is in the container log and in `data/admin-password`).
-2. **Forges** → add GitHub and/or Gitea tokens (read-only scopes).
+   Change either on the **Account** page. The variables are only read on the first
+   start; if you get locked out later, see
+   [multi-user.md](multi-user.md#first-start-and-being-locked-out).
+   To add people: **Users**.
+2. **Forges** → add GitHub and/or Gitea tokens (read-only scopes;
+   a fine-grained GitHub token needs *Metadata*, *Contents* and *Pull requests*).
 3. **Devices** → *New enrollment code*, then on each machine:
 
 ```sh
@@ -138,8 +144,8 @@ overrides the value from the UI at every start:
 
 | Variable | Purpose |
 |---|---|
-| `RT_NTFY_URL` | ntfy topic for push notifications |
-| `RT_NOTIFY_MIN` | `alert` (default), `warn` or `info` |
+| `RT_NTFY_URL` | The first admin's ntfy topic for push notifications |
+| `RT_NOTIFY_MIN` | What the first admin is notified for: `alert` (default), `warn` or `info` |
 | `RT_PUBLIC_URL` | Server URL used in notification links |
 | `RT_WEBHOOK_SECRET` | Secret for `/hooks/github` and `/hooks/gitea` |
 | `RT_CI_TOKEN` | Token for `POST /v1/ci` (see [ci.md](ci.md)) |

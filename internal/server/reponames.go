@@ -158,7 +158,8 @@ func (s *Server) repoFromPath(w http.ResponseWriter, r *http.Request) (id int64,
 		s.fail(w, err)
 		return 0, false
 	}
-	if id == 0 {
+	// 404, not 403: whether the repo exists is not the viewer's to know.
+	if id == 0 || !s.repoVisible(r.Context(), id) {
 		http.NotFound(w, r)
 		return 0, false
 	}
@@ -176,6 +177,10 @@ func (s *Server) repoFromPath(w http.ResponseWriter, r *http.Request) (id int64,
 func (s *Server) renameRepo(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.repoFromPath(w, r)
 	if !ok {
+		return
+	}
+	if !s.canManageRepo(r.Context(), id) {
+		http.Error(w, "Other people use this project too; ask an admin.", http.StatusForbidden)
 		return
 	}
 	title := strings.TrimSpace(r.FormValue("name"))
@@ -241,6 +246,10 @@ type repoLabel struct{ Name, Slug string }
 func (s *Server) archiveRepo(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.repoFromPath(w, r)
 	if !ok {
+		return
+	}
+	if !s.canManageRepo(r.Context(), id) {
+		http.Error(w, "Other people use this project too; ask an admin.", http.StatusForbidden)
 		return
 	}
 	var at int64

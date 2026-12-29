@@ -40,6 +40,7 @@ type Collector struct {
 	// history caches each checkout's history fingerprints by HEAD OID: the
 	// walk is the costliest part of a collection and only changes with HEAD.
 	history map[string]historyAt
+	bases   map[string]baseCache // branch points by checkout key
 }
 
 type historyAt struct {
@@ -61,6 +62,7 @@ func NewCollector(st *Store) (*Collector, error) {
 		Now:       time.Now,
 		mainKeys:  map[string]string{},
 		history:   map[string]historyAt{},
+		bases:     map[string]baseCache{},
 	}
 	if k := st.Get("path_hash_key"); k != "" {
 		c.Privacy.HashKey = []byte(k)
@@ -430,6 +432,9 @@ func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64, le
 		}
 	}
 
+	defName, defOID := gitx.RemoteDefault(ctx, dir)
+	bases := map[string]*proto.BranchBase{} // this pass's, by branch tip
+	newBases := 0
 	pairs := 0
 	for _, r := range refs {
 		if !strings.HasPrefix(r.Name, "refs/heads/") {
@@ -457,9 +462,56 @@ func (c *Collector) repoRefs(ctx context.Context, dir, key string, now int64, le
 			}
 			b.OnRemotes = append(b.OnRemotes, br)
 		}
+		if defOID != "" && b.Name != defName {
+			b.Base = c.branchBase(ctx, dir, key, b.OID, defName, defOID, bases, &newBases)
+		}
 		rr.Branches = append(rr.Branches, b)
 	}
+	c.mu.Lock()
+	c.bases[key] = baseCache{def: defName + "@" + defOID, byTip: bases}
+	c.mu.Unlock()
 	return rr, nil
+}
+
+// maxNewBases bounds the branch points worked out in one pass over a repo;
+// the rest follow in later ones.
+const maxNewBases = 100
+
+// baseCache is the branch points of one repo, valid while its default
+// branch's tip stays def.
+type baseCache struct {
+	def   string
+	byTip map[string]*proto.BranchBase
+}
+
+// branchBase finds where the commit tip left the default branch. Two git
+// calls, made only when the branch or the default branch has moved. seen
+// collects this pass's results and becomes the next one's cache.
+func (c *Collector) branchBase(ctx context.Context, dir, key, tip, defName, defOID string, seen map[string]*proto.BranchBase, fresh *int) *proto.BranchBase {
+	if b, ok := seen[tip]; ok {
+		return b
+	}
+	c.mu.Lock()
+	old := c.bases[key]
+	c.mu.Unlock()
+	if b, ok := old.byTip[tip]; ok && old.def == defName+"@"+defOID {
+		seen[tip] = b
+		return b
+	}
+	if *fresh >= maxNewBases {
+		return nil
+	}
+	*fresh++
+	var b *proto.BranchBase
+	if oid := gitx.MergeBase(ctx, dir, tip, defOID); oid != "" {
+		b = &proto.BranchBase{Branch: defName, OID: oid}
+		var err error
+		if b.Ahead, b.Behind, err = gitx.AheadBehind(ctx, dir, tip, defOID); err != nil {
+			return nil
+		}
+	}
+	seen[tip] = b
+	return b
 }
 
 // newestMtime is the newest modification time of any file under dir (reflogs

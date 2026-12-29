@@ -4,6 +4,7 @@
   <div class="filters">
     <a href="/" {{if eq .Filter ""}}class="on"{{end}}>All <span class="n">{{index .Counts "all"}}</span></a>
     <a href="/?show=attention" {{if eq .Filter "attention"}}class="on"{{end}}>Needs attention <span class="n">{{index .Counts "attention"}}</span></a>
+    {{if or (index .Counts "pulls") (eq .Filter "pulls")}}<a href="/?show=pulls" {{if eq .Filter "pulls"}}class="on"{{end}}>Open PRs <span class="n">{{index .Counts "pulls"}}</span></a>{{end}}
     <a href="/?show=local" {{if eq .Filter "local"}}class="on"{{end}}>On a device <span class="n">{{index .Counts "local"}}</span></a>
     <a href="/?show=remote" {{if eq .Filter "remote"}}class="on"{{end}}>Forge only <span class="n">{{index .Counts "remote"}}</span></a>
     {{if or (index .Counts "archived") (eq .Filter "archived")}}<a href="/?show=archived" {{if eq .Filter "archived"}}class="on"{{end}}>Archived <span class="n">{{index .Counts "archived"}}</span></a>{{end}}
@@ -31,11 +32,11 @@
   {{range $r := .Repos}}
   <li class="repo sev-{{.Severity.Class}}">
     <div class="repo-head">
-      <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>
+      <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>{{if and .Org $.User.Team}} <span class="tag" title="Everyone in the organization can open it">org</span>{{end}}
       {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
       <span class="where small muted">
-        {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
-        {{- else}}forge only{{end -}}
+        {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Other}} data-other{{end}}{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
+        {{- else}}{{if .Forge}}forge only{{else}}no copies to show{{end}}{{end -}}
       </span>
       {{- with $.Data.Sort}}
       {{- if eq . "commit"}}{{with $r.LastCommit}}<span class="when small muted">committed {{age .}} ago</span>{{end}}
@@ -48,6 +49,11 @@
       {{range .}}{{template "callout" .}}{{end}}
     </ul>
     {{else}}{{if .Count}}<div class="callouts"><span class="badge clean">✓ clean everywhere</span></div>{{end}}{{end}}
+    {{if or .Pulls .MorePulls}}<ul class="callouts pulls">
+      {{range .Pulls}}<li class="callout"><span class="tag">PR #{{.Number}}</span> <a href="{{.URL}}" rel="noreferrer" target="_blank">{{.Title}}</a>
+        {{if .ForMe}}<span class="badge warn">waiting for your review</span>{{else}}{{with .State}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}{{end}}</li>{{end}}
+      {{with .MorePulls}}<li class="callout small"><a class="muted" href="/pulls">{{.}} {{if $r.Pulls}}more {{end}}open PR{{if ne . 1}}s{{end}}</a></li>{{end}}
+    </ul>{{end}}
   </li>
   {{end}}
 </ul>
