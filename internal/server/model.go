@@ -408,6 +408,8 @@ type Repo struct {
 	Checkouts []*Checkout // every live checkout of this repo, across devices
 	Others    []*copyRow  // what others share of it, for members in the organization view
 	Org       bool        // the organization's, not personal
+	Pulls     []*pullRow  // open ones the viewer wrote or is asked to review
+	MorePulls int         // other open ones
 	Severity  Severity
 	Count     int
 
@@ -653,12 +655,25 @@ func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {
 	if err := s.attachForgeRepos(ctx, byID); err != nil {
 		return nil, err
 	}
+	pulls, err := s.loadPulls(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pulls {
+		switch r := byID[p.RepoID]; {
+		case r == nil:
+		case p.ByMe || p.ForMe:
+			r.Pulls = append(r.Pulls, p)
+		default:
+			r.MorePulls++
+		}
+	}
 	// Hide repos with nothing to show (e.g. all checkouts deleted, no forge).
 	out := repos[:0]
 	for _, r := range repos {
 		show := r.Count > 0 || len(r.Forge) > 0
 		if me != nil && me.Personal { // org-wide forge accounts list the organization's
-			show = r.Count > 0 || slices.ContainsFunc(r.Forge, func(f ForgeRepo) bool { return f.own })
+			show = r.Count > 0 || slices.ContainsFunc(r.Forge, func(f ForgeRepo) bool { return f.own }) || len(r.Pulls) > 0
 		}
 		if show || orgView && r.Org {
 			out = append(out, r)

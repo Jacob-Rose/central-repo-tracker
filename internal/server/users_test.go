@@ -129,6 +129,8 @@ func newTeam(t *testing.T) *team {
 			VALUES (?, ?, ?, ?, ?, 'main') RETURNING id`, acc, h.repoOf(t, "shared"), n+"/mirror", n+"forge.lan/"+n+"/mirror",
 			"https://"+n+"forge.lan/"+n+"/mirror").Scan(&fr)
 		h.srv.DB.Exec(`INSERT INTO forge_branches (forge_repo_id, name, oid) VALUES (?, ?, ?)`, fr, "claude/"+n+"-cloud", strings.Repeat("ab", 20))
+		h.srv.DB.Exec(`INSERT INTO forge_pulls (forge_repo_id, number, title, url, author, head, base) VALUES (?, 1, ?, ?, ?, ?, 'main')`,
+			fr, n+"-pull", "https://"+n+"forge.lan/"+n+"/mirror/pulls/1", n+"-login", n+"-pull-branch")
 	}
 	h.srv.runRules(context.Background())
 	if n := h.count(`SELECT COUNT(DISTINCT user_id) FROM attention_items WHERE user_id IN (?, ?)`, tm.alice, tm.bob); n != 2 {
@@ -276,7 +278,7 @@ func TestMembersSeeOnlyTheirOwn(t *testing.T) {
 				}
 			}
 		}
-		for _, p := range []string{"/", "/devices", "/forges", "/attention", "/agents", "/repos/shared", "/repos/" + c.name + "-solo", "/api/v1/status"} {
+		for _, p := range []string{"/", "/devices", "/forges", "/attention", "/pulls", "/agents", "/repos/shared", "/repos/" + c.name + "-solo", "/api/v1/status"} {
 			if !seen[p] {
 				t.Errorf("%s can't open %s", c.name, p)
 			}
