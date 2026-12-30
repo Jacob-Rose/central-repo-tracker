@@ -9,6 +9,7 @@ import (
 )
 
 func TestSlugify(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"repo-tracker":            "repo-tracker",
 		"Repo Tracker":            "repo-tracker",
@@ -25,6 +26,7 @@ func TestSlugify(t *testing.T) {
 }
 
 func TestRepoSlugsAndRename(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	db := h.srv.DB
@@ -128,6 +130,7 @@ func TestRepoSlugsAndRename(t *testing.T) {
 
 // Repos from before slugs get one when the server starts, oldest first.
 func TestBackfillSlugs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.srv.DB
 	for _, n := range []string{"notes", "Notes", "my repo"} {

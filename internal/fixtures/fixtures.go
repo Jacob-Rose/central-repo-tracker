@@ -10,16 +10,31 @@ import (
 	"testing"
 )
 
-// Isolate makes git ignore the developer's global/system config (hooks,
-// aliases, fsmonitor…) for the rest of the test.
+// isolation makes git ignore the developer's global/system config (hooks,
+// aliases, fsmonitor…).
+var isolation = map[string]string{
+	"GIT_CONFIG_GLOBAL":   os.DevNull,
+	"GIT_CONFIG_NOSYSTEM": "1",
+	"GIT_AUTHOR_NAME":     "Fixture",
+	"GIT_AUTHOR_EMAIL":    "fixture@example.invalid",
+	"GIT_COMMITTER_NAME":  "Fixture",
+	"GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+}
+
+// Isolate isolates git for the rest of the test.
 func Isolate(t testing.TB) {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_AUTHOR_NAME", "Fixture")
-	t.Setenv("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
-	t.Setenv("GIT_COMMITTER_NAME", "Fixture")
-	t.Setenv("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+	for k, v := range isolation {
+		t.Setenv(k, v)
+	}
+}
+
+// IsolateProcess isolates git for the whole test binary. Call it from TestMain
+// in packages whose tests run in parallel, which t.Setenv doesn't allow.
+func IsolateProcess() {
+	for k, v := range isolation {
+		os.Setenv(k, v)
+	}
 }
 
 // Git runs git in dir and fails the test on error. Returns trimmed stdout.

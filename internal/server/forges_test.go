@@ -131,6 +131,7 @@ func (h *harness) addForge(t *testing.T, kind, base, token string) int64 {
 }
 
 func TestForgeSyncAndCompare(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ff := newFakeForge(t)
 	d := h.device("laptop", proto.PrivacyMeta)
@@ -221,6 +222,7 @@ func TestForgeSyncAndCompare(t *testing.T) {
 // One Gitea reached by several names: its own URLs, a LAN address in its clone
 // URLs, and an ssh name the user confirms from a suggestion.
 func TestForgeHostAliases(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ff := newFakeForge(t)
 	ctx := context.Background()
@@ -289,6 +291,7 @@ func TestForgeHostAliases(t *testing.T) {
 // A checkout is compared with every forge that hosts one of its remotes, not
 // only the one it tracks.
 func TestCompareWithEveryForge(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ff := newFakeForge(t)
 	ctx := context.Background()
@@ -320,6 +323,7 @@ func TestCompareWithEveryForge(t *testing.T) {
 // Repos of orgs the user only belongs to stay out unless a device has them
 // checked out or the user opts the org in.
 func TestForgeOtherOwners(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ff := newFakeForge(t)
 	ctx := context.Background()

@@ -14,6 +14,7 @@ import (
 )
 
 func TestWebhooks(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ff := newFakeForge(t)
 	ctx := context.Background()
@@ -82,6 +83,7 @@ func TestWebhooks(t *testing.T) {
 }
 
 func TestNtfy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	got := make(chan *http.Request, 4)

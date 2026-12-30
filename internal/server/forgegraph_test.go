@@ -20,6 +20,7 @@ import (
 // A repo only on a Gitea forge, 250 commits long: its graph pages through
 // the forge's history as it grows, from cache once read.
 func TestForgeHistoryGraph(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	oid := func(i int) string { return fmt.Sprintf("%040d", i) }
@@ -144,6 +145,7 @@ func TestForgeHistoryGraph(t *testing.T) {
 // A graph the server lost (sent to a server too old to keep it) is asked
 // for again, of agents that send graphs, at most every graphsWantedEvery.
 func TestReconcileAsksForMissingGraphs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	laptop := h.device("laptop", proto.PrivacyPaths)
 	fixtures.Clean(t, laptop.root, "one")

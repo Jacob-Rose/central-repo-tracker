@@ -145,6 +145,7 @@ func (f *debugFixture) getRoutes() []string {
 }
 
 func TestReadTokenReadsPagesAndAPI(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	for _, p := range f.getRoutes() {
 		resp, body := f.do(t, "GET", p, f.token)
@@ -179,6 +180,7 @@ func TestReadTokenReadsPagesAndAPI(t *testing.T) {
 // Stop ends open event streams, so http.Server.Shutdown doesn't wait out its
 // timeout on them.
 func TestStopEndsEventStream(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	req, _ := http.NewRequest("GET", f.h.http.URL+"/ui/events", nil)
 	req.Header.Set("Authorization", "Bearer "+f.token)
@@ -202,6 +204,7 @@ func TestStopEndsEventStream(t *testing.T) {
 
 // Security 1: a read token reaches no POST route; every POST with one is 403.
 func TestReadTokenRefusedOnEveryPOST(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	src, err := os.ReadFile("server.go")
 	if err != nil {
@@ -255,6 +258,7 @@ func TestReadTokenRefusedOnEveryPOST(t *testing.T) {
 
 // Security 2: revoked and expired tokens fail at once (no caching).
 func TestReadTokenRevokeAndExpiry(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	if resp, _ := f.do(t, "GET", "/api/v1/status", f.token); resp.StatusCode != 200 {
 		t.Fatalf("fresh token: %d", resp.StatusCode)
@@ -297,6 +301,7 @@ func TestReadTokenRevokeAndExpiry(t *testing.T) {
 
 // Security 3: nothing served to a read token contains a secret.
 func TestReadTokenSeesNoSecrets(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	for _, p := range f.getRoutes() {
 		_, body := f.do(t, "GET", p, f.token)
@@ -339,6 +344,7 @@ func TestReadTokenSeesNoSecrets(t *testing.T) {
 
 // The sanitized copy has no secret rows or bytes, and still opens.
 func TestExportDBSanitized(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	resp, body := f.do(t, "GET", "/api/v1/export/db", f.token)
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/vnd.sqlite3" ||
@@ -398,6 +404,7 @@ func TestExportDBSanitized(t *testing.T) {
 // Security 4: GET handlers change nothing (beyond the token's last-used
 // time, which dbChecksum leaves out).
 func TestReadTokenGETsChangeNothing(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	before := dbChecksum(t, f.h.srv.DB)
 	for _, c := range []struct {
@@ -467,6 +474,7 @@ func dbChecksum(t *testing.T, db *sql.DB) string {
 }
 
 func TestExportGenericAndFiltered(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	_, b := f.do(t, "GET", "/api/v1/export", f.token)
 	var out struct {
@@ -506,6 +514,7 @@ func TestExportGenericAndFiltered(t *testing.T) {
 
 // Merges are logged with why, and explain shows them.
 func TestMergeLogAndExplain(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	h := f.h
 	desk := h.device("desktop", proto.PrivacyMeta)
@@ -567,6 +576,7 @@ func TestMergeLogAndExplain(t *testing.T) {
 }
 
 func TestLogRingRedactsAndFilters(t *testing.T) {
+	t.Parallel()
 	ring := NewLogRing(3)
 	var out bytes.Buffer
 	log := slog.New(NewTeeHandler(slog.NewTextHandler(&out, nil), ring))
@@ -604,6 +614,7 @@ func TestLogRingRedactsAndFilters(t *testing.T) {
 }
 
 func TestLogsEndpoint(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	ring := NewLogRing(LogRingSize)
 	f.h.srv.Logs = ring
@@ -622,6 +633,7 @@ func TestLogsEndpoint(t *testing.T) {
 }
 
 func TestOfflineSkipsForgesNotifyBackup(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	ff := newFakeForge(t)
@@ -640,6 +652,7 @@ func TestOfflineSkipsForgesNotifyBackup(t *testing.T) {
 }
 
 func TestStatusListsForgeAliases(t *testing.T) {
+	t.Parallel()
 	f := newDebugFixture(t)
 	var acc int64
 	f.h.srv.DB.QueryRow(`SELECT id FROM forge_accounts`).Scan(&acc)

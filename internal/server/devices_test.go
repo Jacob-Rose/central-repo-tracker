@@ -12,6 +12,7 @@ import (
 // A device that enrolls and never checks in still shows its agent version,
 // and the devices page says it never connected instead of "0s ago".
 func TestEnrollRecordsVersionAndNeverConnected(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("a", proto.PrivacyPaths)
 
@@ -43,6 +44,7 @@ func TestEnrollRecordsVersionAndNeverConnected(t *testing.T) {
 // The heartbeat hands agents the user's forge namespaces (login, opted-in
 // orgs, under every host name), and the agent keeps them for discovery.
 func TestHeartbeatSendsOwners(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("a", proto.PrivacyPaths)
 	db := h.srv.DB

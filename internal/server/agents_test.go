@@ -10,6 +10,7 @@ import (
 )
 
 func TestAgentsPage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ff := newFakeForge(t)
 	d := h.device("laptop", proto.PrivacyMeta)

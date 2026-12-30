@@ -74,6 +74,7 @@ func (b *dualBoot) one(from string, dirty bool) *Checkout {
 }
 
 func TestSharedCopyNewestReportWins(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	wip := filepath.Join(b.app, "wip.txt")
 	fixtures.Write(t, wip, "work")
@@ -105,6 +106,7 @@ func TestSharedCopyNewestReportWins(t *testing.T) {
 // The state goes back to exactly what a system reported last, so that system
 // has no change of its own to send: the server has to ask.
 func TestSharedCopyBackToEarlierState(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	b.boot(b.linux)
 	b.one("linux", false)
@@ -120,6 +122,7 @@ func TestSharedCopyBackToEarlierState(t *testing.T) {
 }
 
 func TestSharedCopyDeletedOrUntracked(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	fixtures.Write(t, filepath.Join(b.app, "wip.txt"), "work")
 	b.boot(b.linux)
@@ -151,6 +154,7 @@ func TestSharedCopyDeletedOrUntracked(t *testing.T) {
 // Worktrees off the drive belong to one system each, but are listed under the
 // one shared copy.
 func TestSharedCopyWorktreesNest(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	fixtures.Git(t, b.app, "worktree", "add", "-q", "-b", "side", filepath.Join(t.TempDir(), "side"))
 	b.boot(b.linux)
@@ -172,6 +176,7 @@ func TestSharedCopyWorktreesNest(t *testing.T) {
 // A system that hasn't been booted for weeks isn't sitting on unfinished
 // work that the other one can see.
 func TestSharedCopyStaleDevice(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	b.boot(b.windows)
 	fixtures.Write(t, filepath.Join(b.app, "wip.txt"), "work")
@@ -199,6 +204,7 @@ func TestSharedCopyStaleDevice(t *testing.T) {
 // A drive that goes between two people: each keeps their own copy, and
 // neither's report stands in for the other's.
 func TestSharedDriveBetweenUsers(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	ann := b.addUser("ann", RoleMember)
 	b.srv.DB.Exec(`UPDATE devices SET user_id = ? WHERE name = 'windows'`, ann)
@@ -223,6 +229,7 @@ func TestSharedDriveBetweenUsers(t *testing.T) {
 // Other members see a dual boot's copy once too, as last reported, and not at
 // all once it's deleted from the drive.
 func TestSharedCopyInOrgView(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	bob := &User{ID: b.addUser("bob", RoleMember), Role: RoleMember, Team: true}
 	ann := b.addUser("ann", RoleMember)
@@ -269,6 +276,7 @@ func TestSharedCopyInOrgView(t *testing.T) {
 // A worktree only Windows can read, on a branch in the .git both share: what
 // Linux does to the branch shows on it, and what Windows does later wins.
 func TestSharedRepoRefreshesOtherSystemsWorktree(t *testing.T) {
+	// Not parallel: swaps the agent's shared-drive keys (SharedKeysForTest).
 	b := newDualBoot(t)
 	ctx := context.Background()
 	remote := filepath.Join(t.TempDir(), "remote.git")
@@ -351,6 +359,7 @@ func TestSharedRepoRefreshesOtherSystemsWorktree(t *testing.T) {
 // Branches are reported apart from the rest of a copy, so the system with the
 // newest report of the copy needn't have the newest of its branches.
 func TestSharedCopyNewestBranches(t *testing.T) {
+	t.Parallel()
 	row := func(dev string, observed, refsAt int64) *Checkout {
 		return &Checkout{DeviceID: dev, SharedKey: "k", Status: "live", ObservedAt: observed,
 			Refs: []proto.Branch{{Name: "from-" + dev}}, RefsAt: refsAt, refsFrom: dev}

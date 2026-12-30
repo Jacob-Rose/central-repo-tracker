@@ -12,6 +12,7 @@ import (
 )
 
 func TestPerRemoteStatus(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("laptop", proto.PrivacyMeta)
 	clone, _ := fixtures.WithUpstream(t, d.root, "proj")
@@ -70,6 +71,7 @@ func TestPerRemoteStatus(t *testing.T) {
 // from the device's remote-tracking refs, shows it on the repo page, and
 // raises remotes_diverged once they've disagreed past the grace period.
 func TestRemotesInSync(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	d := h.device("laptop", proto.PrivacyMeta)
@@ -154,6 +156,7 @@ func TestRemotesInSync(t *testing.T) {
 }
 
 func TestShortDur(t *testing.T) {
+	t.Parallel()
 	for d, want := range map[time.Duration]string{8 * time.Hour: "8h", 90 * time.Minute: "1h30m", 45 * time.Minute: "45m"} {
 		if got := shortDur(d); got != want {
 			t.Errorf("%v: %q", d, got)
@@ -173,6 +176,7 @@ func findRule(items []Item, rule string) *Item {
 // Diverged remotes, a lagging pull mirror, and a missing default branch, from
 // forge data alone.
 func TestBuildRemoteSyncForges(t *testing.T) {
+	t.Parallel()
 	ix := &remoteIndex{repos: []*forgeRef{
 		{id: 1, account: 1, host: "github.com", fullName: "me/p", norm: "github.com/me/p", defaultBranch: "main", repoID: 7, branchesAt: 1},
 		{id: 2, account: 2, host: "nas", fullName: "me/p", norm: "nas/me/p", repoID: 7, branchesAt: 1, mirror: true, mirrorInterval: 3600},
@@ -223,6 +227,7 @@ func TestBuildRemoteSyncForges(t *testing.T) {
 // A copy that holds the default branch under the old name (master on the NAS,
 // main on GitHub) is compared on that branch, not reported missing.
 func TestDefaultBranchUnderOtherName(t *testing.T) {
+	t.Parallel()
 	ix := &remoteIndex{repos: []*forgeRef{
 		{id: 1, host: "github.com", fullName: "me/p", norm: "github.com/me/p", defaultBranch: "main", repoID: 7, branchesAt: 1},
 		{id: 2, host: "nas", fullName: "me/p", norm: "nas/me/p", repoID: 7, branchesAt: 1},

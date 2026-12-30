@@ -1,9 +1,20 @@
 # Runs on GitHub Actions and on Gitea/Forgejo Actions.
 name: ci
 on:
+  # Branches are tested through their pull request; running on their pushes
+  # too would do everything twice.
   push:
+    branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+# Each job keeps its own Go cache, because they compile different things (race
+# instrumented, or six targets). setup-go's cache is shared by all jobs and
+# never refreshed until go.sum changes. Pull requests start from main's cache,
+# and save one only if there was none.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -12,26 +23,52 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: go-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
-      - run: go test -race ./...
+      # -count=1: the cache must only save compiling, never skip a test.
+      # checkptr (on with -race) is off for the SQLite library alone, where it
+      # took a third of the time; races are still detected everywhere.
+      - run: go test -race -count=1 -gcflags='modernc.org/...=-d=checkptr=0' ./...
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.cache.outputs.cache-matched-key == '')
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   cross-build:
     # The agent must build without cgo for every target we ship.
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: build ${{ matrix.target }}
-        run: |
-          export GOOS=${TARGET%/*} GOARCH=${TARGET#*/} CGO_ENABLED=0
-          go build -o /dev/null ./cmd/rt
-          go build -o /dev/null ./cmd/rtd
-        env:
-          TARGET: ${{ matrix.target }}
+          cache: false
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-cross-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: go-cross-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+      - run: make cross
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.cache.outputs.cache-matched-key == '')
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.cache.outputs.cache-primary-key }}

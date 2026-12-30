@@ -29,6 +29,7 @@ func fakeTailscaled(t *testing.T, body string) string {
 }
 
 func TestTailscaleHost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct{ name, body, want string }{
 		{"magicdns", `{"BackendState":"Running","Self":{"DNSName":"nas.tail1234.ts.net.","TailscaleIPs":["100.64.1.2","fd7a::1"]}}`, "nas.tail1234.ts.net"},
@@ -46,6 +47,7 @@ func TestTailscaleHost(t *testing.T) {
 }
 
 func TestEnrollServerURL(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := h.srv
 	sock := fakeTailscaled(t, `{"BackendState":"Running","Self":{"DNSName":"nas.tail1234.ts.net."}}`)

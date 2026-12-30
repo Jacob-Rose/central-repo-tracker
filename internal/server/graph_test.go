@@ -28,6 +28,7 @@ func lanes(g *Graph) map[string]int {
 }
 
 func TestLayoutGraph(t *testing.T) {
+	t.Parallel()
 	// a ← b ← d (merge of b and c) on one device; a ← c on another, which
 	// also has e on top of d. Joined by SHA.
 	one := []proto.GraphCommit{gc("d", 40, "b", "c"), gc("b", 20, "a"), gc("c", 30, "a"), gc("a", 10)}
@@ -68,6 +69,7 @@ func TestLayoutGraph(t *testing.T) {
 }
 
 func TestCapGraph(t *testing.T) {
+	t.Parallel()
 	big := make([]proto.GraphCommit, proto.MaxGraphCommits+10)
 	for i := range big {
 		big[i] = gc("a", int64(i))
@@ -84,6 +86,7 @@ func TestCapGraph(t *testing.T) {
 }
 
 func TestLayoutGraphWipAndUnpushed(t *testing.T) {
+	t.Parallel()
 	// origin has a; b and c are local. A copy has uncommitted work on b.
 	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil,
 		[]wipNode{{Head: strings.Repeat("b", 8), At: 40, Text: "Uncommitted: 2 modified"},
@@ -111,6 +114,7 @@ func TestLayoutGraphWipAndUnpushed(t *testing.T) {
 }
 
 func TestGraphRowTagAndTip(t *testing.T) {
+	t.Parallel()
 	r := GraphRow{Short: "abc1234", At: 1, Subject: "Fix it", Unpushed: true, Labels: []GraphLabel{
 		{Text: "claude/some-really-long-branch · laptop", Class: "current", Title: "checked out on laptop"},
 		{Text: "claude", Class: "agent", ActAt: 1}}}
@@ -133,6 +137,7 @@ func TestGraphRowTagAndTip(t *testing.T) {
 }
 
 func TestGraphHorizontalMirrorsVertical(t *testing.T) {
+	t.Parallel()
 	g := layoutGraph([][]proto.GraphCommit{{gc("c", 30, "b"), gc("b", 20, "a"), gc("a", 10)}}, nil, nil, nil, 100, graphOpts{})
 	// Newest on the right, oldest on the left, same lane on one row.
 	if !(g.Rows[0].HX > g.Rows[1].HX && g.Rows[1].HX > g.Rows[2].HX) || g.Rows[0].HY != g.Rows[2].HY {
@@ -146,6 +151,7 @@ func TestGraphHorizontalMirrorsVertical(t *testing.T) {
 // Squashed: straight runs fold into their newest commit; merges, splits and
 // labeled commits stay.
 func TestLayoutGraphSquash(t *testing.T) {
+	t.Parallel()
 	// h ─ g ─ f(merge) ─ e ─ d ─ b ─ a, with c2 ─ c1 branching off b into f.
 	cs := []proto.GraphCommit{gc("h", 90, "g"), gc("g", 80, "f"), gc("f", 70, "e", "2"), gc("e", 60, "d"),
 		gc("2", 55, "1"), gc("d", 50, "b"), gc("1", 45, "b"), gc("b", 20, "a"), gc("a", 10)}
@@ -198,6 +204,7 @@ func TestLayoutGraphSquash(t *testing.T) {
 }
 
 func TestGraphRowText(t *testing.T) {
+	t.Parallel()
 	r := GraphRow{Short: "abc1234", At: 1}
 	if r.Desc() != noDescription || !strings.Contains(r.Tip(), noDescription) {
 		t.Fatalf("no subject: %q / %q", r.Desc(), r.Tip())
@@ -215,6 +222,7 @@ func TestGraphRowText(t *testing.T) {
 // A squash-merged branch joins the commit it landed as, and the default
 // branch keeps the first lane.
 func TestLayoutGraphLandedMerge(t *testing.T) {
+	t.Parallel()
 	r := func(s string) string { return strings.Repeat(s, 8) }
 	// main: a ─ b ─ m ─ n. The branch 1 ─ 2 left a, was squashed as m, and
 	// went on to 3. "9" left b and isn't merged.

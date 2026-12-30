@@ -10,6 +10,7 @@ import (
 )
 
 func TestDailyBackup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	data := t.TempDir()
 	db2, err := OpenDB(data)

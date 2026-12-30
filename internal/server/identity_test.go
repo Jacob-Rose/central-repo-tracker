@@ -12,6 +12,7 @@ import (
 )
 
 func TestSameProjectAcrossHosts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 
@@ -44,6 +45,7 @@ func TestSameProjectAcrossHosts(t *testing.T) {
 // Splits made by hand in earlier versions still hold, even against a device
 // that has both remotes.
 func TestEarlierSplitHolds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := h.device("laptop", proto.PrivacyMeta)
 	b := h.device("desktop", proto.PrivacyMeta)
@@ -77,6 +79,7 @@ func TestEarlierSplitHolds(t *testing.T) {
 }
 
 func TestSameProjectByHistory(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := h.device("laptop", proto.PrivacyMeta)
 	b := h.device("nas", proto.PrivacyMeta)
@@ -125,6 +128,7 @@ func TestSameProjectByHistory(t *testing.T) {
 // GitHub paths are case-insensitive: two spellings of one URL are one repo,
 // even for checkouts that share no history.
 func TestRemoteURLCase(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := h.device("laptop", proto.PrivacyMeta)
 	b := h.device("desktop", proto.PrivacyMeta)
@@ -146,6 +150,7 @@ func TestRemoteURLCase(t *testing.T) {
 // shared commits, whatever their names. A name is never evidence: same-named
 // repos with unrelated commits, or an empty one, stay apart.
 func TestJoinForgeCopies(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	db := h.srv.DB
@@ -224,6 +229,7 @@ func TestJoinForgeCopies(t *testing.T) {
 
 // Joins v0.3.2 made because an empty copy had the same name are undone.
 func TestUndoNameJoins(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	db := h.srv.DB
