@@ -190,6 +190,7 @@ kernel event ─▶ path → checkout lookup (prefix trie over watched roots)
 |---|---|---|
 | Startup / resume-from-sleep / mount / network-change | Changes may have happened while the agent wasn't watching (e.g. BRIDGE was plugged into another computer) | One status per checkout, then back to idle |
 | `IN_Q_OVERFLOW` or watch-add failure | Events were lost | Rescan the affected checkouts once |
+| Clone, worktree or repo added, moved or removed | Which checkouts exist changed | Discovery, then watches and a status for the affected checkouts only |
 | Backstop scan | Paranoia against missed events | **Optional**, default every 12 h, only on AC power |
 | Polling | Network FS roots only | Scoped to those roots |
 | Heartbeat | Server liveness | A tiny network request every few minutes, piggybacked on uploads when possible. No disk scans |

@@ -43,19 +43,20 @@ type Daemon struct {
 	w         *fsnotify.Watcher
 	signalDir string // the CLI writes Store.ConfigChanged's file here
 
-	mu          sync.Mutex
-	byPath      map[string]*watched // worktree path → state
-	byKey       map[string]string   // checkout key → path
-	dirOwners   map[string][]string // watched dir → checkout paths affected
-	gitDirs     map[string]bool     // watched dirs that are git metadata
-	containers  map[string]Root     // non-repo dirs inside roots (new clones appear here)
-	offline     map[string]bool     // ancestor dirs watched for an unplugged root to return
-	pending     map[string]*pend
-	fullAt      time.Time // a debounced full rescan is due (new clone, new worktree…)
-	reload      bool      // the config changed: rebuild the collector at the next full scan
-	treeWatches int
-	budget      int
-	denied      map[string]bool // folders the last full scan couldn't read (warned once)
+	mu         sync.Mutex
+	byPath     map[string]*watched // worktree path → state
+	byKey      map[string]string   // checkout key → path
+	dirOwners  map[string][]string // watched dir → checkout paths affected
+	gitDirs    map[string]bool     // watched dirs that are git metadata
+	containers map[string]Root     // non-repo dirs inside roots (new clones appear here)
+	offline    map[string]bool     // ancestor dirs watched for an unplugged root to return
+	pending    map[string]*pend
+	fullAt     time.Time       // a debounced full rescan is due (new clone, new worktree…)
+	touched    map[string]bool // where the changes behind fullAt were (see rescanNear)
+	rescanAll  bool            // that rescan can't be limited to touched
+	reload     bool            // the config changed: rebuild the collector at the next full scan
+	budget     int
+	denied     map[string]bool // folders the last full scan couldn't read (warned once)
 
 	work  chan string // checkout paths to collect
 	flush chan struct{}
@@ -108,7 +109,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.byPath, d.byKey = map[string]*watched{}, map[string]string{}
 	d.dirOwners, d.gitDirs = map[string][]string{}, map[string]bool{}
 	d.containers, d.offline = map[string]Root{}, map[string]bool{}
-	d.pending = map[string]*pend{}
+	d.pending, d.touched = map[string]*pend{}, map[string]bool{}
 	d.work = make(chan string, 1024)
 	d.flush = make(chan struct{}, 1)
 	d.full = make(chan struct{}, 1)
@@ -150,14 +151,14 @@ func (d *Daemon) fullScan(ctx context.Context) error {
 	}
 	// Watches go up before anything is collected: a change is either in the
 	// snapshot or raises an event (at worst both: one extra collect).
-	rep, err := fullScanThen(ctx, d.St, d.collector(), true, func(rep *ScanReport) { d.rewatch(ctx, rep) })
+	rep, err := scanThen(ctx, d.St, d.collector(), true, func(rep *ScanReport) map[string]bool { d.rewatch(ctx, rep); return nil })
 	if err != nil {
 		return err
 	}
 	d.kickFlush()
 	d.reportDenied(rep.Discovery.Denied)
 	d.Log.Info("scan complete", "checkouts", len(rep.Found), "queued", rep.Queued,
-		"tree_watches", d.treeWatches, "budget", d.budget, "took", time.Since(start).Round(time.Millisecond))
+		"tree_watches", d.treeWatches(), "budget", d.budget, "took", time.Since(start).Round(time.Millisecond))
 	return nil
 }
 
@@ -206,7 +207,6 @@ func (d *Daemon) rewatch(ctx context.Context, rep *ScanReport) {
 	d.byPath, d.byKey = map[string]*watched{}, map[string]string{}
 	d.dirOwners, d.gitDirs = map[string][]string{}, map[string]bool{}
 	d.containers, d.offline = map[string]Root{}, map[string]bool{}
-	d.treeWatches = 0
 	d.mu.Unlock()
 
 	// Most recently active checkouts (as of their last snapshot) get
@@ -344,13 +344,7 @@ func (d *Daemon) watchCheckout(ctx context.Context, f Found, key string) {
 		dirsToWatch = append(dirsToWatch, p)
 		return true
 	})
-	d.mu.Lock()
-	ok := d.treeWatches+len(dirsToWatch) <= d.budget
-	if ok {
-		d.treeWatches += len(dirsToWatch)
-	}
-	d.mu.Unlock()
-	if !ok {
+	if d.treeWatches()+len(dirsToWatch) > d.budget {
 		d.Log.Info("watch budget reached; working-tree edits here are caught on the next git event or rescan", "path", f.Path)
 		return
 	}
@@ -502,6 +496,26 @@ func (d *Daemon) rescanSoon() {
 	d.startTicking()
 }
 
+// rescanNear is rescanSoon for a change in which checkouts exist (a clone, a
+// worktree added or removed), at these paths: checkouts elsewhere keep their
+// watches and aren't collected again.
+func (d *Daemon) rescanNear(paths ...string) {
+	d.mu.Lock()
+	for _, p := range paths {
+		d.touched[p] = true
+	}
+	d.mu.Unlock()
+	d.rescanSoon()
+}
+
+// rescanEverything is rescanSoon when any checkout may be affected.
+func (d *Daemon) rescanEverything() {
+	d.mu.Lock()
+	d.rescanAll = true
+	d.mu.Unlock()
+	d.rescanSoon()
+}
+
 func (d *Daemon) requestFull() {
 	select {
 	case d.full <- struct{}{}:
@@ -519,7 +533,7 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 			d.mu.Lock()
 			d.reload = true
 			d.mu.Unlock()
-			d.rescanSoon() // debounced: `rt add` may change several things at once
+			d.rescanEverything() // debounced: `rt add` may change several things at once
 		}
 		return
 	}
@@ -530,23 +544,28 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 	owners := append([]string(nil), d.dirOwners[dir]...)
 	isGit := d.gitDirs[dir]
 	selfOwners := d.dirOwners[name] // the event's path is itself a watched dir
+	if len(selfOwners) > 0 && (ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)) {
+		// Its watch went with it. Forget it, or a directory created there
+		// later (switching branches does that) would look watched already.
+		d.forgetTree(name)
+	}
 	d.mu.Unlock()
 
 	if isOffline && ev.Has(fsnotify.Create) {
-		d.rescanSoon() // a drive (or a parent of a root) appeared
+		d.rescanEverything() // a drive (or a parent of a root) appeared
 		return
 	}
 	if isContainer && (ev.Has(fsnotify.Create) || ev.Has(fsnotify.Rename) || ev.Has(fsnotify.Remove)) {
 		if fi, err := os.Stat(name); err != nil || fi.IsDir() {
 			// New clone, folder moved in or out of a root.
-			d.rescanSoon()
+			d.rescanNear(name)
 			return
 		}
 	}
 	if len(owners) == 0 {
 		if len(selfOwners) > 0 && (ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)) {
 			// A watched directory itself went away (e.g. a worktree deleted).
-			d.rescanSoon()
+			d.rescanNear(selfOwners...)
 		}
 		return
 	}
@@ -556,14 +575,18 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 			return
 		}
 		// worktrees/ changed: a worktree was added or removed.
-		if filepath.Base(dir) == "worktrees" || base == "worktrees" {
-			d.rescanSoon()
+		if base == "worktrees" { // the first one added or the last removed
+			d.rescanNear(owners...)
+			return
+		}
+		if filepath.Base(dir) == "worktrees" {
+			d.rescanNear(d.checkoutsOfGitDir(name)...)
 			return
 		}
 		// Metadata of a linked worktree we don't know yet: the last rescan
 		// ran while `git worktree add` was still writing it. Look again.
-		if filepath.Base(filepath.Dir(dir)) == "worktrees" && !d.knownGitDir(dir) {
-			d.rescanSoon()
+		if filepath.Base(filepath.Dir(dir)) == "worktrees" && len(d.checkoutsOfGitDir(dir)) == 0 {
+			d.rescanNear()
 			return
 		}
 		// New ref subdirectory (e.g. refs/heads/claude/): watch it too.
@@ -580,12 +603,22 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 		return
 	}
 
+	// A repository created where there was none, or in place of another: a
+	// nested one, or a checkout whose .git was replaced (dead watches).
+	if base == ".git" && ev.Has(fsnotify.Create) {
+		if owners[0] == dir {
+			d.rescanNear(dir)
+		} else {
+			d.rescanNear() // the new repository is all there is to see
+		}
+	}
+
 	// Working-tree event.
 	for _, o := range owners {
 		if ev.Has(fsnotify.Create) {
 			if fi, err := os.Lstat(name); err == nil && fi.IsDir() {
 				if hasGit(name) {
-					d.rescanSoon() // a nested repo appeared
+					d.rescanNear(name) // a nested repo appeared
 					continue
 				}
 				d.watchNewTreeDir(ctx, o, name)
@@ -599,15 +632,18 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 	}
 }
 
-func (d *Daemon) knownGitDir(dir string) bool {
+// checkoutsOfGitDir is the watched checkouts whose own git dir this is: one,
+// or none when it isn't known (yet).
+func (d *Daemon) checkoutsOfGitDir(dir string) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, w := range d.byPath {
+	var ps []string
+	for p, w := range d.byPath {
 		if filepath.Clean(w.dirs.GitDir) == filepath.Clean(dir) {
-			return true
+			ps = append(ps, p)
 		}
 	}
-	return false
+	return ps
 }
 
 // affected decides which checkouts a git-metadata event touches. Ref changes
@@ -656,13 +692,7 @@ func (d *Daemon) watchNewTreeDir(ctx context.Context, owner, dir string) {
 		if p != dir && (treeSkip[filepath.Base(p)] || hasGit(p)) {
 			return false
 		}
-		d.mu.Lock()
-		over := d.treeWatches >= d.budget
-		if !over {
-			d.treeWatches++
-		}
-		d.mu.Unlock()
-		if over {
+		if d.treeWatches() >= d.budget {
 			return false
 		}
 		d.addWatch(p, owner, false)
@@ -696,9 +726,15 @@ func (d *Daemon) firePending(ctx context.Context) {
 		paths []string
 	}
 	d.mu.Lock()
+	var near map[string]bool // a rescan limited to these is due
 	if !d.fullAt.IsZero() && now.Sub(d.fullAt) >= d.Quiet {
 		d.fullAt = time.Time{}
-		d.requestFull()
+		if d.rescanAll || d.watchesShort() {
+			d.requestFull()
+		} else {
+			near = d.touched
+		}
+		d.rescanAll, d.touched = false, map[string]bool{}
 	}
 	for path, p := range d.pending {
 		if now.Sub(p.last) < d.Quiet && now.Sub(p.first) < d.MaxWait {
@@ -719,6 +755,11 @@ func (d *Daemon) firePending(ctx context.Context) {
 		}{path, ps})
 	}
 	d.mu.Unlock()
+	if near != nil {
+		if err := d.scanNear(ctx, near); err != nil && ctx.Err() == nil {
+			d.Log.Error("rescan", "err", err)
+		}
+	}
 
 	// Working-tree-only changes: skip the status run if every touched path is
 	// gitignored (build output, logs, editor swap files in ignored dirs…).
@@ -757,7 +798,7 @@ func (d *Daemon) collectOne(ctx context.Context, path string) {
 		return
 	}
 	if _, err := os.Stat(path); err != nil {
-		d.rescanSoon() // checkout vanished
+		d.rescanNear(path) // checkout vanished
 		return
 	}
 	res, err := d.collector().Collect(ctx, w.f)

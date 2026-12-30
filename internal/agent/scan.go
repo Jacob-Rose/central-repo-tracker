@@ -30,14 +30,15 @@ type ScanReport struct {
 // FullScan discovers every checkout, collects all of them, queues changed
 // snapshots, refs and tombstones, and returns what it saw.
 func FullScan(ctx context.Context, st *Store, c *Collector, enqueue bool) (*ScanReport, error) {
-	return fullScanThen(ctx, st, c, enqueue, nil)
+	return scanThen(ctx, st, c, enqueue, nil)
 }
 
-// fullScanThen is FullScan, calling discovered (if set) once the checkouts
+// scanThen is FullScan, calling discovered (if set) once the checkouts
 // are found and before any is collected. The daemon sets up its watches
 // there, so a change is either in the snapshot or raises an event: none can
-// land between a checkout's collect and its watch.
-func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, discovered func(*ScanReport)) (*ScanReport, error) {
+// land between a checkout's collect and its watch. discovered returns the
+// paths to collect; nil collects every checkout.
+func scanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, discovered func(*ScanReport) map[string]bool) (*ScanReport, error) {
 	roots, err := st.Roots()
 	if err != nil {
 		return nil, err
@@ -45,13 +46,17 @@ func fullScanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, di
 	d := Discover(ctx, roots, st.Owners())
 
 	rep := &ScanReport{Discovery: d, Found: d.Checkouts}
+	var only map[string]bool
 	if discovered != nil {
-		discovered(rep)
+		only = discovered(rep)
 	}
 
 	// Mains first so linked worktrees can resolve their parent key.
 	var mains, linked []Found
 	for _, f := range d.Checkouts {
+		if only != nil && !only[f.Path] {
+			continue
+		}
 		if f.Kind == proto.KindLinkedWorktree {
 			linked = append(linked, f)
 		} else {
