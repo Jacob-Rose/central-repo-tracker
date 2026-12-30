@@ -41,6 +41,7 @@ type Collector struct {
 	// walk is the costliest part of a collection and only changes with HEAD.
 	history map[string]historyAt
 	bases   map[string]baseCache // branch points by checkout key
+	indexes *indexCopies         // set by the daemon; nil = always read the repo's own index
 }
 
 type historyAt struct {
@@ -198,7 +199,7 @@ func (c *Collector) fill(ctx context.Context, f Found, row *CheckoutRow, snap *p
 	if err != nil {
 		return err
 	}
-	st, err := gitx.GetStatus(ctx, f.Path)
+	st, err := c.indexes.status(ctx, f.Path, dirs.GitDir)
 	if err != nil {
 		return err
 	}

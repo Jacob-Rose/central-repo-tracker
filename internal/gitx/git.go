@@ -24,20 +24,25 @@ var GitBinary = "git"
 
 // Run executes git in dir and returns stdout. Stderr is folded into the error.
 func Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return run(ctx, dir, []string{"GIT_OPTIONAL_LOCKS=0"}, []string{"--no-optional-locks"}, args...)
+}
+
+// run is Run with the given environment and git options (those before the
+// subcommand) in place of the ones that turn optional locks off.
+func run(ctx context.Context, dir string, env, opts []string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
 	defer cancel()
-	full := []string{"--no-optional-locks", "-c", "core.quotepath=off", "-c", "color.ui=never"}
+	full := []string{"-c", "core.quotepath=off", "-c", "color.ui=never"}
 	if runtime.GOOS == "windows" {
 		// Windows has no executable bit. A repo cloned on Linux (dual boot,
 		// shared drive) says core.fileMode=true, which would report every
 		// executable file as modified.
 		full = append(full, "-c", "core.fileMode=false")
 	}
-	full = append(full, args...)
+	full = append(append(full, opts...), args...)
 	cmd := exec.CommandContext(ctx, GitBinary, full...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
-		"GIT_OPTIONAL_LOCKS=0",
+	cmd.Env = append(append(os.Environ(), env...),
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
 		"GIT_PAGER=cat",

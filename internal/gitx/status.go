@@ -55,8 +55,25 @@ func (e Entry) Untracked() bool  { return e.Kind == EntryUntracked }
 
 // GetStatus runs status in a worktree.
 func GetStatus(ctx context.Context, dir string) (*Status, error) {
-	out, err := Run(ctx, dir, "status", "--porcelain=v2", "-z", "--branch", "--show-stash",
-		"--untracked-files=all", "--ignore-submodules=dirty")
+	out, err := Run(ctx, dir, statusArgs...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStatus(out)
+}
+
+var statusArgs = []string{"status", "--porcelain=v2", "-z", "--branch", "--show-stash",
+	"--untracked-files=all", "--ignore-submodules=dirty"}
+
+// GetStatusVia is GetStatus reading (and refreshing) index, a private copy of
+// the worktree's index, in its place. The repository isn't written to: the
+// only lock git takes here is on the copy.
+func GetStatusVia(ctx context.Context, dir, index string) (*Status, error) {
+	opts := []string{
+		"-c", "core.splitIndex=false", // would put its shared half in the git dir
+		"-c", "core.hooksPath=" + index + ".nohooks", // no post-index-change for the copy
+	}
+	out, err := run(ctx, dir, []string{"GIT_OPTIONAL_LOCKS=1", "GIT_INDEX_FILE=" + index}, opts, statusArgs...)
 	if err != nil {
 		return nil, err
 	}
