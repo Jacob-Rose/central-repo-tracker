@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// notifyGrace is how long a notification may still take once the server is
+// stopping. Its items are already stored as seen, so it is never sent again.
+const notifyGrace = 2 * time.Second
+
 var sevRank = map[string]int{"info": 0, "warn": 1, "alert": 2}
 
 // notify pushes newly opened attention items to each user who set up ntfy:
@@ -87,10 +91,10 @@ func (s *Server) push(ctx context.Context, url, minSev, page string, items []Ite
 	}
 	click := s.setting(ctx, "public_url")
 	done := s.jobs.start("attention_notify")
-	go func() {
+	s.life.run(ctx, "notification", notifyGrace, func(ctx context.Context) {
 		var jobErr error
 		defer func() { done(jobErr, time.Time{}) }()
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
 		if err != nil {
@@ -118,5 +122,5 @@ func (s *Server) push(ctx context.Context, url, minSev, page string, items []Ite
 			jobErr = fmt.Errorf("ntfy: HTTP %d", resp.StatusCode)
 			s.Log.Warn("ntfy", "status", resp.StatusCode)
 		}
-	}()
+	})
 }

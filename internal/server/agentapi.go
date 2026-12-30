@@ -344,12 +344,15 @@ func (s *Server) userOwners(ctx context.Context) ([]string, error) {
 }
 
 // handleEvents long-polls for rescan hints. Doubles as a liveness signal.
+// When the server stops, the poll ends like one that timed out.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
 	wait = min(max(wait, 1), 120)
 	dev := deviceID(r)
 	_, _ = s.DB.ExecContext(r.Context(), `UPDATE devices SET last_seen = ? WHERE id = ?`, time.Now().Unix(), dev)
-	h := s.Hub.WaitHint(r.Context(), dev, time.Duration(wait)*time.Second)
+	ctx, cancel := s.life.bind(r.Context(), 0)
+	defer cancel()
+	h := s.Hub.WaitHint(ctx, dev, time.Duration(wait)*time.Second)
 	if h == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return

@@ -19,11 +19,18 @@ type ForgeRepo struct {
 func hintAll() proto.Hint { return proto.Hint{All: true} }
 
 func (s *Server) background(ctx context.Context) {
-	s.dailyBackup(ctx)
-	s.undoNameJoins(ctx)
-	s.pollForges(ctx)
-	s.runCompares(ctx) // also joins forge copies; a replayed database gets it at once
-	s.runRules(ctx)
+	for _, job := range []func(context.Context){
+		s.dailyBackup,
+		s.undoNameJoins,
+		s.pollForges,
+		s.runCompares, // also joins forge copies; a replayed database gets it at once
+		s.runRules,
+	} {
+		if ctx.Err() != nil {
+			return
+		}
+		job(ctx)
+	}
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
@@ -49,6 +56,9 @@ func (s *Server) background(ctx context.Context) {
 			}
 		}
 		s.runCompares(ctx)
+		if ctx.Err() != nil {
+			return
+		}
 		s.runRules(ctx)
 	}
 }
