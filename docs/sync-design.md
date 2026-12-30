@@ -211,6 +211,11 @@ tracker **never takes `index.lock`** and can't collide with you or an agent runn
 at the same moment. Each command also has a timeout (30 s), and a failure becomes an
 `error` state instead of a crash.
 
+The one exception never touches the repo either. In a fresh clone or worktree, git reads
+every file on each `status` until something writes the refreshed index back, which the
+agent won't do. So after a slow `status` the daemon copies the index into its own state
+folder and lets git refresh *that* (`GIT_INDEX_FILE`), until the real index changes.
+
 **Once per worktree:**
 ```sh
 git status --porcelain=v2 -z --branch --show-stash --untracked-files=all

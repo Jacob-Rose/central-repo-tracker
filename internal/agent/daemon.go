@@ -92,6 +92,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			return err
 		}
 	}
+	d.coll.indexes = newIndexCopies(filepath.Join(d.St.dir, "index-copies"))
 	d.client, err = ClientFromStore(d.St)
 	if err != nil && !errors.Is(err, ErrNotEnrolled) {
 		return err
@@ -252,6 +253,7 @@ func (d *Daemon) reloadConfig() error {
 	}
 	// Keep what isn't configuration (tests inject these).
 	c.Resolve, c.Now, c.LocalView = old.Resolve, old.Now, old.LocalView
+	c.indexes = old.indexes
 	d.mu.Lock()
 	d.coll = c
 	d.mu.Unlock()
