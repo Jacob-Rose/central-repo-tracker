@@ -27,6 +27,8 @@ type Daemon struct {
 	St  *Store
 	Log *slog.Logger
 
+	now func() time.Time // tests: the clock sleep is noticed by; nil = time.Now
+
 	// Tunables (tests shorten them).
 	Quiet          time.Duration // debounce: wait for this much quiet…
 	MaxWait        time.Duration // …but never longer than this
@@ -841,7 +843,7 @@ func (d *Daemon) syncLoop(ctx context.Context) {
 	rec := time.NewTicker(d.ReconcileEvery)
 	defer rec.Stop()
 	backoff := time.Duration(0)
-	lastBeat := time.Now()
+	lastBeat := d.wall()
 	retry := (<-chan time.Time)(nil)
 
 	doFlush := func() {
@@ -884,9 +886,12 @@ func (d *Daemon) syncLoop(ctx context.Context) {
 			doFlush()
 		case <-rec.C:
 			reconcile()
-		case now := <-hb.C:
+		case <-hb.C:
 			// A big gap between ticks means the machine slept: things may have
 			// changed without events (e.g. a drive was swapped). Rescan.
+			// By the wall clock: the monotonic one, which the tick's own time
+			// is compared by, stands still during sleep on Linux and macOS.
+			now := d.wall()
 			if now.Sub(lastBeat) > 3*d.HeartbeatEvery {
 				d.Log.Info("resumed from sleep; rescanning")
 				d.requestFull()
@@ -895,6 +900,15 @@ func (d *Daemon) syncLoop(ctx context.Context) {
 			d.heartbeat(ctx)
 		}
 	}
+}
+
+// wall is the current time without Go's monotonic reading, so that Sub counts
+// time spent asleep.
+func (d *Daemon) wall() time.Time {
+	if d.now != nil {
+		return d.now().Round(0)
+	}
+	return time.Now().Round(0)
 }
 
 func (d *Daemon) heartbeat(ctx context.Context) {
