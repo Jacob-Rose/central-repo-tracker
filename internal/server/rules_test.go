@@ -30,6 +30,7 @@ func openItems(t *testing.T, h *harness) map[string]string {
 }
 
 func TestRules(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("laptop", proto.PrivacyMeta)
 	ctx := context.Background()
@@ -109,6 +110,7 @@ func TestRules(t *testing.T) {
 // A worktree pruned after its branch landed isn't "disappeared with work",
 // even if the last snapshot the server got was dirty; one thrown away is.
 func TestDeletedWorktreeWhoseBranchLanded(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("laptop", proto.PrivacyMeta)
 	main := fixtures.Clean(t, d.root, "app")

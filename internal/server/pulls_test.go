@@ -75,6 +75,7 @@ func section(page, title string) string {
 }
 
 func TestPullsPage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	f := newPullForge(t)
 	ctx := context.Background()
@@ -171,6 +172,7 @@ func TestPullsPage(t *testing.T) {
 // Personal: your own repos, and what involves you. Organization: also what
 // the org-wide account lists. Someone else's account: never.
 func TestPullsViews(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	alice, bob := h.addUser("alice", RoleMember), h.addUser("bob", RoleMember)
 	add := func(owner any, login string, repo int, pulls ...[3]string) {
@@ -229,6 +231,7 @@ func TestPullsViews(t *testing.T) {
 
 // Merged ones are read once, and again after a push.
 func TestMergesSync(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	f := newPullForge(t)
 	p := pullOf(4, "Done", "x", "topic", 1)
@@ -254,6 +257,7 @@ func TestMergesSync(t *testing.T) {
 }
 
 func TestPullWebhook(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	f := newPullForge(t)
 	acc := h.addForge(t, "github", f.ts.URL, "gh-token")

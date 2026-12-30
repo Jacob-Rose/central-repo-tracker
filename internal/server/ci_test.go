@@ -9,6 +9,7 @@ import (
 )
 
 func TestCIReports(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	post := func(tok, body string) int {

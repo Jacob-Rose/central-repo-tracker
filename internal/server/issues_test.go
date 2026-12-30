@@ -57,6 +57,7 @@ func issueOf(n int, title, author, label string, assignees ...string) map[string
 }
 
 func TestIssuesPage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	f := newIssueForge(t)
 	f.issues = []map[string]any{issueOf(1, "Mine to fix", "other", "bug", "ME"), issueOf(2, "I found this", "Me", "idea"),
@@ -124,6 +125,7 @@ func TestIssuesPage(t *testing.T) {
 
 // The same people see issues as see pull requests.
 func TestIssuesViews(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	alice, bob := h.addUser("alice", RoleMember), h.addUser("bob", RoleMember)
 	for i, a := range []struct {
@@ -190,6 +192,7 @@ func TestIssuesViews(t *testing.T) {
 }
 
 func TestIssueWebhook(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	f := newIssueForge(t)
 	acc := h.addForge(t, "gitea", f.ts.URL, "tok")

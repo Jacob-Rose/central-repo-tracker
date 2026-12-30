@@ -19,17 +19,20 @@ func commits(name string, from, n int) []string {
 func TestHistoryOutOfDateCopyMatches(t *testing.T) {
 	// Over many histories, so the sampling's luck averages out.
 	for _, behind := range []int{0, 1, 7, 50, 400, 3000, 9900} {
-		miss := 0
-		for s := range 40 {
-			full := commits(fmt.Sprint("p", s), 0, 12000)
-			fresh, stale := SummarizeHistory(full), SummarizeHistory(full[behind:])
-			if !stale.SameProject(fresh) || !fresh.SameProject(stale) || behind < 50 && !fresh.Candidate(stale) {
-				miss++
+		t.Run(fmt.Sprint(behind), func(t *testing.T) {
+			t.Parallel()
+			miss := 0
+			for s := range 40 {
+				full := commits(fmt.Sprint("p", s), 0, 12000)
+				fresh, stale := SummarizeHistory(full), SummarizeHistory(full[behind:])
+				if !stale.SameProject(fresh) || !fresh.SameProject(stale) || behind < 50 && !fresh.Candidate(stale) {
+					miss++
+				}
 			}
-		}
-		if miss > 1 {
-			t.Errorf("copies %d commits behind: %d/40 not matched", behind, miss)
-		}
+			if miss > 1 {
+				t.Errorf("copies %d commits behind: %d/40 not matched", behind, miss)
+			}
+		})
 	}
 	// The stale copy also has a few unpushed commits of its own.
 	full := commits("q", 0, 600)

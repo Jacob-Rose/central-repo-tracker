@@ -15,6 +15,7 @@ import (
 )
 
 func TestSortRepos(t *testing.T) {
+	t.Parallel()
 	co := func(act, committed int64) *Checkout {
 		return &Checkout{LastAct: act, Refs: []proto.Branch{{Name: "main", CommittedAt: committed}}}
 	}
@@ -46,6 +47,7 @@ func TestSortRepos(t *testing.T) {
 }
 
 func TestArchiveRepo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("laptop", proto.PrivacyMeta)
 	ctx := context.Background()
@@ -113,6 +115,7 @@ func TestArchiveRepo(t *testing.T) {
 }
 
 func TestDashboardSortRemembered(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("laptop", proto.PrivacyMeta)
 	fixtures.Clean(t, d.root, "zulu")
@@ -134,6 +137,7 @@ func TestDashboardSortRemembered(t *testing.T) {
 // The archive migration archives, once, projects that every forge has
 // archived and no device holds; later forge changes leave the status alone.
 func TestArchiveMigrationFromForges(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	db := h.srv.DB

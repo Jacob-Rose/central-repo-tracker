@@ -163,6 +163,7 @@ func routes(t *testing.T, method string) []string {
 // No page or API answer a member (or their token) gets says anything about
 // another member beyond what the People section is meant to show.
 func TestMembersSeeOnlyTheirOwn(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	ids := func(q string) []string {
 		var out []string
@@ -295,6 +296,7 @@ func TestMembersSeeOnlyTheirOwn(t *testing.T) {
 
 // A member can't change anything of anyone else's through any POST route.
 func TestMembersChangeOnlyTheirOwn(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	web := tm.loginAs("alice", memberPW)
 	theirs := map[string][]string{}
@@ -383,6 +385,7 @@ func TestMembersChangeOnlyTheirOwn(t *testing.T) {
 // A repo is personal or the organization's, and each person's own choice about
 // their copies wins.
 func TestSharingPerRepo(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	admin, alice, bob := tm.loginAs("admin", "pw"), tm.loginAs("alice", memberPW), tm.loginAs("bob", memberPW)
 	id := itoa(tm.repoOf(t, "shared"))
@@ -445,6 +448,7 @@ func TestSharingPerRepo(t *testing.T) {
 
 // Two repos that turn out to be one don't show anyone more than before.
 func TestMergeKeepsSharingOff(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	ctx := context.Background()
 	shared, solo := tm.repoOf(t, "shared"), tm.repoOf(t, "bob-solo")
@@ -478,6 +482,7 @@ func TestMergeKeepsSharingOff(t *testing.T) {
 // "Show people in org" switches every page between one's own work and
 // everyone's, for admins too, and takes nothing away but the view.
 func TestOrgViewCheckbox(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	carol := tm.addUser("carol", RoleMember) // no devices
 	tm.srv.DB.Exec(`UPDATE users SET org_view = 0`)
@@ -545,6 +550,7 @@ func TestOrgViewCheckbox(t *testing.T) {
 
 // People shows every state a copy can be in, without file names or paths.
 func TestPeopleStatuses(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	var state string
 	const where = ` WHERE branch = 'alice-feature'`
@@ -593,6 +599,7 @@ func TestPeopleStatuses(t *testing.T) {
 }
 
 func TestNotificationsGoToTheirOwner(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	got := make(chan string, 20)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -634,6 +641,7 @@ func TestNotificationsGoToTheirOwner(t *testing.T) {
 var preRE = regexp.MustCompile(`<pre class="copy">([^<]+)</pre>`)
 
 func TestUserLifecycle(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := h.loginAs("admin", "pw")
 	path := func(body string) string {
@@ -767,6 +775,7 @@ func TestUserLifecycle(t *testing.T) {
 }
 
 func TestLastAdminAndConfirm(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := h.loginAs("admin", "pw")
 	if _, b := h.post(admin, "/admin/users/1/role", url.Values{"role": {"member"}}); !strings.Contains(b, "your own account") {
@@ -806,6 +815,7 @@ func TestLastAdminAndConfirm(t *testing.T) {
 }
 
 func TestLoginThrottle(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.addUser("erin", RoleMember)
 	req := httptest.NewRequest("POST", "/login", nil)
@@ -830,6 +840,7 @@ func TestLoginThrottle(t *testing.T) {
 
 // Upgrading a server from before accounts: everything becomes the admin's.
 func TestUpgradeToAccounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := OpenDB(t.TempDir())
 	if err != nil {
@@ -909,6 +920,7 @@ func (s *Server) checkLoginForTest(name, pw string) (*User, time.Duration, error
 }
 
 func TestLinkSecretsStayOutOfLogs(t *testing.T) {
+	t.Parallel()
 	for p, want := range map[string]string{"/setup/abc": "/setup/…", "/reset/abc": "/reset/…", "/repos/x": "/repos/x"} {
 		if got := loggedPath(p); got != want {
 			t.Errorf("%s logged as %s", p, got)
@@ -917,6 +929,7 @@ func TestLinkSecretsStayOutOfLogs(t *testing.T) {
 }
 
 func TestPeopleBranchPoints(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	uids := map[string]int64{"ann": h.addUser("ann", RoleMember), "ben": h.addUser("ben", RoleMember)}
 	root := t.TempDir()
@@ -966,6 +979,7 @@ func TestPeopleBranchPoints(t *testing.T) {
 // In the organization view, a repo's graph and the agents page have the
 // agents of everyone who shares, without paths or commit messages.
 func TestOrgAgentsAndGraph(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	now := time.Now().Unix()
 	const agent = `json_set(state, '$.agent', json('{"tool":"claude","confidence":"high","source":"marker","session_id":"sess-1"}'))`
@@ -1016,6 +1030,7 @@ func TestOrgAgentsAndGraph(t *testing.T) {
 }
 
 func TestRequestToShareRepo(t *testing.T) {
+	t.Parallel()
 	tm := newTeam(t)
 	admin, alice, bob := tm.loginAs("admin", "pw"), tm.loginAs("alice", memberPW), tm.loginAs("bob", memberPW)
 	ask := func(c *http.Client, path string, v url.Values, want int) {
@@ -1067,6 +1082,7 @@ func TestRequestToShareRepo(t *testing.T) {
 }
 
 func TestRenameUser(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.loginAs("admin", "pw")
 	if p := h.get(&http.Client{}, "/login"); !strings.Contains(p, `value="admin"`) {
@@ -1116,6 +1132,7 @@ func TestRenameUser(t *testing.T) {
 
 // The first admin can be named at setup.
 func TestAdminNameFromEnvironment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	h.srv.DB.Exec(`UPDATE users SET password_hash = ''`)

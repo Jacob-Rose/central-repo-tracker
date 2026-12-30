@@ -29,7 +29,6 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	fixtures.Isolate(t)
 	db, err := OpenDB(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +144,7 @@ func (h *harness) get(c *http.Client, path string) string {
 }
 
 func TestEndToEnd(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	laptop := h.device("laptop", proto.PrivacyPaths)
 	desk := h.device("desk", proto.PrivacyMeta)
@@ -294,6 +294,7 @@ func TestEndToEnd(t *testing.T) {
 }
 
 func TestHintLongPoll(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	d := h.device("x", proto.PrivacyMeta)
 	go func() {
@@ -322,6 +323,7 @@ func (h *harness) repoOf(t *testing.T, checkout string) int64 {
 // /version reports the newest database migration, so a deploy can be checked
 // without logging in.
 func TestVersionReportsMigration(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	names, _ := fs.Glob(migrationsFS, "migrations/*.sql")
 	slices.Sort(names)
