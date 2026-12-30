@@ -5,6 +5,6 @@
   <label>Username <input name="username" value="{{.Data.Username}}" required autocomplete="username" autocapitalize="none" spellcheck="false"{{if not .Data.Username}} autofocus{{end}}></label>
   <label>Password <input type="password" name="password" required autocomplete="current-password"{{if .Data.Username}} autofocus{{end}}></label>
   <input type="hidden" name="next" value="{{.Data.Next}}">
-  <button>Sign in</button>
+  <button class="primary">Sign in</button>
 </form>
 {{end}}

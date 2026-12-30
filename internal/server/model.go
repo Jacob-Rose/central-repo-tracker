@@ -761,32 +761,4 @@ func (s *Server) repoByID(ctx context.Context, id int64) (*Repo, error) {
 	return r, nil
 }
 
-type Event struct {
-	At      int64
-	Device  string
-	Name    string
-	Summary string
-}
-
-func (s *Server) repoEvents(ctx context.Context, repoID int64, limit int) ([]Event, error) {
-	own, args := scope(ctx, ownDevice)
-	args = append([]any{labelViewer(ctx), repoID}, append(args, limit)...)
-	rows, err := s.DB.QueryContext(ctx, `SELECT e.at, `+deviceLabelSQL+`, c.name, e.summary FROM checkout_events e
-		JOIN checkouts c ON c.id = e.checkout_id JOIN devices d ON d.id = c.device_id LEFT JOIN users u ON u.id = d.user_id
-		WHERE c.repo_id = ?`+own+` ORDER BY e.at DESC, e.id DESC LIMIT ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ev []Event
-	for rows.Next() {
-		var e Event
-		if err := rows.Scan(&e.At, &e.Device, &e.Name, &e.Summary); err != nil {
-			return nil, err
-		}
-		ev = append(ev, e)
-	}
-	return ev, rows.Err()
-}
-
 func itoa(n int64) string { return fmt.Sprintf("%d", n) }

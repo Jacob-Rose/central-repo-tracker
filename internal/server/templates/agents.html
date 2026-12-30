@@ -1,13 +1,15 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Agent work</h1>
-<p class="small muted">Checkouts and worktrees a coding agent is working in, detected from worktree paths, branch names
+<div class="head"><h1>Agent work</h1>
+  <details class="help" data-key="help-agents"><summary aria-label="About agent work">?</summary><p>Checkouts and worktrees a coding agent is working in, detected from worktree paths, branch names
   (<code>claude/…</code>, <code>codex/…</code>), commit trailers, and the optional git hooks (<code>rt hooks install</code>).
-  Tag one by hand with <code>rt mark &lt;tool&gt;</code>.</p>
-{{if .Tools}}<p>{{range $t, $n := .Tools}}<span class="tag agent">{{$t}} {{$n}}</span> {{end}}</p>{{end}}
+  Tag one by hand with <code>rt mark &lt;tool&gt;</code>.</p></details>
+  {{if .Tools}}<span class="end">{{range $t, $n := .Tools}}<span class="tag agent">{{$t}} {{$n}}</span> {{end}}</span>{{end}}
+</div>
 {{if .Graphs}}
-<h2>At work now <span class="muted">{{len .Graphs}} repo{{if ne (len .Graphs) 1}}s{{end}}</span></h2>
-<p class="small muted">The newest commits of each repo with an agent active in the last 2 hours{{if $.User.Personal}}, yours only: tick <strong>Show people in org</strong> for everyone's{{end}}. Dashed points are uncommitted changes, hollow ones are on no remote yet. Hover or tap a point for details.</p>
+<div class="head"><h2>At work now <span class="muted">{{len .Graphs}} repo{{if ne (len .Graphs) 1}}s{{end}}</span></h2>
+  <details class="help" data-key="help-atwork"><summary aria-label="About these graphs">?</summary><p>The newest commits of each repo with an agent active in the last 2 hours{{if $.User.Personal}}, yours only: tick <strong>Show people in org</strong> for everyone's{{end}}. Dashed points are uncommitted changes, hollow ones are on no remote yet. Hover or tap a point for details.</p></details>
+</div>
 {{range .Graphs}}
 <div class="card graph-card graph-mini" data-active-for="{{activeFor}}">
   <div class="graph-head"><h2><a href="/repos/{{.RepoSlug}}">{{.RepoName}}</a></h2></div>
@@ -21,10 +23,10 @@
 {{with .MoreGraphs}}<p class="small muted">{{.}} more repo{{if ne . 1}}s{{end}} with active agents, listed below.</p>{{end}}
 {{end}}
 {{if not (or .Total .ForgeOnly)}}<div class="card empty"><h2>No agent work found</h2><p class="muted">Nothing on any device looks like it was made by a coding agent.</p></div>{{end}}
-{{template "agentgroup" (list "Needs you" "Uncommitted, unpushed, or the worktree is gone with work in it." .NeedsYou)}}
-{{template "agentgroup" (list "Working now" "Activity in the last 2 hours." .Active)}}
-{{template "agentgroup" (list "Idle" "" .Idle)}}
-{{template "agentgroup" (list "Finished" "Clean worktrees: everything is committed and pushed, safe to remove (git worktree remove)." .Done)}}
+{{template "agentgroup" (list "Needs you" "Uncommitted, unpushed, or the worktree is gone with work in it." .NeedsYou true)}}
+{{template "agentgroup" (list "Working now" "Activity in the last 2 hours." .Active true)}}
+{{template "agentgroup" (list "Idle" "" .Idle false)}}
+{{template "agentgroup" (list "Finished" "Clean worktrees: everything is committed and pushed, safe to remove (git worktree remove)." .Done false)}}
 {{if .ForgeOnly}}
 <h2>Only on a forge <span class="muted">{{len .ForgeOnly}}</span></h2>
 <p class="small muted">Agent branches pushed to a forge that no device has checked out (cloud agents, PR bots).</p>
@@ -43,7 +45,8 @@
 
 {{define "agentgroup"}}{{$title := index . 0}}{{$help := index . 1}}{{$rows := index . 2}}
 {{if $rows}}
-<h2>{{$title}} <span class="muted">{{len $rows}}</span></h2>
+<details class="fold plain-fold" data-key="{{$title}}"{{if index . 3}} open{{end}}>
+<summary><h2>{{$title}} <span class="muted">{{len $rows}}</span></h2></summary>
 {{if $help}}<p class="small muted">{{$help}}</p>{{end}}
 {{range $rows}}
 <div class="agent-row">
@@ -55,5 +58,6 @@
   </div>{{else}}{{template "checkout" .Checkout}}{{end}}
 </div>
 {{end}}
+</details>
 {{end}}
 {{end}}

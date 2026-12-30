@@ -8,33 +8,37 @@
 </li>
 {{end}}
 
+{{/* A copy: one line with its state, opening to the details. Its worktrees follow. */}}
 {{define "checkout"}}
 <div class="co sev-{{.Severity.Class}}">
-  <div class="co-head">
-    <strong>{{.DeviceName}}</strong>
-    {{with .SharedWith}}<span class="tag" title="The same folder on a drive these devices share. Showing the newest report.">shared with {{range $i, $d := .}}{{if $i}}, {{end}}{{$d.Name}}{{end}}</span>{{end}}
-    <code class="path">{{.Path}}</code>
-    {{if .AgentTool}}<span class="tag agent">{{.AgentTool}}</span>{{end}}
-    {{if eq .Kind "linked-worktree"}}<span class="tag">worktree{{with .Snap.Worktree}}{{if .Name}} {{.Name}}{{end}}{{end}}</span>{{end}}
-  </div>
-  <div class="co-line">
-    <span class="br">{{if .Snap.Head.Detached}}detached @ {{short .Snap.Head.OID}}{{else if .Snap.Head.Unborn}}{{.Branch}} (no commits){{else}}{{.Branch}} @ {{short .Snap.Head.OID}}{{end}}</span>
-    {{with .Snap.Upstream}}<span class="muted">→ {{.Ref}}</span>{{end}}
-    {{template "badges" .}}
-  </div>
-  {{range .Forge}}{{if .Known}}
-  <div class="co-line muted">
-    {{if .InSync}}in sync with {{.Forge}}{{else if .Missing}}branch {{.Branch}} not on {{.Forge}}{{else}}{{.Forge}}: {{if .LocalAhead}}{{.LocalAhead}} only here{{end}}{{if and .LocalAhead .LocalBehind}}, {{end}}{{if .LocalBehind}}{{.LocalBehind}} on forge not here{{end}}{{end}}
-  </div>
-  {{end}}{{end}}
-  {{if .Snap.Files}}
-  <details class="files"><summary>{{len .Snap.Files}} file{{if ne (len .Snap.Files) 1}}s{{end}}{{if .Snap.Truncated}} (truncated){{end}}</summary>
-    <table>{{range .Snap.Files}}<tr><td><code>{{.XY}}</code></td><td>{{.Path}}</td><td class="num">{{if .Added}}+{{.Added}}{{end}}</td><td class="num">{{if .Deleted}}−{{.Deleted}}{{end}}</td></tr>{{end}}</table>
+  <details data-key="co-{{.ID}}">
+    <summary class="co-head">
+      <strong>{{.DeviceName}}</strong>
+      <span class="br">{{if .Snap.Head.Detached}}detached @ {{short .Snap.Head.OID}}{{else}}{{.Branch}}{{if .Snap.Head.Unborn}} (no commits){{end}}{{end}}</span>
+      {{if .AgentTool}}<span class="tag agent">{{.AgentTool}}</span>{{end}}
+      {{if eq .Kind "linked-worktree"}}<span class="tag">worktree{{with .Snap.Worktree}}{{if .Name}} {{.Name}}{{end}}{{end}}</span>{{end}}
+      {{template "badges" .}}
+      {{if .LastAct}}<span class="when small muted" title="last activity {{time .LastAct}}">{{ago .LastAct}}</span>{{end}}
+    </summary>
+    <div class="co-body">
+      <code class="path">{{.Path}}</code>
+      {{with .SharedWith}}<div class="co-line"><span class="tag" title="The same folder on a drive these devices share. Showing the newest report.">shared with {{range $i, $d := .}}{{if $i}}, {{end}}{{$d.Name}}{{end}}</span></div>{{end}}
+      {{if not .Snap.Head.Unborn}}<div class="co-line muted">at <code>{{short .Snap.Head.OID}}</code>{{with .Snap.Upstream}} → {{.Ref}}{{end}}</div>{{end}}
+      {{range .Forge}}{{if .Known}}
+      <div class="co-line muted">
+        {{if .InSync}}in sync with {{.Forge}}{{else if .Missing}}branch {{.Branch}} not on {{.Forge}}{{else}}{{.Forge}}: {{if .LocalAhead}}{{.LocalAhead}} only here{{end}}{{if and .LocalAhead .LocalBehind}}, {{end}}{{if .LocalBehind}}{{.LocalBehind}} on forge not here{{end}}{{end}}
+      </div>
+      {{end}}{{end}}
+      {{if .Snap.Files}}
+      <div class="files"><div class="muted">{{len .Snap.Files}} file{{if ne (len .Snap.Files) 1}}s{{end}}{{if .Snap.Truncated}} (truncated){{end}}</div>
+        <table>{{range .Snap.Files}}<tr><td><code>{{.XY}}</code></td><td>{{.Path}}</td><td class="num">{{if .Added}}+{{.Added}}{{end}}</td><td class="num">{{if .Deleted}}−{{.Deleted}}{{end}}</td></tr>{{end}}</table>
+      </div>
+      {{end}}
+      {{with .RemoteStatuses}}<div class="co-line small">{{range .}}<span class="remote" title="{{.Title}}">{{.Name}} <span class="badge {{.HeadClass}}">{{if .Head}}{{.Head}}{{else}}—{{end}}</span></span> {{end}}{{if $.FetchedAt}}<span class="muted">fetched {{ago $.FetchedAt}}</span>{{end}}</div>{{end}}
+      {{with .LocalOnlyBranches}}<div class="co-line muted">local-only: {{join . ", "}}</div>{{end}}
+      <div class="co-line muted small">reported {{ago .ObservedAt}}{{if .LastAct}} · last activity {{ago .LastAct}}{{end}}{{if ne .Status "live"}} · {{.Status}}{{end}}</div>
+    </div>
   </details>
-  {{end}}
-  {{with .RemoteStatuses}}<div class="co-line small">{{range .}}<span class="remote" title="{{.Title}}">{{.Name}} <span class="badge {{.HeadClass}}">{{if .Head}}{{.Head}}{{else}}—{{end}}</span></span> {{end}}{{if $.FetchedAt}}<span class="muted">fetched {{age $.FetchedAt}} ago</span>{{end}}</div>{{end}}
-  {{with .LocalOnlyBranches}}<div class="co-line muted">local-only: {{join . ", "}}</div>{{end}}
-  <div class="co-line muted small">reported {{age .ObservedAt}} ago{{if .LastAct}} · last activity {{age .LastAct}} ago{{end}}{{if ne .Status "live"}} · {{.Status}}{{end}}</div>
   {{range .Children}}<div class="child">{{template "checkout" .}}</div>{{end}}
 </div>
 {{end}}

@@ -229,6 +229,115 @@
     return u.toString();
   }
 
+  // --- Sections that open ---
+
+  // A "?" closes on a click elsewhere, or Escape.
+  function closeHelp(except) {
+    document.querySelectorAll("details.help[open]").forEach(function (d) { if (d !== except) d.open = false; });
+  }
+  document.addEventListener("click", function (e) { closeHelp(e.target.closest && e.target.closest("details.help")); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeHelp(null); });
+
+  // Names each <details> of the page, the same after a live refresh even if
+  // others came or went.
+  function eachDetails(f) {
+    var seen = {};
+    document.querySelectorAll("main details").forEach(function (d) {
+      var sum = d.querySelector("summary");
+      var k = d.dataset.key || d.id || (sum ? sum.textContent.replace(/[\d\s]+/g, " ") : "");
+      seen[k] = (seen[k] || 0) + 1;
+      f(d, k + "#" + seen[k]);
+    });
+  }
+  // As the server sent them, to tell which the viewer opened or closed.
+  function markDetails() {
+    eachDetails(function (d) { if (d.wasOpen === undefined) d.wasOpen = d.open; });
+  }
+  function toggledDetails() {
+    var m = { open: {}, focus: null }, a = document.activeElement;
+    eachDetails(function (d, k) {
+      if (d.open !== d.wasOpen) m.open[k] = d.open;
+      if (a && a.tagName === "SUMMARY" && a.parentNode === d) m.focus = k;
+    });
+    return m;
+  }
+  function restoreDetails(m) {
+    markDetails();
+    eachDetails(function (d, k) {
+      if (k in m.open) d.open = m.open[k];
+      if (k === m.focus) d.querySelector("summary").focus({ preventScroll: true });
+    });
+  }
+
+  // --- History (repo page) ---
+
+  // Older days load as their link scrolls into view, or is clicked.
+  var historyLoading = false, historySeen = null;
+  function historyLink() { return document.querySelector("[data-history-more]"); }
+  function watchHistory() {
+    if (historySeen) historySeen.disconnect();
+    var a = historyLink();
+    if (!a || !window.IntersectionObserver) return;
+    historySeen = new IntersectionObserver(function (es) {
+      if (es.some(function (e) { return e.isIntersecting; })) loadHistory();
+    }, { rootMargin: "0px 0px 200px 0px" });
+    historySeen.observe(a);
+  }
+  function loadHistory() {
+    var a = historyLink();
+    if (!a || historyLoading) return;
+    historyLoading = true;
+    var url = a.dataset.historyMore, ok = false;
+    fetch(url, { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (html) {
+        var next = html && new DOMParser().parseFromString(html, "text/html").getElementById("history-days");
+        a = historyLink(); // a live refresh may have replaced it meanwhile
+        if (!next || !a || a.dataset.historyMore !== url) return;
+        ok = true;
+        appendHistory(Array.prototype.slice.call(next.children));
+      })
+      .catch(function () { /* the link stays, to click */ })
+      .finally(function () {
+        historyLoading = false;
+        if (ok) { markDetails(); watchHistory(); }
+      });
+  }
+  // Puts older days, and the link to those before them if any, in place of
+  // the current link.
+  function appendHistory(nodes) {
+    var box = document.getElementById("history-days"), a = historyLink();
+    if (a) a.closest(".history-more").remove();
+    nodes.forEach(function (n) { box.appendChild(n); });
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-history-more]");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    loadHistory();
+  });
+  // A live refresh brings the newest days only: the loaded older ones stay.
+  function olderHistory() {
+    var box = document.getElementById("history-days");
+    return box ? Array.prototype.slice.call(box.children) : [];
+  }
+  function keepOlderHistory(had) {
+    var box = document.getElementById("history-days"), a = historyLink();
+    if (!box || !a) return;
+    var before = +box.dataset.before;
+    var days = had.filter(function (n) { return n.dataset.day && +n.dataset.day < before; });
+    if (!days.length) return;
+    appendHistory(days.concat(had.filter(function (n) { return !n.dataset.day; })));
+  }
+
+  // On a phone the menu scrolls sideways: show the current page's link.
+  var here = document.querySelector("header nav a.on"), nav = here && here.closest("nav");
+  if (nav && here.offsetLeft + here.offsetWidth > nav.offsetLeft + nav.clientWidth - 32) {
+    nav.scrollLeft = here.offsetLeft - nav.offsetLeft - 32;
+  }
+
+  markDetails();
+  watchHistory();
   applyGraphMode(savedMode(), true);
   miniScroll({});
   if (nearOldEnd()) loadMore();
@@ -247,17 +356,10 @@
     });
   }
 
-  function openDetails() {
-    var open = [];
-    document.querySelectorAll("main details[open]").forEach(function (d, i) { open.push(i); });
-    return open;
-  }
-
   function refresh() {
     var reading = tip && !tip.hidden && tip.classList.contains("list");
     if (busy || reading || userIsEditing()) { schedule(2000); return; }
     busy = true;
-    var keep = openDetails();
     fetch(liveURL(), { headers: { "X-Live": "1" }, credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
@@ -269,6 +371,7 @@
         var gh = document.getElementById("graph-h");
         var fromRight = gh ? gh.scrollWidth - gh.clientWidth - gh.scrollLeft : 0;
         var minis = miniScroll();
+        var keep = toggledDetails(), older = olderHistory();
         document.getElementById("main").innerHTML = next.innerHTML;
         miniScroll(minis);
         hideTip();
@@ -276,8 +379,9 @@
         applyGraphMode(savedMode(), false);
         if ((gh = document.getElementById("graph-h"))) gh.scrollLeft = gh.scrollWidth - gh.clientWidth - fromRight;
         tickActivity();
-        var ds = document.querySelectorAll("main details");
-        keep.forEach(function (i) { if (ds[i]) ds[i].open = true; });
+        keepOlderHistory(older);
+        restoreDetails(keep);
+        watchHistory();
       })
       .finally(function () { busy = false; });
   }

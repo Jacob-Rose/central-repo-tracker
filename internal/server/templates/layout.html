@@ -14,15 +14,17 @@
   <a class="brand" href="/">repo-tracker</a>
   <nav>
     <a href="/" {{if eq .Nav "dashboard"}}class="on"{{end}}>Repos</a>
-    <a href="/attention" {{if eq .Nav "attention"}}class="on"{{end}}>Attention</a>
+    <a href="/attention" {{if eq .Nav "attention"}}class="on"{{end}}>Attention{{with .Alerts}} <span class="n warn" title="Open attention items">{{.}}</span>{{end}}</a>
     <a href="/pulls" {{if eq .Nav "pulls"}}class="on"{{end}}>Pull requests{{with .Review}} <span class="n" title="Waiting for your review">{{.}}</span>{{end}}</a>
     <a href="/issues" {{if eq .Nav "issues"}}class="on"{{end}}>Issues</a>
     <a href="/agents" {{if eq .Nav "agents"}}class="on"{{end}}>Agent work</a>
+    <span class="nav-setup">
     <a href="/devices" {{if eq .Nav "devices"}}class="on"{{end}}>Devices</a>
     <a href="/forges" {{if eq .Nav "forges"}}class="on"{{end}}>Forges</a>
     {{if .User.Team}}<a href="/sharing" {{if eq .Nav "sharing"}}class="on"{{end}}>Sharing</a>{{end}}
     {{if .User.Can "server"}}<a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Settings</a>{{end}}
     {{if .User.Can "users"}}<a href="/admin" {{if or (eq .Nav "admin") (eq .Nav "user")}}class="on"{{end}}>Users{{with .Asked}} <span class="n" title="Requests to share a repo with the organization">{{.}}</span>{{end}}</a>{{end}}
+    </span>
   </nav>
   {{if .User.Team}}<form class="view" method="post" action="/view" autocomplete="off">
     <input type="hidden" name="back" value="{{.Here}}">

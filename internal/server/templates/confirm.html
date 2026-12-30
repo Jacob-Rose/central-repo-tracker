@@ -5,6 +5,6 @@
   {{with .Data.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
   <label>Your password <input type="password" name="password" required autofocus autocomplete="current-password"></label>
   <input type="hidden" name="next" value="{{.Data.Next}}">
-  <button>Continue</button>
+  <button class="primary">Continue</button>
 </form>
 {{end}}

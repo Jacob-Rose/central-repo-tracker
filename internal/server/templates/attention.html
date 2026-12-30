@@ -1,19 +1,28 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Attention</h1>
-<p class="small muted">Rules run whenever a device reports and every 5 minutes. {{if $.User.Can "server"}}Thresholds are on <a href="/settings">Settings</a>.{{end}}
-  {{if .All}}<a href="/attention">Hide dismissed</a>{{else}}<a href="/attention?all=1">Show dismissed</a>{{end}}</p>
+<div class="head"><h1>Attention</h1>
+  <details class="help" data-key="help-attention"><summary aria-label="About attention items">?</summary><p>Rules run whenever a device reports and every 5 minutes.{{if $.User.Can "server"}} Thresholds are on <a href="/settings">Settings</a>.{{end}}</p></details>
+  <a class="end small muted" href="/attention{{if not .All}}?all=1{{end}}">{{if .All}}Hide dismissed{{else}}Show dismissed{{end}}</a>
+</div>
 {{if not (or .Alert .Warn .Info)}}<div class="card empty"><h2>Nothing needs attention</h2><p class="muted">All work is committed and pushed.</p></div>{{end}}
 {{template "attgroup" (list "Needs action" .Alert)}}
 {{template "attgroup" (list "Worth a look" .Warn)}}
-{{template "attgroup" (list "FYI" .Info)}}
+{{if .Info}}<details class="fold plain-fold" data-key="fyi"{{if not (or .Alert .Warn)}} open{{end}}>
+<summary><h2>FYI <span class="muted">{{len .Info}}</span></h2></summary>
+{{template "attitems" .Info}}
+</details>{{end}}
 {{end}}
 {{end}}
 
 {{define "attgroup"}}{{$title := index . 0}}{{$items := index . 1}}
 {{if $items}}
 <h2>{{$title}} <span class="muted">{{len $items}}</span></h2>
-{{range $items}}
+{{template "attitems" $items}}
+{{end}}
+{{end}}
+
+{{define "attitems"}}
+{{range .}}
 <div class="att {{.Severity}}">
   <div class="what">
     <div>{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{with .Owner}} <span class="tag">{{.}}</span>{{end}}</div>
@@ -26,6 +35,5 @@
     {{else}}<button class="small" title="Hide until this checkout's state changes">Dismiss</button>{{end}}
   </form>{{end}}
 </div>
-{{end}}
 {{end}}
 {{end}}

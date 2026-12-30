@@ -37,6 +37,7 @@ It **can** `GET`/`HEAD`:
   admin sees;
 - the commit graph fragment the repo page loads as it scrolls,
   `/repos/{slug}/graph?graph_rows=N`;
+- older days of the repo page's history, `/repos/{slug}/history?before=<unix>`;
 - the JSON endpoints below.
 
 It **can't**:
