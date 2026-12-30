@@ -36,6 +36,7 @@ type Daemon struct {
 
 	Coll   *Collector // optional; built from the store when nil
 	OnIdle func()     // tests: called after each batch of collects is queued
+	onTick func()     // tests: called on each debounce tick
 
 	coll      *Collector // guarded by mu: replaced when the config changes
 	client    *Client
@@ -59,6 +60,7 @@ type Daemon struct {
 	work  chan string // checkout paths to collect
 	flush chan struct{}
 	full  chan struct{}
+	wake  chan struct{} // something became pending: start the debounce ticker
 }
 
 type watched struct {
@@ -110,6 +112,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.work = make(chan string, 1024)
 	d.flush = make(chan struct{}, 1)
 	d.full = make(chan struct{}, 1)
+	d.wake = make(chan struct{}, 1)
 	d.budget = watchBudget()
 
 	// `rt add`, `rt ignore`, `rt config` … signal through this directory.
@@ -419,8 +422,11 @@ func (d *Daemon) watchForReturn(path string) {
 // --- events ---
 
 func (d *Daemon) eventLoop(ctx context.Context) {
-	tick := time.NewTicker(500 * time.Millisecond) // drives debounce deadlines only while something is pending
+	// Drives debounce deadlines. It runs only while something is pending, so
+	// an idle agent never wakes the CPU.
+	tick := time.NewTicker(debounceTick)
 	defer tick.Stop()
+	ticking := true // whatever became pending before the loop started
 	backstop := (<-chan time.Time)(nil)
 	if d.BackstopEvery > 0 {
 		t := time.NewTicker(d.BackstopEvery)
@@ -443,8 +449,22 @@ func (d *Daemon) eventLoop(ctx context.Context) {
 			// Overflow means events were lost: rescan everything once.
 			d.Log.Warn("watcher error; rescanning", "err", err)
 			d.requestFull()
+		case <-d.wake:
+			// Not while it's running: a steady stream of events would keep
+			// pushing the next tick back.
+			if !ticking {
+				tick.Reset(debounceTick)
+				ticking = true
+			}
 		case <-tick.C:
-			d.firePending(ctx)
+			if d.onTick != nil {
+				d.onTick()
+			}
+			// Anything marked after this returns has sent a wake of its own.
+			if d.firePending(ctx); !d.anyPending() {
+				tick.Stop()
+				ticking = false
+			}
 		case <-backstop:
 			d.requestFull()
 		case <-d.full:
@@ -455,12 +475,31 @@ func (d *Daemon) eventLoop(ctx context.Context) {
 	}
 }
 
+// debounceTick is how often pending changes are checked against Quiet and MaxWait.
+const debounceTick = 500 * time.Millisecond
+
+// startTicking makes the event loop check pending changes until none are left.
+// Call it after recording one, from any goroutine.
+func (d *Daemon) startTicking() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (d *Daemon) anyPending() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.pending) > 0 || !d.fullAt.IsZero()
+}
+
 // rescanSoon asks for a full rescan once the filesystem goes quiet, so a
 // clone or `git worktree add` in progress is seen whole.
 func (d *Daemon) rescanSoon() {
 	d.mu.Lock()
 	d.fullAt = time.Now()
 	d.mu.Unlock()
+	d.startTicking()
 }
 
 func (d *Daemon) requestFull() {
@@ -632,6 +671,7 @@ func (d *Daemon) watchNewTreeDir(ctx context.Context, owner, dir string) {
 }
 
 func (d *Daemon) mark(path, rel string, meta bool) {
+	defer d.startTicking() // once it's recorded and mu is free
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	p := d.pending[path]
