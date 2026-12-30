@@ -40,8 +40,9 @@
   </tbody>
 </table>
 
-<form class="card narrow" method="post" action="/admin/users">
-  <h2>Add a user</h2>
+<details class="card narrow fold" data-key="add-user"{{if .Error}} open{{end}}>
+  <summary><h2>Add a user</h2></summary>
+  <form method="post" action="/admin/users">
   <label>Username <input name="username" required pattern="[A-Za-z0-9._\-]{2,32}" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
   <label>Name (optional) <input name="display_name" maxlength="60" autocomplete="off"></label>
   <label>Role
@@ -50,11 +51,12 @@
       <option value="admin">admin: everything, including everyone's devices</option>
     </select></label>
   <p class="small muted">You get a link to send them; they choose the password.</p>
-  <button>Create user</button>
+  <button class="primary">Create user</button>
 </form>
+</details>
 
-<details class="card" id="roles">
-  <summary>What each role can do</summary>
+<details class="card fold" id="roles">
+  <summary><h2>What each role can do</h2></summary>
   <p class="small muted">Everyone manages their own devices, copies, forge accounts, tokens and notifications. There can be any number of admins: open a user to make them one. The last admin who can sign in can't be demoted, disabled or deleted.</p>
   <table class="list">
     <thead><tr><th></th><th>Member</th><th>Admin</th></tr></thead>

@@ -3,7 +3,7 @@
 <h1>Settings</h1>
 {{if .ReadOnly}}<p class="muted small">Read-only view (API token): secrets are shown as set or not set.</p>{{end}}
 <p class="small muted">These apply to the whole server. Notifications and API tokens are on each user's <a href="/account">Account</a> page.</p>
-<form class="card" method="post" action="/settings">
+<form class="card narrow" method="post" action="/settings">
   {{range .Fields}}
   <label>{{.Label}}
     <input name="{{.Key}}" type="{{if eq .Type "number"}}number{{else if eq .Type "url"}}url{{else}}text{{end}}" value="{{.Value}}" {{if eq .Type "number"}}min="1"{{end}} autocomplete="off">
@@ -11,19 +11,19 @@
   </label>
   {{end}}
   {{if not .ReadOnly}}
-  <button>Save</button>
+  <button class="primary">Save</button>
   <button name="gen" value="webhook_secret" class="small">Generate webhook secret</button>
   <button name="gen" value="ci_token" class="small">Generate CI token</button>
   {{end}}
 </form>
 
-<div class="card">
-  <h2>Endpoints</h2>
+<details class="card fold" data-key="endpoints">
+  <summary><h2>Endpoints</h2> <span class="muted small">webhooks and CI</span></summary>
   <ul class="plain small">
     <li>GitHub webhook: <code>{{.Server}}/hooks/github</code> (content type JSON, events: push, create, delete, pull requests, pull request reviews, issues, issue comments)</li>
     <li>Gitea/Forgejo webhook: <code>{{.Server}}/hooks/gitea</code></li>
     <li>CI status: <code>{{.Server}}/v1/ci</code> (see the repo-tracker action)</li>
   </ul>
-</div>
+</details>
 {{end}}
 {{end}}

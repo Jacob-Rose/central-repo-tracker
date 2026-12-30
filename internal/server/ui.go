@@ -36,6 +36,7 @@ var funcs = template.FuncMap{
 	"lower": strings.ToLower,
 	"asset": asset,
 	// Commit graph: whether a checkout is being worked on, and as text.
+	"clock":     func(u int64) string { return time.Unix(u, 0).Format("15:04") },
 	"working":   working,
 	"activity":  activity,
 	"activeFor": func() int { return activeFor },
@@ -78,6 +79,7 @@ type pageData struct {
 	Authed bool
 	User   *User  // who is looking (nil: signed out)
 	Here   string // this page's URL
+	Alerts int    // open attention items
 	Review int    // pull requests waiting for this user's review
 	Asked  int    // repo requests waiting for this user's answer
 	Token  bool   // through a read-only API token
@@ -101,6 +103,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	}
 	if viewer(r.Context()) != nil {
 		pd.Review = s.waitingReviews(r.Context())
+		pd.Alerts = s.openAttentionCount(r.Context())
 	}
 	if err := t.Execute(&buf, pd); err != nil {
 		s.Log.Error("render", "page", name, "err", err)
@@ -161,14 +164,13 @@ func (s *Server) uiEvents(w http.ResponseWriter, r *http.Request) {
 // --- dashboard ---
 
 type dashData struct {
-	Devices   []Device
-	Repos     []*Repo
-	Counts    map[string]int
-	Filter    string
-	Query     string
-	Sort      string
-	Sorts     []RepoSort
-	Attention int
+	Devices []Device
+	Repos   []*Repo
+	Counts  map[string]int
+	Filter  string
+	Query   string
+	Sort    string
+	Sorts   []RepoSort
 }
 
 // sortCookie remembers the dashboard's order per browser.
@@ -261,7 +263,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	sort := dashSort(w, r)
 	sortRepos(shown, sort)
 	s.render(w, r, "dashboard", "Repos", dashData{Devices: devs, Repos: shown, Counts: counts, Filter: filter, Query: q,
-		Sort: sort, Sorts: repoSorts, Attention: s.openAttentionCount(ctx)})
+		Sort: sort, Sorts: repoSorts})
 }
 
 // --- repo detail ---
@@ -269,7 +271,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 type repoData struct {
 	Repo      *Repo
 	Checkouts []*Checkout
-	Events    []Event
+	History   *History
 	CI        []CIStatus
 	Remotes   []*RemoteSummary
 	Sync      *RemoteSync
@@ -303,7 +305,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	ev, err := s.repoEvents(ctx, id, 50)
+	hist, err := s.repoHistory(ctx, id, historyBefore(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -324,7 +326,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 	if ix, err := loadRemoteIndex(ctx, s.DB); err == nil {
 		sync = s.remoteSync(ctx, ix, id, cos)
 	}
-	d := repoData{Repo: repo, Events: ev, CI: ci, Remotes: buildRemoteSummaries(cos), Sync: sync}
+	d := repoData{Repo: repo, History: hist, CI: ci, Remotes: buildRemoteSummaries(cos), Sync: sync}
 	s.fillGraph(r, &d, id, cos)
 	d.Checkouts = nest(cos)
 	d.CanManage = s.canManageRepo(ctx, id)

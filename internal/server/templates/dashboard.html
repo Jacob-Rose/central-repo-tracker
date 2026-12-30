@@ -19,7 +19,6 @@
     <noscript><button class="small">Sort</button></noscript>
   </form>
 </div>
-{{if .Attention}}<p class="notice"><a href="/attention">{{.Attention}} open attention item{{if ne .Attention 1}}s{{end}} →</a></p>{{end}}
 
 {{if not .Devices}}
 <div class="card empty">
@@ -31,10 +30,11 @@
 {{if .Repos}}
 <ul class="repos">
   {{range $r := .Repos}}
-  <li class="repo sev-{{.Severity.Class}}">
+  <li class="repo sev-{{.Severity.Class}}{{if not .Callouts}} quiet{{end}}">
     <div class="repo-head">
       <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>{{if and .Org $.User.Team}} <span class="tag" title="Everyone in the organization can open it">org</span>{{end}}
       {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
+      {{if and .Count (not .Callouts)}}<span class="clean-text small" title="Everything is committed and pushed, everywhere">✓ clean</span>{{end}}
       <span class="where small muted">
         {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Other}} data-other{{end}}{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
         {{- else}}{{if .Forge}}forge only{{else}}no copies to show{{end}}{{end -}}
@@ -49,7 +49,7 @@
     <ul class="callouts">
       {{range .}}{{template "callout" .}}{{end}}
     </ul>
-    {{else}}{{if .Count}}<div class="callouts"><span class="badge clean">✓ clean everywhere</span></div>{{end}}{{end}}
+    {{end}}
     {{if or .Pulls .MorePulls}}<ul class="callouts pulls">
       {{range .Pulls}}<li class="callout"><span class="tag">PR #{{.Number}}</span> <a href="{{.URL}}" rel="noreferrer" target="_blank">{{.Title}}</a>
         {{if .ForMe}}<span class="badge warn">waiting for your review</span>{{else}}{{with .State}}<span class="badge {{.Class}}">{{.Text}}</span>{{end}}{{end}}</li>{{end}}

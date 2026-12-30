@@ -18,26 +18,23 @@
   </form>
   {{end}}
 </div>
-{{if .Repo.Forge}}
-<div class="card">
-  <h2>On forges</h2>
-  <ul class="plain">
-  {{range .Repo.Forge}}
-    <li><a href="{{.URL}}" rel="noreferrer">{{.Host}}/{{.FullName}}</a>
-      {{if .Private}}<span class="tag">private</span>{{end}}{{if .Archived}}<span class="tag">archived</span>{{end}}{{if .Fork}}<span class="tag">fork</span>{{end}}{{if .Mirror}}<span class="tag">mirror</span>{{end}}
-      <span class="muted">default {{.DefaultBranch}} · pushed {{age .PushedAt}} ago</span></li>
+{{if or .Repo.Forge .CI}}
+<ul class="repo-meta small">
+  {{range .Repo.Forge}}<li><a href="{{.URL}}" rel="noreferrer">{{.Host}}/{{.FullName}}</a>
+    {{if .Private}}<span class="tag">private</span> {{end}}{{if .Archived}}<span class="tag">archived</span> {{end}}{{if .Fork}}<span class="tag">fork</span> {{end}}{{if .Mirror}}<span class="tag">mirror</span> {{end}}
+    <span class="muted">default {{.DefaultBranch}} · pushed {{ago .PushedAt}}</span></li>
   {{end}}
-  </ul>
-  {{if .Repo.Issues}}<p class="small">{{template "issuecount" .Repo}}</p>{{end}}
-</div>
+  {{if .Repo.Issues}}<li>{{template "issuecount" .Repo}}</li>{{end}}
+  {{range .CI}}<li class="ci"><span class="badge {{if eq .Status "success"}}clean{{else if eq .Status "failure"}}alert{{else}}info{{end}}">{{.Status}}</span> {{if .URL}}<a href="{{.URL}}" rel="noreferrer"{{if .SHA}} title="at {{short .SHA}}"{{end}}>{{or .Workflow "CI"}}</a>{{else}}{{or .Workflow "CI"}}{{end}} <span class="muted">{{.Branch}}{{if .SHA}} @ {{short .SHA}}{{end}} · {{ago .At}}</span></li>
+  {{end}}
+</ul>
 {{end}}
 
-{{if .CI}}
-<div class="card">
-  <h2>CI</h2>
-  <ul class="plain">{{range .CI}}<li><span class="badge {{if eq .Status "success"}}clean{{else if eq .Status "failure"}}alert{{else}}info{{end}}">{{.Status}}</span> {{.Branch}}{{if .Workflow}} · {{.Workflow}}{{end}}{{if .SHA}} @ {{short .SHA}}{{end}} {{if .URL}}<a href="{{.URL}}" rel="noreferrer">run</a>{{end}} <span class="muted">{{age .At}} ago</span></li>{{end}}</ul>
-</div>
-{{end}}
+<h2>Checkouts</h2>
+{{range .Checkouts}}{{template "checkout" .}}{{else}}<p class="muted">Not checked out on any enrolled device.</p>{{end}}
+<p class="small"><a class="muted" href="?deleted=1">Include deleted checkouts</a></p>
+
+{{template "graph-card" .}}
 
 {{if or .People .Share}}
 <div class="card" id="people">
@@ -90,11 +87,10 @@
 </div>
 {{end}}
 
-{{template "graph-card" .}}
-
 {{with .Sync}}
-<div class="card">
-  <h2>Remotes in sync</h2>
+{{$bad := len .OutOfSync}}
+<details class="card fold" data-key="sync"{{if $bad}} open{{end}}>
+  <summary><h2>Remotes in sync</h2> {{if $bad}}<span class="badge warn">{{$bad}} branch{{if ne $bad 1}}es{{end}} differ{{if eq $bad 1}}s{{end}}</span>{{else}}<span class="muted small">{{len .Remotes}} remote{{if ne (len .Remotes) 1}}s{{end}}</span>{{end}}</summary>
   <p class="small muted">Whether the remotes hold the same commits: the default branch, which every remote should have, and branches on two or more of them. Tips come from connected forges, otherwise from devices' last fetch.{{if .SharedInSync}} {{.SharedInSync}} other shared branch{{if gt .SharedInSync 1}}es{{end}} in sync.{{end}}</p>
   <div class="sync-wrap"><table class="list sync">
     <thead><tr><th>Branch</th>{{range .Remotes}}<th title="{{.Label}}{{if .AsOf}} · as of {{age .AsOf}} ago{{end}}{{if not .Forge}} · from devices' remote-tracking refs{{end}}">{{.Label}}{{with .Names}}<div class="small muted">{{join . ", "}}</div>{{end}}{{if .Mirror}}<span class="tag">mirror</span>{{end}}</th>{{end}}</tr></thead>
@@ -105,12 +101,12 @@
     {{end}}
     </tbody>
   </table></div>
-</div>
+</details>
 {{end}}
 
 {{with .Remotes}}
-<div class="card">
-  <h2>Pushed to each remote</h2>
+<details class="card fold" data-key="remotes">
+  <summary><h2>Pushed to each remote</h2> <span class="small muted">{{range $i, $r := .}}{{if $i}} · {{end}}{{if .Callouts}}<span class="warn-text">{{len .Callouts}} to look at on {{.Label}}</span>{{else}}{{.Label}}{{if .InSync}} ✓{{end}}{{end}}{{end}}</span></summary>
   <p class="small muted">Each device's current branch against each remote, as of that device's last fetch or push. Hover a status for every branch.</p>
   <ul class="repos remotes">
   {{range .}}
@@ -132,18 +128,16 @@
     </li>
   {{end}}
   </ul>
-</div>
+</details>
 {{end}}
 
-<h2>Checkouts</h2>
-{{range .Checkouts}}{{template "checkout" .}}{{else}}<p class="muted">Not checked out on any enrolled device.</p>{{end}}
-<p class="small"><a href="?deleted=1">Include deleted checkouts</a></p>
-
-{{if .Events}}
-<h2>History</h2>
-<table class="history">
-{{range .Events}}<tr><td class="muted nowrap">{{time .At}}</td><td>{{.Device}}</td><td>{{.Name}}</td><td>{{.Summary}}</td></tr>{{end}}
-</table>
+{{if .History.Days}}
+<div class="card history" id="history">
+  <div class="head"><h2>History</h2>
+    <details class="help" data-key="help-history"><summary aria-label="About the history">?</summary><p>What changed in each copy, by day, for the last 90 days. Runs of small edits to one copy are one line; open it for each step. Older days load as you scroll.</p></details>
+  </div>
+  {{template "history" .}}
+</div>
 {{end}}
 {{end}}
 {{end}}
@@ -153,7 +147,8 @@
 {{if or .Graph .Agents}}
 <div class="card graph-card" id="graph-card" data-mode="timeline" data-active-for="{{activeFor}}" data-rows="{{.GraphRows}}" data-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphRows}}"{{if .GraphMore}} data-more-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphMore}}"{{end}}>
   <div class="graph-head">
-    <h2>Commit graph</h2>
+    <div class="head"><h2>Commit graph</h2>
+    {{with .Graph}}<details class="help" data-key="help-graph"><summary aria-label="About the commit graph">?</summary><p>The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if .Landed}} A dashed line back into the default branch is a squash- or rebase-merged pull request: the forge knows where it landed, git doesn't.{{end}}{{if .Squashed}} Squashed view: a large point stands for a run of commits; hover it to list them. Nothing is changed in git.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit descriptions appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p></details>{{end}}</div>
     {{if .Graph}}<div class="graph-opts">
     <div class="seg"><button type="button" class="small" data-graph-squash aria-pressed="{{.Squash}}" title="Fold each straight run of commits into one point, leaving merges, splits and branch tips. Only the drawing: nothing is squashed in git.">Squashed</button></div>
     <div class="seg" role="group" aria-label="Graph layout">
@@ -163,12 +158,11 @@
   </div>
   {{with .Agents}}
   <ul class="plain agents-here">
-    {{range .}}<li>{{template "activity" (list "ref ref-agent" .Tool .LastAct)}} on <strong>{{.Branch}}</strong> <span class="muted">· {{.Device}} {{with .Path}}<code class="small">{{.}}</code>{{end}}</span>
+    {{range .}}<li>{{template "activity" (list "ref ref-agent" .Tool .LastAct)}} on <strong>{{.Branch}}</strong> <span class="muted"{{with .Path}} title="{{.}}"{{end}}>· {{.Device}}</span>
       {{if .Dirty}}<span class="badge warn">uncommitted</span>{{end}}{{if .Ahead}} <span class="badge info">{{.Ahead}} unpushed</span>{{end}}</li>{{end}}
   </ul>
   {{end}}
   {{with .Graph}}
-  <p class="small muted">The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if .Landed}} A dashed line back into the default branch is a squash- or rebase-merged pull request: the forge knows where it landed, git doesn't.{{end}}{{if .Squashed}} Squashed view: a large point stands for a run of commits; hover it to list them. Nothing is changed in git.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit descriptions appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p>
   <div class="graph graph-v" id="graph">
     <svg class="graph-svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}">
       {{range .Edges}}<path class="lane-{{.Color}}{{if .Wip}} wip{{end}}{{if .Landed}} landed{{end}}" d="{{.D}}"/>{{end}}
@@ -197,3 +191,21 @@
 
 {{/* The old end of the graph: (list page graph). */}}
 {{define "graph-end"}}{{$d := index . 0}}{{$g := index . 1}}{{if $d.GraphMore}}<p class="small muted graph-more" data-load-more>Older commits load as you scroll here…</p>{{else if $g.Truncated}}<p class="small muted graph-more">{{if ge $d.GraphRows 1200}}That's as far back as the graph goes.{{else}}Older history isn't available here: devices send only their newest 150 commits, and no forge copy can list more.{{end}}</p>{{end}}{{end}}
+
+{{/* Days of history, and where the older ones are: also alone at /repos/{repo}/history. */}}
+{{define "history"}}<div id="history-days" data-before="{{.History.Before}}">
+  {{range .History.Days}}<details class="day" data-key="day-{{.Start}}" data-day="{{.Start}}"{{if .Open}} open{{end}}>
+    <summary><span class="day-name">{{.Label}}</span> <span class="muted small">{{.Count}} change{{if ne .Count 1}}s{{end}}</span> <span class="names muted small">{{join .Names ", "}}</span></summary>
+    <ul class="plain">
+    {{range .Entries}}<li{{if .Steps}} class="run"{{end}}>
+      <span class="at muted small" title="{{time .At}}">{{clock .At}}</span>
+      <span class="who small" title="{{.Name}} on {{.Device}}">{{.Name}} <span class="muted">{{.Device}}</span></span>
+      <span class="what">{{range .Parts}}<span class="part{{if .Minor}} minor{{end}}">{{.Text}}</span>{{end}}
+      {{if .Steps}}<details class="steps" data-key="run-{{.CheckoutID}}-{{.From}}"><summary class="small muted">{{len .Steps}} updates since {{clock .From}}</summary>
+        <ul class="plain small muted">{{range .Steps}}<li>{{clock .At}} · {{.Summary}}</li>{{end}}</ul></details>{{end}}</span>
+    </li>{{end}}
+    </ul>
+  </details>
+  {{end}}
+  {{if .History.Before}}<p class="small history-more"><a class="muted" href="/repos/{{.Repo.Slug}}?before={{.History.Before}}#history" data-history-more="/repos/{{.Repo.Slug}}/history?before={{.History.Before}}">Older days</a></p>{{end}}
+</div>{{end}}

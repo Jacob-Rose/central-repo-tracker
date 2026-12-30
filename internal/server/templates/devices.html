@@ -1,36 +1,20 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Devices</h1>
+<div class="head"><h1>Devices</h1>
+  <form class="end" method="post" action="/devices/enroll-code"><button class="primary" title="Makes a single-use code to enroll a new computer with">Add a device</button></form>
+</div>
 
+{{if .Code}}
 <div class="card">
   <h2>Add a device</h2>
-  {{if .Code}}
   <p>On the new computer, run (code valid until {{.Expires}}, single use):</p>
   <pre class="copy">rt enroll {{.Server}} {{.Code}}</pre>
   {{if .Via}}<p class="muted small">Server address from the {{.Via}}.</p>{{end}}
   <p class="muted small">Then <code>rt roots add ~/code</code> and <code>rt service install</code>.</p>
-  {{else}}
-  <form method="post" action="/devices/enroll-code"><button>Create enrollment code</button></form>
-  {{end}}
 </div>
+{{end}}
 
-<details class="card install">
-  <summary>Install setup for a new machine</summary>
-  <p><strong>1. Install <code>rt</code></strong> (user-level, no sudo; installs to <code>~/.local/bin</code>)</p>
-  <p class="muted small">Linux / macOS</p>
-  <pre class="copy">curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh</pre>
-  <p class="muted small">Windows (PowerShell)</p>
-  <pre class="copy">irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex</pre>
-  <p><strong>2. Enroll it with this server</strong>{{if not .Code}} <span class="muted small">(create an enrollment code above for the real command)</span>{{end}}</p>
-  <pre class="copy">rt enroll {{.Server}} {{if .Code}}{{.Code}}{{else}}XXXX-XXXX{{end}}</pre>
-  <p><strong>3. Track folders with repos</strong> <span class="muted small">(repeat per folder; removable drives too)</span></p>
-  <pre class="copy">cd ~/code && rt add</pre>
-  <p><strong>4. Keep it running</strong> <span class="muted small">(systemd --user / launchd / Task Scheduler)</span></p>
-  <pre class="copy">rt service install</pre>
-  <p class="muted small">Optional: <code>rt status</code> to check locally, <code>rt ui</code> for this machine's repos in the browser, <code>rt hooks install</code> to tag commits made by coding agents.</p>
-</details>
-
-<table class="list">
+<div class="sync-wrap"><table class="list">
   <thead><tr><th>Name</th>{{if $.User.Can "everyone"}}<th>User</th>{{end}}<th>OS</th><th>Agent</th><th>Last seen</th><th>Queue</th><th></th></tr></thead>
   <tbody>
   {{range .Devices}}
@@ -43,7 +27,7 @@
     {{if $.User.Can "everyone"}}<td><a href="/admin/users/{{.UserID}}">{{.Owner}}</a></td>{{end}}
     <td>{{.OS}}/{{.Arch}}</td>
     <td>{{with .AgentVersion}}{{.}}{{else}}<span class="muted" title="Recorded when the agent checks in">unknown</span>{{end}}</td>
-    <td>{{if .Revoked}}revoked{{else if .NeverConnected}}<span class="warn-text" title="Enrolled {{age .CreatedAt}} ago and hasn't contacted the server since. On that machine: rt add in a folder of repos, then rt service install (or rt sync).">never connected</span>{{else}}<span class="{{if .Stale}}warn-text{{end}}">{{age .LastSeen}} ago</span>{{end}}</td>
+    <td>{{if .Revoked}}revoked{{else if .NeverConnected}}<span class="warn-text" title="Enrolled {{age .CreatedAt}} ago and hasn't contacted the server since. On that machine: rt add in a folder of repos, then rt service install (or rt sync).">never connected</span>{{else}}<span class="{{if .Stale}}warn-text{{end}}">{{ago .LastSeen}}</span>{{end}}</td>
     <td>{{.QueueDepth}}</td>
     <td class="actions">
       {{if not .Revoked}}
@@ -57,6 +41,22 @@
   <tr><td colspan="7" class="muted">No devices enrolled yet.</td></tr>
   {{end}}
   </tbody>
-</table>
+</table></div>
+
+<details class="card fold" data-key="install"{{if or .Code (not .Devices)}} open{{end}}>
+  <summary><h2>Install setup for a new machine</h2></summary>
+  <p><strong>1. Install <code>rt</code></strong> (user-level, no sudo; installs to <code>~/.local/bin</code>)</p>
+  <p class="muted small">Linux / macOS</p>
+  <pre class="copy">curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh</pre>
+  <p class="muted small">Windows (PowerShell)</p>
+  <pre class="copy">irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex</pre>
+  <p><strong>2. Enroll it with this server</strong>{{if not .Code}} <span class="muted small">(press Add a device above for the real command)</span>{{end}}</p>
+  <pre class="copy">rt enroll {{.Server}} {{if .Code}}{{.Code}}{{else}}XXXX-XXXX{{end}}</pre>
+  <p><strong>3. Track folders with repos</strong> <span class="muted small">(repeat per folder; removable drives too)</span></p>
+  <pre class="copy">cd ~/code && rt add</pre>
+  <p><strong>4. Keep it running</strong> <span class="muted small">(systemd --user / launchd / Task Scheduler)</span></p>
+  <pre class="copy">rt service install</pre>
+  <p class="muted small">Optional: <code>rt status</code> to check locally, <code>rt ui</code> for this machine's repos in the browser, <code>rt hooks install</code> to tag commits made by coding agents.</p>
+</details>
 {{end}}
 {{end}}

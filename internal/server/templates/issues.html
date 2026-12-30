@@ -1,7 +1,8 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Issues</h1>
-<p class="small muted">Open issues on your forges, the same from every computer{{if $.User.Personal}}. Your repos only: tick <strong>Show people in org</strong> for everyone's{{end}}.</p>
+<div class="head"><h1>Issues</h1>
+  <details class="help" data-key="help-issues"><summary aria-label="About issues">?</summary><p>Open issues on your forges, the same from every computer{{if $.User.Personal}}. Your repos only: tick <strong>Show people in org</strong> for everyone's{{end}}.</p></details>
+</div>
 {{range .Blocked}}<p class="notice">The token for <strong>{{.}}</strong> can't read issues in some repos. Give it read access to issues there, or connect a new one on <a href="/forges">Forges</a>.</p>{{end}}
 {{if or .Any .Query .Repo}}<div class="toolbar">
   <form class="search" method="get" action="/issues">

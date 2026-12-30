@@ -1,7 +1,8 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Pull requests</h1>
-<p class="small muted">Open pull requests on your forges, the same from every computer, and which computers have the branch checked out{{if $.User.Personal}}. Your repos only: tick <strong>Show people in org</strong> for everyone's{{end}}.</p>
+<div class="head"><h1>Pull requests</h1>
+  <details class="help" data-key="help-pulls"><summary aria-label="About pull requests">?</summary><p>Open pull requests on your forges, the same from every computer, and which computers have the branch checked out{{if $.User.Personal}}. Your repos only: tick <strong>Show people in org</strong> for everyone's{{end}}.</p></details>
+</div>
 {{range .Blocked}}<p class="notice">The token for <strong>{{.}}</strong> can't read pull requests in some repos. Give it read access to pull requests there, or connect a new one on <a href="/forges">Forges</a>.</p>{{end}}
 {{if not .Accounts}}<div class="card empty"><h2>No forge connected</h2><p class="muted">Pull requests come from GitHub, Gitea or GitLab: connect an account on <a href="/forges">Forges</a>.</p></div>
 {{else if not (or .ForMe .ByMe .Others)}}<div class="card empty"><h2>No open pull requests</h2><p class="muted">Checked with every forge sync, and right away with a webhook.</p></div>{{end}}

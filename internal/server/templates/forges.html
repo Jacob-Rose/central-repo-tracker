@@ -1,7 +1,8 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Forges &amp; remotes</h1>
-<p class="small muted">Connecting a host is optional: devices already report every remote they have and whether it's pushed. A connected host adds repos you haven't cloned anywhere, branches pushed from elsewhere, and server-side comparisons.</p>
+<div class="head"><h1>Forges &amp; remotes</h1>
+  <details class="help" data-key="help-forges"><summary aria-label="About forges">?</summary><p>Connecting a host is optional: devices already report every remote they have and whether it's pushed. A connected host adds repos you haven't cloned anywhere, branches pushed from elsewhere, and server-side comparisons.</p></details>
+</div>
 {{if .Error}}<p class="flash error">{{.Error}}</p>{{end}}
 {{range .Suggestions}}
 <div class="card">
@@ -13,7 +14,7 @@
   <form class="inline" method="post" action="/forges/{{.AccountID}}/aliases/reject"><input type="hidden" name="host" value="{{.Host}}"><button class="small">No, a different server</button></form>
 </div>
 {{end}}
-<table class="list">
+<div class="sync-wrap"><table class="list">
   <thead><tr><th>Forge</th><th>Account</th>{{if $.User.Can "everyone"}}<th>User</th>{{end}}<th>Repos</th><th>Last sync</th><th></th></tr></thead>
   <tbody>
   {{range .Accounts}}{{$acc := .}}{{$edit := or ($.User.Can "everyone") (eq .UserID $.User.ID)}}
@@ -29,7 +30,7 @@
           <button class="small">Save</button>
         </form>
       </details>{{end}}{{end}}
-      {{if $.User.Can "forges"}}<form class="inline small" method="post" action="/forges/{{.ID}}/aliases"><input name="host" placeholder="other name, e.g. jake-nas" size="18" aria-label="Another host name for this server"> <button class="small">Add name</button></form>{{end}}
+      {{if $.User.Can "forges"}}<details class="owners small"><summary>Add another name for this server</summary><form method="post" action="/forges/{{.ID}}/aliases"><input name="host" placeholder="other name, e.g. jake-nas" size="18" aria-label="Another host name for this server"> <button class="small">Add name</button></form></details>{{end}}
     </td>
     <td>{{.Username}}</td>
     {{if $.User.Can "everyone"}}<td>{{or .Owner "everyone"}}</td>{{end}}
@@ -44,11 +45,13 @@
   <tr><td colspan="6" class="muted">Nothing connected yet. Add as many hosts as you like below: several GitHub accounts, any number of Gitea/Forgejo/GitLab servers, or single repos on any git server.</td></tr>
   {{end}}
   </tbody>
-</table>
+</table></div>
 
-<div class="grid2">
-<form class="card" method="post" action="/forges">
-  <h2>Add GitHub</h2>
+<h2>Connect another</h2>
+<div class="grid2 adds">
+<details class="card fold" name="add-forge" data-key="Add GitHub">
+  <summary><h2>Add GitHub</h2></summary>
+  <form method="post" action="/forges">
   <input type="hidden" name="kind" value="github">
   <label>Personal access token
     <input name="token" type="password" required autocomplete="off">
@@ -58,10 +61,12 @@
     <input name="base_url" type="url" placeholder="https://github.com">
   </label>
   {{if $.User.Can "forges"}}<label class="check"><input type="checkbox" name="org" value="1"> <span>For everyone: every user sees the repos it lists</span></label>{{end}}
-  <button>Connect</button>
+  <button class="primary">Connect</button>
 </form>
-<form class="card" method="post" action="/forges">
-  <h2>Add Gitea / Forgejo</h2>
+</details>
+<details class="card fold" name="add-forge" data-key="Add Gitea / Forgejo">
+  <summary><h2>Add Gitea / Forgejo</h2></summary>
+  <form method="post" action="/forges">
   <input type="hidden" name="kind" value="gitea">
   <label>Server URL <input name="base_url" type="url" placeholder="https://git.example.com" required></label>
   <label>Access token
@@ -69,10 +74,12 @@
     <span class="small muted">Settings → Applications → token with read access to <em>repository</em>, <em>issue</em>, <em>user</em> and <em>organization</em>.</span>
   </label>
   {{if $.User.Can "forges"}}<label class="check"><input type="checkbox" name="org" value="1"> <span>For everyone: every user sees the repos it lists</span></label>{{end}}
-  <button>Connect</button>
+  <button class="primary">Connect</button>
 </form>
-<form class="card" method="post" action="/forges">
-  <h2>Add GitLab</h2>
+</details>
+<details class="card fold" name="add-forge" data-key="Add GitLab">
+  <summary><h2>Add GitLab</h2></summary>
+  <form method="post" action="/forges">
   <input type="hidden" name="kind" value="gitlab">
   <label>Server URL <input name="base_url" type="url" placeholder="https://gitlab.com"></label>
   <label>Access token
@@ -80,10 +87,12 @@
     <span class="small muted">Personal access token with <code>read_api</code> (and <code>read_repository</code>).</span>
   </label>
   {{if $.User.Can "forges"}}<label class="check"><input type="checkbox" name="org" value="1"> <span>For everyone: every user sees the repos it lists</span></label>{{end}}
-  <button>Connect</button>
+  <button class="primary">Connect</button>
 </form>
-<form class="card" method="post" action="/forges">
-  <h2>Add a repo on any git server</h2>
+</details>
+<details class="card fold" name="add-forge" data-key="Add a repo on any git server">
+  <summary><h2>Add a repo on any git server</h2></summary>
+  <form method="post" action="/forges">
   <input type="hidden" name="kind" value="git">
   <label>Repository URL <input name="base_url" type="url" placeholder="https://git.example.com/me/project.git" required></label>
   <label>Credentials (optional)
@@ -91,8 +100,9 @@
     <span class="small muted">For cgit, Gogs, Bitbucket, sourcehut, a bare repo behind <code>git http-backend</code>… Reads branches over HTTPS like <code>git ls-remote</code>. SSH-only servers: no need to add them, devices report them.</span>
   </label>
   {{if $.User.Can "forges"}}<label class="check"><input type="checkbox" name="org" value="1"> <span>For everyone: every user sees the repos it lists</span></label>{{end}}
-  <button>Add</button>
+  <button class="primary">Add</button>
 </form>
+</details>
 </div>
 {{end}}
 {{end}}
