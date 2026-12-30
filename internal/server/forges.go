@@ -210,7 +210,7 @@ func (s *Server) addForge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	go s.syncAccountLogged(context.WithoutCancel(ctx), id)
+	s.startSync(ctx, id)
 	http.Redirect(w, r, "/forges?flash="+url.QueryEscape("Connected as "+user+" on "+host+". Syncing…"), http.StatusSeeOther)
 }
 
@@ -266,7 +266,7 @@ func (s *Server) setForgeOwners(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	go s.syncAccountLogged(context.WithoutCancel(ctx), id)
+	s.startSync(ctx, id)
 	http.Redirect(w, r, "/forges?flash=Saved.+Syncing…", http.StatusSeeOther)
 }
 
@@ -287,11 +287,17 @@ func (s *Server) syncForgeNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	go s.syncAccountLogged(context.WithoutCancel(r.Context()), id)
+	s.startSync(r.Context(), id)
 	http.Redirect(w, r, "/forges?flash=Sync+started", http.StatusSeeOther)
 }
 
 // --- sync ---
+
+// startSync syncs an account in the background. One interrupted by a
+// shutdown doesn't count as done: the next poll does it again.
+func (s *Server) startSync(ctx context.Context, id int64) {
+	s.life.run(ctx, "forge sync "+itoa(id), 0, func(ctx context.Context) { s.syncAccountLogged(ctx, id) })
+}
 
 func (s *Server) syncAccountLogged(ctx context.Context, id int64) {
 	if s.Offline {
@@ -300,8 +306,15 @@ func (s *Server) syncAccountLogged(ctx context.Context, id int64) {
 	ctx = asSystem(ctx) // a sync joins and compares everyone's copies
 	s.forgeMu.Lock()
 	defer s.forgeMu.Unlock()
+	if ctx.Err() != nil {
+		return // stopped while waiting for its turn
+	}
 	done := s.jobs.start("forge_poll:" + itoa(id))
 	err := s.syncAccount(ctx, id)
+	if ctx.Err() != nil {
+		done(ctx.Err(), time.Time{})
+		return // last_sync stays, so it is still due
+	}
 	done(err, time.Now().Add(time.Duration(s.settingInt(ctx, "forge_poll_minutes"))*time.Minute))
 	msg := ""
 	if err != nil {
@@ -611,6 +624,9 @@ func (s *Server) pollForges(ctx context.Context) {
 		return
 	}
 	for _, a := range accs {
+		if ctx.Err() != nil {
+			return
+		}
 		if time.Now().Unix()-a.LastSync >= every {
 			s.syncAccountLogged(ctx, a.ID)
 		}

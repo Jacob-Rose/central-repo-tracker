@@ -139,18 +139,20 @@ func (s *Server) uiEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
-	ch, cancel := s.Hub.SubscribeUI()
+	// Ends when the browser leaves or the server stops; the browser then
+	// reconnects after retry.
+	ctx, cancel := s.life.bind(r.Context(), 0)
 	defer cancel()
+	ch, unsubscribe := s.Hub.SubscribeUI()
+	defer unsubscribe()
 	fmt.Fprint(w, "retry: 5000\n\n")
 	fl.Flush()
 	keep := time.NewTicker(25 * time.Second)
 	defer keep.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
-		case <-s.stopping:
-			return // shutting down; the browser reconnects after retry
 		case <-ch:
 			fmt.Fprint(w, "data: changed\n\n")
 			fl.Flush()

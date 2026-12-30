@@ -379,18 +379,23 @@ func (s *Server) runRules(ctx context.Context) {
 	items, err := s.evaluate(ctx)
 	if err != nil {
 		done(err, time.Time{})
-		s.Log.Error("rules", "err", err)
+		if ctx.Err() == nil {
+			s.Log.Error("rules", "err", err)
+		}
 		return
 	}
 	fresh, err := s.syncAttention(ctx, items)
 	done(err, time.Now().Add(5*time.Minute))
 	if err != nil {
-		s.Log.Error("attention", "err", err)
+		if ctx.Err() == nil {
+			s.Log.Error("attention", "err", err)
+		}
 		return
 	}
 	if len(fresh) > 0 {
 		s.Hub.NotifyUI()
-		s.notify(ctx, fresh)
+		// They won't be fresh again: tell people even if the server is stopping.
+		s.notify(context.WithoutCancel(ctx), fresh)
 	}
 }
 

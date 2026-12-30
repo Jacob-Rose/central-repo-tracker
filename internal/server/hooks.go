@@ -112,12 +112,12 @@ func (s *Server) applyHook(r *http.Request, event string, p hookPayload, urls []
 
 	if strings.HasPrefix(event, "pull_request") {
 		// Reviews and requests come in many shapes; ask the forge instead.
-		go s.refreshPullsOf(context.WithoutCancel(ctx), ids)
+		s.life.run(ctx, "pull request refresh", 0, func(ctx context.Context) { s.refreshPullsOf(ctx, ids) })
 		return len(ids), nil
 	}
 
 	if strings.HasPrefix(event, "issue") { // comments too
-		go s.refreshIssuesOf(context.WithoutCancel(ctx), ids)
+		s.life.run(ctx, "issue refresh", 0, func(ctx context.Context) { s.refreshIssuesOf(ctx, ids) })
 		return len(ids), nil
 	}
 

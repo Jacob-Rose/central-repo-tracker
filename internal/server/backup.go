@@ -36,7 +36,9 @@ func (s *Server) dailyBackup(ctx context.Context) {
 	_ = os.Remove(tmp)
 	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
 		jobErr = err
-		s.Log.Warn("backup", "err", err)
+		if ctx.Err() == nil { // else stopping: the next start makes it
+			s.Log.Warn("backup", "err", err)
+		}
 		_ = os.Remove(tmp)
 		return
 	}

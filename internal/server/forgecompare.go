@@ -192,7 +192,9 @@ func (j *compareJob) call(ctx context.Context, fr *forgeRef, base, head string) 
 	if errors.Is(err, forge.ErrNotFound) {
 		found = 0
 	} else if err != nil {
-		s.Log.Warn("compare", "repo", fr.fullName, "err", err)
+		if ctx.Err() == nil {
+			s.Log.Warn("compare", "repo", fr.fullName, "err", err)
+		}
 		return
 	}
 	_, _ = s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO compare_cache (forge_repo_id, base, head, ahead, behind, found, fetched_at)
@@ -222,6 +224,9 @@ func (s *Server) runCompares(ctx context.Context) {
 		s.jobs.setBudget("compare", maxBudget-j.budget)
 	}()
 	for _, c := range cos {
+		if ctx.Err() != nil {
+			return
+		}
 		for _, t := range forgeTargets(ix, c) {
 			f, ok := s.branchOID(ctx, t.fr.id, t.branch)
 			if !ok || f == c.Snap.Head.OID {

@@ -115,6 +115,9 @@ func (s *Server) refreshHooked(ctx context.Context, what string, ids []int64,
 	s.forgeMu.Lock()
 	defer s.forgeMu.Unlock()
 	for _, id := range ids {
+		if ctx.Err() != nil {
+			return // the server is stopping
+		}
 		var acc int64
 		var name string
 		var pushedAt int64
@@ -128,7 +131,7 @@ func (s *Server) refreshHooked(ctx context.Context, what string, ids []int64,
 				err = refresh(ctx, f, id, name, pushedAt)
 			}
 		}
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			s.Log.Warn(what, "repo", name, "err", err)
 		}
 	}

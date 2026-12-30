@@ -61,17 +61,18 @@ type Server struct {
 	tokenMu   sync.Mutex
 	tokenSeen map[int64]time.Time // last last_used_at write per API token
 
-	stopping chan struct{} // closed by Stop: ends long-lived streams
-	stopOnce sync.Once
+	life lifecycle // the shutdown event, and the jobs that hear it
 }
 
-// Stop ends long-lived responses (the UI event stream) so http.Server's
-// Shutdown, which waits for active connections, finishes at once instead of
-// running out its timeout. Register it with http.Server.RegisterOnShutdown.
-func (s *Server) Stop() {
-	s.init()
-	s.stopOnce.Do(func() { close(s.stopping) })
-}
+// Stop tells everything long-running that the server is shutting down: event
+// streams and long polls end (http.Server's Shutdown waits for those), and
+// background jobs are cancelled. It returns at once; see Wait.
+func (s *Server) Stop() { s.life.shutdown() }
+
+// Wait returns once all background jobs have ended, so the database can be
+// closed. If ctx ends first, the error names those still running. Call it
+// after Stop, once requests are finished: they can start jobs.
+func (s *Server) Wait(ctx context.Context) error { return s.life.wait(ctx) }
 
 func (s *Server) init() {
 	s.initOnce.Do(func() {
@@ -79,7 +80,6 @@ func (s *Server) init() {
 			s.Hub = NewHub()
 		}
 		s.kick = make(chan struct{}, 1)
-		s.stopping = make(chan struct{})
 		s.pages = mustParsePages()
 		if s.StartedAt.IsZero() {
 			s.StartedAt = time.Now()
@@ -203,10 +203,10 @@ func (s *Server) Handler() http.Handler {
 	return logRequests(s.Log, securityHeaders(refuseBearerWrites(mux)))
 }
 
-// Run starts background jobs; returns when ctx ends.
-func (s *Server) Run(ctx context.Context) {
+// Start starts the background jobs. They run until Stop.
+func (s *Server) Start() {
 	s.init()
-	s.background(ctx)
+	s.life.run(context.Background(), "background", 0, s.background)
 }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {

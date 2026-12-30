@@ -139,27 +139,48 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	// Shutdown waits for active connections; the UI event stream never ends
-	// on its own, so close it or every stop runs into the timeout below.
-	srv.RegisterOnShutdown(s.Stop)
-	go s.Run(ctx)
+	s.Start()
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("listening", "addr", listen, "data", dataDir, "version", version.Version)
 
 	select {
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
+	case err := <-errc: // couldn't listen, or stopped listening
+		return errors.Join(err, shutdown(srv, s))
 	case <-ctx.Done():
 	}
+	stop() // a second Ctrl-C quits at once
 	log.Info("shutting down")
-	// Under Docker's 10s grace period before SIGKILL.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	began := time.Now()
+	if err := shutdown(srv, s); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	log.Info("stopped", "took", time.Since(began).Round(time.Millisecond))
+	return nil
+}
+
+// Together under Docker's 10s grace period before SIGKILL. Normally a stop
+// takes milliseconds.
+const (
+	requestsTimeout = 5 * time.Second // for open requests to finish
+	jobsTimeout     = 3 * time.Second // then for background jobs; over server's notifyGrace
+)
+
+// shutdown stops the server in order: tell everything to stop, let requests
+// finish, then background jobs. After it the caller can close the database.
+func shutdown(srv *http.Server, s *server.Server) error {
+	s.Stop()
+	ctx, cancel := context.WithTimeout(context.Background(), requestsTimeout)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	err := srv.Shutdown(ctx)
+	if err != nil {
+		err = fmt.Errorf("requests still running: %w", err)
+		srv.Close() // cancels them
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), jobsTimeout)
+	defer cancel()
+	return errors.Join(err, s.Wait(ctx))
 }
 
 // firstPassword gives the first admin a password on the first start with
