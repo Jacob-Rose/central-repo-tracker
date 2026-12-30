@@ -142,3 +142,66 @@ func TestDeletedWorktreeWhoseBranchLanded(t *testing.T) {
 		t.Error("repo page doesn't mark the landed worktree")
 	}
 }
+
+// The alert for lost work says what it was, where, and what can be done.
+func TestDeletedText(t *testing.T) {
+	t.Parallel()
+	const oid = "05b15033baf63f1c458171fd065013750225779b"
+	seen := time.Now().Add(-16 * time.Hour).Unix()
+	base := func(kind proto.CheckoutKind) *Checkout {
+		c := &Checkout{Kind: string(kind), Path: "/tmp/scratch/wt", ObservedAt: seen, UpdatedAt: seen + 120}
+		c.Snap.Head = proto.Head{OID: oid, Detached: true}
+		return c
+	}
+	for _, tc := range []struct {
+		name         string
+		c            func() *Checkout
+		title, hint  string
+		want, absent []string
+	}{
+		{"temporary worktree, no branch", func() *Checkout {
+			c := base(proto.KindLinkedWorktree)
+			c.Snap.Worktree = &proto.Worktree{Ephemeral: true}
+			c.Snap.Counts = proto.Counts{Unstaged: 22, Untracked: 1}
+			return c
+		}, "Temporary worktree disappeared with uncommitted changes", "",
+			[]string{"22 modified, 1 untracked; not on a branch, at commit 05b15033.", "Last change reported 16h ago, found missing 2m later.",
+				"Was at /tmp/scratch/wt", "can't be restored"}, []string{"fsck", "commits"}},
+		{"staged files in an agent's worktree", func() *Checkout {
+			c := base(proto.KindLinkedWorktree)
+			c.AgentTool = "t3code"
+			c.Snap.Head = proto.Head{OID: oid, Branch: "docs"}
+			c.Snap.Counts = proto.Counts{Staged: 1}
+			return c
+		}, "t3code worktree disappeared with uncommitted changes", "git fsck --lost-found", []string{"on branch docs"}, nil},
+		{"unpushed commits in a worktree", func() *Checkout {
+			c := base(proto.KindLinkedWorktree)
+			c.Snap.Counts = proto.Counts{Unstaged: 1}
+			c.Snap.Upstream = &proto.Upstream{Ahead: 2}
+			return c
+		}, "Worktree disappeared with uncommitted changes and unpushed commits", "git branch recovered-05b15033 " + oid,
+			[]string{"2 unpushed commits", "should still be in the main checkout", "can't be restored"}, nil},
+		{"a whole clone", func() *Checkout {
+			c := base(proto.KindMain)
+			c.Snap.Counts = proto.Counts{Staged: 1}
+			c.Snap.Upstream = &proto.Upstream{Ahead: 1}
+			return c
+		}, "Checkout disappeared with uncommitted changes and unpushed commits", "",
+			[]string{"lost unless another copy"}, []string{"main checkout", "fsck"}},
+	} {
+		title, detail, hint := deletedText(tc.c())
+		if title != tc.title || hint != tc.hint {
+			t.Errorf("%s: title %q, hint %q", tc.name, title, hint)
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(detail, w) {
+				t.Errorf("%s: detail lacks %q:\n%s", tc.name, w, detail)
+			}
+		}
+		for _, w := range tc.absent {
+			if strings.Contains(detail, w) {
+				t.Errorf("%s: detail has %q:\n%s", tc.name, w, detail)
+			}
+		}
+	}
+}
