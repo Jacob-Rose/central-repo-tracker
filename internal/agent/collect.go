@@ -323,6 +323,9 @@ func (c *Collector) fill(ctx context.Context, f Found, row *CheckoutRow, snap *p
 	}
 	_ = ages
 	snap.DirtySince = since
+	if f.Kind == proto.KindLinkedWorktree {
+		c.trackWork(ctx, f.Path, row.Key, st.Entries)
+	}
 
 	// Last activity: newest of index, HEAD reflog, and dirty-file mtimes we saw.
 	for _, p := range []string{filepath.Join(dirs.GitDir, "index"), filepath.Join(dirs.GitDir, "logs", "HEAD")} {

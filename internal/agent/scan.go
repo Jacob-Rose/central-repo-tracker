@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
@@ -74,7 +73,7 @@ func scanThen(ctx context.Context, st *Store, c *Collector, enqueue bool, discov
 		return rep, nil
 	}
 	for _, r := range rep.Results {
-		n, err := QueueResult(st, r)
+		n, err := QueueResult(ctx, st, r)
 		if err != nil {
 			return rep, err
 		}
@@ -114,7 +113,7 @@ func collectAll(ctx context.Context, c *Collector, fs []Found) ([]*Result, []err
 }
 
 // QueueResult writes a changed snapshot (and changed refs) to the outbox.
-func QueueResult(st *Store, r *Result) (int, error) {
+func QueueResult(ctx context.Context, st *Store, r *Result) (int, error) {
 	if r.Withdraw {
 		if err := st.Enqueue("tomb:"+r.Key, proto.IngestItem{
 			Type: proto.ItemTombstone, Tombstone: &proto.Tombstone{CheckoutKey: r.Key, Reason: proto.TombDeleted},
@@ -151,7 +150,7 @@ func QueueResult(st *Store, r *Result) (int, error) {
 				return n, err
 			}
 			_ = st.Set("refs:"+r.Key, h)
-			n++
+			n += 1 + recheckLost(ctx, st, r.Key)
 		}
 	}
 	return n, nil
@@ -229,8 +228,8 @@ func queueVanished(ctx context.Context, st *Store, d Discovery) (int, error) {
 		}
 		tomb := &proto.Tombstone{CheckoutKey: row.Key, Reason: reason}
 		if reason == proto.TombDeleted {
-			tomb.Landed = workLanded(ctx, row, pathOf[parentOf(row)])
 			tomb.Gone = goneFromDrive(row)
+			tomb.Landed = vanishedWorkLanded(ctx, st, row, parentOf(row), pathOf[parentOf(row)], tomb.Gone)
 		}
 		if err := st.Enqueue("tomb:"+row.Key, proto.IngestItem{
 			Type: proto.ItemTombstone, Tombstone: tomb,
@@ -248,33 +247,6 @@ func queueVanished(ctx context.Context, st *Store, d Discovery) (int, error) {
 		}
 	}
 	return n, nil
-}
-
-// workLanded reports whether a vanished linked worktree's unfinished work, as
-// of its last snapshot, has since landed on its repo's default branch: e.g. an
-// agent committed, merged and removed the worktree faster than the snapshot of
-// the clean state went out. mainPath is its main checkout.
-func workLanded(ctx context.Context, row CheckoutRow, mainPath string) bool {
-	if mainPath == "" || row.LastSnapshot == "" {
-		return false
-	}
-	if _, err := os.Stat(mainPath); err != nil {
-		return false
-	}
-	var s proto.Snapshot
-	if json.Unmarshal([]byte(row.LastSnapshot), &s) != nil {
-		return false
-	}
-	dirty := s.Counts.Dirty()
-	if !dirty && (s.Upstream == nil || s.Upstream.Ahead == 0) {
-		return false // nothing that could look lost
-	}
-	branch := s.Head.Branch
-	if branch == "" {
-		branch = s.OpBranch
-	}
-	onto := gitx.LandingRefs(ctx, mainPath)
-	return gitx.Landed(ctx, mainPath, branch, s.Head.OID, dirty, s.ObservedAt, onto)
 }
 
 func deniedUnder(p string, denied []string) bool {

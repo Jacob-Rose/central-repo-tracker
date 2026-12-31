@@ -810,7 +810,7 @@ func (d *Daemon) collectOne(ctx context.Context, path string) {
 		d.Log.Warn("collect", "path", path, "err", err)
 		return
 	}
-	n, err := QueueResult(d.St, res)
+	n, err := QueueResult(ctx, d.St, res)
 	if err != nil {
 		d.Log.Error("queue", "err", err)
 		return

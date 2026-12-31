@@ -355,6 +355,12 @@ do so while some copy still has the branch's commits.
   tombstoned `deleted` (`rt add` drops such roots). Checkouts no root reaches any more
   (`rt roots remove`) and ones whose privacy is turned `off` after being reported are
   withdrawn the same way.
+- A linked worktree deleted with unfinished work is `landed` if the default branch has that
+  work: every dirty file with exactly the content it last had, and every unpushed commit.
+  Names and times don't count. To tell, the agent keeps the git blob ID of each dirty file
+  of a linked worktree while it is dirty (up to 500 files and 50 MB; past that, or if a file
+  can't be vouched for, it isn't `landed`). What hasn't landed is looked for again when the
+  repo's refs change, for a week; then a second tombstone, `landed`, takes the alert back.
 
 ### Fingerprint
 `state_hash = SHA-256(canonical JSON of the snapshot minus observed_at/last_activity)`.
@@ -374,6 +380,7 @@ liveness. Most sweeps end here, at zero network cost.
 ```
 checkouts(key PK, path, volume_uuid, kind, parent_key, last_hash, last_snapshot, dirty_since, status)
 file_ages(checkout_key, path, first_seen_dirty)          -- local only, never sent
+worktree_work(checkout_key PK, files, lost, parent_key, lost_at)  -- local only; one row per dirty or lately lost worktree
 outbox(seq PK autoincrement, checkout_key UNIQUE, payload, created_at)
 meta(device_id, device_token, server_url, hmac_key, last_ack_seq)
 ```
