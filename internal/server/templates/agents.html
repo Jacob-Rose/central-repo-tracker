@@ -26,7 +26,7 @@
 {{template "agentgroup" (list "Needs you" "Uncommitted, unpushed, or the worktree is gone with work in it." .NeedsYou true)}}
 {{template "agentgroup" (list "Working now" "Activity in the last 2 hours." .Active true)}}
 {{template "agentgroup" (list "Idle" "" .Idle false)}}
-{{template "agentgroup" (list "Finished" "Clean worktrees: everything is committed and pushed, safe to remove (git worktree remove)." .Done false)}}
+{{template "agentgroup" (list "Finished" "Merged, or pushed and untouched for a week. Removing one (git worktree remove) also deletes its git-ignored files, such as a local .env." .Done false)}}
 {{if .ForgeOnly}}
 <h2>Only on a forge <span class="muted">{{len .ForgeOnly}}</span></h2>
 <p class="small muted">Agent branches pushed to a forge that no device has checked out (cloud agents, PR bots).</p>

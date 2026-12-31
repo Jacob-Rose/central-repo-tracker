@@ -19,7 +19,6 @@ var settingDefaults = map[string]string{
 	"worktree_idle_hours": "24", // idle linked worktree with work → abandoned
 	"stash_days":          "14",
 	"device_stale_days":   "7",
-	"worktree_sprawl":     "8", // worktrees per repo per device
 	"public_url":          "",
 	"webhook_secret":      "",
 	"ci_token":            "",
@@ -62,7 +61,6 @@ type ruleCtx struct {
 	idle        time.Duration
 	stashAge    time.Duration
 	deviceStale time.Duration
-	sprawl      int
 	repoNames   map[int64]string
 	devices     map[string]Device
 }
@@ -78,7 +76,6 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 		idle:        time.Duration(s.settingInt(ctx, "worktree_idle_hours")) * time.Hour,
 		stashAge:    days(s.settingInt(ctx, "stash_days")),
 		deviceStale: days(s.settingInt(ctx, "device_stale_days")),
-		sprawl:      s.settingInt(ctx, "worktree_sprawl"),
 		repoNames:   map[int64]string{},
 		devices:     map[string]Device{},
 	}
@@ -113,34 +110,20 @@ func (s *Server) evaluate(ctx context.Context) ([]Item, error) {
 		}
 	}
 
+	if err := s.markMerged(ctx, cos); err != nil {
+		return nil, err
+	}
+
 	var items []Item
-	wtCount := map[string]int{}
 	devDirty := map[string]int{}
 	for _, c := range cos {
 		items = append(items, rc.checkoutRules(c)...)
-		if c.Status == "live" && c.Kind == string(proto.KindLinkedWorktree) {
-			wtCount[fmt.Sprintf("%s|%d", c.DeviceID, c.RepoID)]++
-		}
 		if c.Status != "deleted" && (c.Snap.Counts.Dirty() || upAhead(&c.Snap) > 0) {
 			id, _ := c.lastSeenOn()
 			devDirty[id]++
 		}
 	}
-	for k, n := range wtCount {
-		if n < rc.sprawl {
-			continue
-		}
-		dev, repoS, _ := strings.Cut(k, "|")
-		repoID, _ := strconv.ParseInt(repoS, 10, 64)
-		items = append(items, Item{
-			Rule: "worktree_sprawl", Subject: "repo:" + repoS + ":" + dev, RepoID: repoID, Severity: "info",
-			Title:       fmt.Sprintf("%d worktrees of %s on %s", n, rc.repoNames[repoID], rc.devices[dev].Name),
-			Detail:      "Agents leave worktrees behind. Clean ones are marked safe to remove.",
-			Hint:        "git worktree remove <path>",
-			Fingerprint: strconv.Itoa(n),
-			UserID:      rc.devices[dev].UserID,
-		})
-	}
+	items = append(items, rc.finishedRules(cos)...)
 	items = append(items, s.ciRules(ctx, rc.repoNames)...)
 	items = append(items, s.remoteRules(ctx, cos, rc.repoNames, rc.now)...)
 	for id, d := range rc.devices {
@@ -225,7 +208,7 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	if ahead > 0 && idleFor > 24*time.Hour {
 		add("unpushed", "warn", fmt.Sprintf("%d unpushed commit%s on %s: %s", ahead, plural(ahead, "", "s"), s.Head.Branch, where), "", "git push")
 	}
-	if neverPushed(s, c.Base) && idleFor > 24*time.Hour {
+	if neverPushed(s, c.Base) && c.MergedPR == 0 && idleFor > 24*time.Hour {
 		add("never_pushed", "warn", "Branch "+s.Head.Branch+" was never pushed: "+where, "", "git push -u origin "+s.Head.Branch)
 	}
 	if s.Upstream != nil && s.Upstream.Gone && (dirty || ahead > 0) {
@@ -240,9 +223,6 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	if lo := localOnlyExcludingHead(c); len(lo) > 0 && len(s.RepoHints.Remotes) > 0 {
 		add("local_branches", "info", fmt.Sprintf("%d branch%s only on %s: %s", len(lo), plural(len(lo), "", "es"), c.DeviceName, rc.repoNames[c.RepoID]),
 			strings.Join(lo, ", "), "")
-	}
-	if isWT && !dirty && ahead == 0 && s.Op == "" && s.Upstream != nil && !s.Upstream.Gone && (s.Worktree == nil || !s.Worktree.Locked) {
-		add("worktree_clean", "info", "Safe to remove worktree: "+where, "Clean, and its branch is pushed.", "git worktree remove "+c.Path)
 	}
 	// One item for the forge furthest ahead of this checkout.
 	var behind *ForgeCompare
@@ -384,7 +364,7 @@ func stateFingerprint(s *proto.Snapshot) string {
 
 // syncAttention stores the evaluated items: opens new ones, refreshes existing
 // ones, and resolves ones that no longer apply. A dismissed item stays hidden
-// until its fingerprint (the checkout's state) changes. Returns newly opened
+// until its fingerprint (the checkout's state) changes (see resurfaces). Returns newly opened
 // or re-surfaced items (for notifications).
 func (s *Server) syncAttention(ctx context.Context, items []Item) ([]Item, error) {
 	now := time.Now().Unix()
@@ -426,7 +406,7 @@ func (s *Server) syncAttention(ctx context.Context, items []Item) ([]Item, error
 		}
 		seen[k] = true
 		if o, ok := existing[k]; ok {
-			undismiss := o.dismissed && o.fingerprint != it.Fingerprint
+			undismiss := o.dismissed && it.resurfaces(o.fingerprint)
 			if _, err := tx.ExecContext(ctx, `UPDATE attention_items SET severity = ?, title = ?, detail = ?, hint = ?,
 				repo_id = ?, user_id = ?, fingerprint = ?, last_seen = ?, dismissed = CASE WHEN ? THEN 0 ELSE dismissed END WHERE id = ?`,
 				it.Severity, it.Title, it.Detail, it.Hint, nullInt(it.RepoID), nullInt(it.UserID), it.Fingerprint, now, undismiss, o.id); err != nil {

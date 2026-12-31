@@ -18,7 +18,6 @@ var settingOrder = []struct{ key, label, help, typ string }{
 	{"worktree_idle_hours", "Worktree with work counts as abandoned after (hours)", "Agent worktrees become alerts; others warnings.", "number"},
 	{"stash_days", "Mention stashes older than (days)", "", "number"},
 	{"device_stale_days", "Device with unfinished work is stale after (days)", "", "number"},
-	{"worktree_sprawl", "Flag this many worktrees of one repo on one device", "", "number"},
 	{"forge_poll_minutes", "Poll forges every (minutes)", "Webhooks make this nearly irrelevant.", "number"},
 	{"remote_sync_hours", "Remotes may disagree for (hours)", "Before a repo whose remotes hold different commits (GitHub vs a Gitea copy) is flagged. Pull mirrors also get their own sync interval.", "number"},
 	{"public_url", "Public URL of this server", "Used for links in notifications, e.g. https://repos.example.lan", "url"},

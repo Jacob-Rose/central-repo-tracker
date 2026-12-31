@@ -71,8 +71,14 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := s.markMerged(ctx, cos); err != nil {
+		s.fail(w, err)
+		return
+	}
+
 	d := agentsData{Tools: map[string]int{}}
-	active := time.Now().Add(-agentActiveFor).Unix()
+	now := time.Now()
+	active := now.Add(-agentActiveFor).Unix()
 	localBranches := map[int64]map[string]bool{} // repo → branches present on some device
 	for _, c := range cos {
 		set := localBranches[c.RepoID]
@@ -92,11 +98,13 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		d.Total++
 		sev := c.Severity()
 		switch {
+		case c.finished(now) != "":
+			d.Done = append(d.Done, row)
 		case sev >= SevWarn || c.Status != "live":
 			d.NeedsYou = append(d.NeedsYou, row)
 		case c.LastAct >= active:
 			d.Active = append(d.Active, row)
-		case sev == SevClean && c.Kind == string(proto.KindLinkedWorktree):
+		case c.Other && sev == SevClean && c.Kind == string(proto.KindLinkedWorktree):
 			d.Done = append(d.Done, row)
 		default:
 			d.Idle = append(d.Idle, row)
