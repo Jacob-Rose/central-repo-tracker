@@ -26,8 +26,13 @@
 <div class="att {{.Severity}}">
   <div class="what">
     <div>{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{with .Owner}} <span class="tag">{{.}}</span>{{end}}</div>
+    {{if eq .Rule "worktrees_finished"}}<details class="small" data-key="att-{{.ID}}"><summary class="muted">Show</summary>
+      <div class="detail muted">{{.Detail}}</div>
+      {{if .Hint}}<pre>{{.Hint}}</pre>{{end}}
+    </details>{{else}}
     {{if .Detail}}<div class="detail small muted">{{.Detail}}</div>{{end}}
     {{if .Hint}}<code class="small">{{.Hint}}</code>{{end}}
+    {{end}}
   </div>
   <span class="small muted nowrap">since {{age .FirstSeen}}</span>
   {{if .CanDismiss}}<form class="inline" method="post" action="/attention/{{.ID}}/dismiss">

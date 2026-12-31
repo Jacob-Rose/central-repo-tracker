@@ -65,6 +65,7 @@ type Checkout struct {
 	Branch     string
 	Status     string
 	Landed     bool // deleted after its branch landed: last snapshot's work isn't lost
+	MergedPR   int  // pull request merged at its current commit (see markMerged); 0 = none known
 	ObservedAt int64
 	DirtySince int64
 	LastAct    int64
