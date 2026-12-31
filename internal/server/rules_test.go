@@ -143,6 +143,33 @@ func TestDeletedWorktreeWhoseBranchLanded(t *testing.T) {
 	}
 }
 
+// The alert for a deleted worktree goes away by itself once the same files
+// reach the default branch from somewhere else.
+func TestDeletedWorktreeWhoseFilesLandLater(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	d := h.device("laptop", proto.PrivacyMeta)
+	main := fixtures.Clean(t, d.root, "app")
+	wt := filepath.Join(d.root, "wt")
+	fixtures.Git(t, main, "worktree", "add", "-q", "--detach", wt)
+	fixtures.Write(t, filepath.Join(wt, "new.txt"), "work\n")
+	d.sync(t)
+	fixtures.Git(t, main, "worktree", "remove", "--force", wt)
+	d.sync(t)
+	h.srv.runRules(context.Background())
+	if got := openItems(t, h)["deleted_with_work"]; got == "" {
+		t.Fatal("no alert for the deleted worktree")
+	}
+	fixtures.Write(t, filepath.Join(main, "new.txt"), "work\n")
+	fixtures.Git(t, main, "add", ".")
+	fixtures.Git(t, main, "commit", "-qm", "work")
+	d.sync(t)
+	h.srv.runRules(context.Background())
+	if got := openItems(t, h)["deleted_with_work"]; got != "" {
+		t.Fatalf("alert still open: %q", got)
+	}
+}
+
 // The alert for lost work says what it was, where, and what can be done.
 func TestDeletedText(t *testing.T) {
 	t.Parallel()

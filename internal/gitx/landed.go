@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -47,86 +48,88 @@ func refExists(ctx context.Context, dir, ref string) bool {
 	return err == nil
 }
 
-// committedSince reports whether rev is a commit other than oid made at or
-// after since.
-func committedSince(ctx context.Context, dir, rev, oid string, since int64) bool {
-	out, err := Run(ctx, dir, "log", "-1", "--format=%H %ct", rev)
-	if err != nil {
-		return false
-	}
-	h, ct, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
-	t, _ := strconv.ParseInt(ct, 10, 64)
-	return h != oid && t >= since
-}
+// AnyChange, in place of a blob ID in LandedFiles, accepts any landed change to
+// the path: for a conflicted file, whose content was never the work itself.
+const AnyChange = "*"
 
-// Landed reports whether the work a checkout of branch had when last seen
-// (HEAD at oid, at unix time since, dirty or not) has landed on one of onto,
-// a list of refs from LandingRefs. dir is any checkout of the repo.
-//
-// Uncommitted work only counts as landed if it was committed afterwards: the
-// branch (or what a landing ref merged from it) moved past oid, with a commit
-// made at or after since. Otherwise the branch landing proves nothing about
-// the changes on top.
-func Landed(ctx context.Context, dir, branch, oid string, dirty bool, since int64, onto []string) bool {
-	if len(onto) == 0 {
-		return false
-	}
-	if !dirty && oid != "" {
-		for _, o := range onto {
-			if _, err := Run(ctx, dir, "merge-base", "--is-ancestor", oid, o); err == nil {
-				return true
-			}
-		}
-	}
-	if branch == "" {
-		return false
-	}
-	ref := "refs/heads/" + branch
-	if refExists(ctx, dir, ref) {
-		if dirty && !committedSince(ctx, dir, ref, oid, since) {
-			return false
-		}
-		for _, o := range onto {
-			// Every commit on the branch is on o, by patch, so rebases and
-			// cherry-picks count.
-			out, err := Run(ctx, dir, "cherry", o, ref)
-			if err == nil && !strings.Contains("\n"+string(out), "\n+") {
-				return true
-			}
-		}
-		return false
-	}
-	// The branch is gone (pruned after merging): look for its merge in the
-	// landing branches' reflogs since it was last seen.
+// Deleted, in place of a blob ID in LandedFiles, stands for a deleted file.
+const Deleted = "-"
+
+// maxLandingLog bounds how far back LandedFiles looks.
+const maxLandingLog = 5000
+
+// LandedCommits reports whether every commit up to oid is on one of onto (refs
+// from LandingRefs), itself or as the same patch: rebases and cherry-picks count.
+func LandedCommits(ctx context.Context, dir, oid string, onto []string) bool {
 	for _, o := range onto {
-		if !strings.HasPrefix(o, "refs/heads/") {
-			continue
+		if _, err := Run(ctx, dir, "merge-base", "--is-ancestor", oid, o); err == nil {
+			return true
 		}
-		out, err := Run(ctx, dir, "reflog", "show", "--date=unix", "--format=%gd%x00%gs%x00%H%x00%P", o, "--")
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			f := strings.Split(line, "\x00")
-			if len(f) != 4 {
-				continue
-			}
-			at := f[0][strings.LastIndexByte(f[0], '{')+1:]
-			t, _ := strconv.ParseInt(strings.TrimSuffix(at, "}"), 10, 64)
-			if t < since {
-				break // newest first
-			}
-			if !strings.HasPrefix(f[1], "merge "+branch+":") {
-				continue
-			}
-			merged := f[2] // fast-forward: the branch tip itself
-			if ps := strings.Fields(f[3]); !strings.HasSuffix(f[1], ": Fast-forward") && len(ps) == 2 {
-				merged = ps[1]
-			}
-			if !dirty || committedSince(ctx, dir, merged, oid, since) {
-				return true
-			}
+		if out, err := Run(ctx, dir, "cherry", o, oid); err == nil && !strings.Contains("\n"+string(out), "\n+") {
+			return true
 		}
 	}
 	return false
+}
+
+// LandedFiles reports whether each file (path → blob ID) is, with exactly that
+// content, in a commit that is on one of onto and not in oid's history.
+func LandedFiles(ctx context.Context, dir, oid string, onto []string, files map[string]string) bool {
+	if len(files) == 0 {
+		return true
+	}
+	if oid == "" || len(onto) == 0 {
+		return false
+	}
+	args := append([]string{"log", "-m", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-show-signature", "--format=",
+		"-n", strconv.Itoa(maxLandingLog), "^" + oid}, onto...)
+	out, err := Run(ctx, dir, append(args, "--")...)
+	if err != nil {
+		return false
+	}
+	found := map[string]bool{}
+	// ":<mode> <mode> <old> <new> <status>", then the path.
+	recs := strings.Split(string(out), "\x00")
+	for i := 0; i+1 < len(recs); i++ {
+		f := strings.Fields(recs[i])
+		if len(f) != 5 || f[0][0] != ':' {
+			continue
+		}
+		i++
+		blob := f[3]
+		if f[4] == "D" {
+			blob = Deleted
+		}
+		if want, ok := files[recs[i]]; ok && (want == blob || want == AnyChange) {
+			found[recs[i]] = true
+		}
+	}
+	return len(found) == len(files)
+}
+
+// HashFiles returns the blob ID each file in dir would have if added now, line
+// ending conversion included. Nothing is written. LFS is left out: its filter
+// would store a copy of the file.
+func HashFiles(ctx context.Context, dir string, paths []string) ([]string, error) {
+	var out []string
+	for len(paths) > 0 {
+		n, size := 0, 0
+		for n < len(paths) && (n == 0 || size+len(paths[n]) < 8000) { // Windows caps a command line at 32K
+			size += len(paths[n]) + 3
+			n++
+		}
+		b, err := run(ctx, dir, []string{"GIT_OPTIONAL_LOCKS=0"},
+			[]string{"--no-optional-locks", "-c", "filter.lfs.clean=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false"},
+			append([]string{"hash-object", "--"}, paths[:n]...)...)
+		if err != nil {
+			return nil, err
+		}
+		ids := strings.Fields(string(b))
+		if len(ids) != n {
+			return nil, fmt.Errorf("git hash-object: %d IDs for %d files", len(ids), n)
+		}
+		out = append(out, ids...)
+		paths = paths[n:]
+	}
+	return out, nil
 }

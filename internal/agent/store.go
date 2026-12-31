@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS file_ages (
 	first_seen   INTEGER NOT NULL,
 	PRIMARY KEY (checkout_key, path)
 );
+CREATE TABLE IF NOT EXISTS worktree_work ( -- see landed.go
+	checkout_key TEXT PRIMARY KEY,
+	files        TEXT NOT NULL,
+	lost         TEXT NOT NULL DEFAULT '',
+	parent_key   TEXT NOT NULL DEFAULT '',
+	lost_at      INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS outbox (
 	seq        INTEGER PRIMARY KEY AUTOINCREMENT,
 	item_key   TEXT NOT NULL UNIQUE,
