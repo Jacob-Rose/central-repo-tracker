@@ -4,6 +4,9 @@
 #
 #   RT_URL=https://repos.example.lan RT_READ_TOKEN=rtr_… scripts/rt-debug.sh <command>
 #
+# Unset, they are read from ~/.config/repo-tracker/debug-url and debug-token
+# (one line each), so every checkout on a machine shares them.
+#
 # Commands:
 #   status            pretty-print /api/v1/status
 #   export [repo-id]  save /api/v1/export to ./debug/export-<ts>.json
@@ -17,7 +20,11 @@ set -eu
 cd "$(git rev-parse --show-toplevel)"
 mkdir -p debug
 
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/repo-tracker
+
 need_server() {
+	[ -n "${RT_URL:-}" ] || [ ! -r "$conf/debug-url" ] || RT_URL=$(tr -d '[:space:]' <"$conf/debug-url")
+	[ -n "${RT_READ_TOKEN:-}" ] || [ ! -r "$conf/debug-token" ] || RT_READ_TOKEN=$(tr -d '[:space:]' <"$conf/debug-token")
 	: "${RT_URL:?set RT_URL to the server, e.g. https://repos.example.lan}"
 	: "${RT_READ_TOKEN:?set RT_READ_TOKEN to a read-only token (Account → Read-only access)}"
 }
@@ -76,7 +83,7 @@ replay)
 		RT_TAILSCALE_SOCKET=/nonexistent exec ./debug/rtd
 	;;
 *)
-	sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 	[ "$cmd" = help ] || exit 2
 	;;
 esac

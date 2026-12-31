@@ -140,6 +140,7 @@ ul.plain li { padding: 0.25rem 0; }
 .att.warn { border-left-color: var(--warn); }
 .att.info { border-left-color: var(--line); }
 .att .what { flex: 1; min-width: 14rem; }
+.att .detail { white-space: pre-line; overflow-wrap: anywhere; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
 
 @media (max-width: 640px) {

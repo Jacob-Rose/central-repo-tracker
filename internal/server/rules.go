@@ -177,8 +177,8 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 		// Gone from disk: only interesting if it had unsaved work that didn't
 		// land on the default branch first, and only for a week.
 		if (dirty || ahead > 0) && !c.Landed && rc.now.Sub(time.Unix(c.ObservedAt, 0)) < 7*24*time.Hour {
-			add("deleted_with_work", "alert", "Checkout disappeared with unfinished work: "+where,
-				workSummary(s)+". The last known state is all that's left.", "")
+			title, detail, hint := deletedText(c)
+			add("deleted_with_work", "alert", title+": "+where, detail, hint)
 		}
 		return out
 	}
@@ -259,6 +259,95 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 		add("behind_forge", "info", fmt.Sprintf("%d commit%s on %s not pulled: %s", f.LocalBehind, plural(f.LocalBehind, "", "s"), hostOf(f.Forge), where), "", hint)
 	}
 	return out
+}
+
+// deletedText words the alert for a checkout that disappeared with unfinished
+// work: what kind of folder it was, what was in it and when, where it was, and
+// what can still be done. The detail has one fact per line.
+func deletedText(c *Checkout) (title, detail, hint string) {
+	s := &c.Snap
+	dirty, ahead := s.Counts.Dirty(), upAhead(s) > 0
+	isWT := c.Kind == string(proto.KindLinkedWorktree)
+
+	what := "Checkout"
+	switch {
+	case isWT && s.Worktree != nil && s.Worktree.Ephemeral:
+		what = "Temporary worktree"
+	case isWT && c.AgentTool != "":
+		what = c.AgentTool + " worktree"
+	case isWT:
+		what = "Worktree"
+	}
+	var work []string
+	if dirty {
+		work = append(work, "uncommitted changes")
+	}
+	if ahead {
+		work = append(work, "unpushed commits")
+	}
+	title = what + " disappeared with " + strings.Join(work, " and ")
+
+	at := "on branch " + s.Head.Branch
+	switch {
+	case s.Head.Branch == "" && s.OpBranch != "":
+		at = "rebasing branch " + s.OpBranch
+	case s.Head.Branch == "":
+		at = "not on a branch"
+	}
+	if s.Head.OID != "" {
+		at += ", at commit " + shortOID(s.Head.OID)
+	}
+	// Relative times: the server's time zone is rarely the reader's. ObservedAt
+	// is when this state was first reported, not when the agent last looked.
+	seen := "Last change reported " + Age(c.ObservedAt)
+	if time.Since(time.Unix(c.ObservedAt, 0)) >= time.Minute {
+		seen += " ago"
+	}
+	if d := c.UpdatedAt - c.ObservedAt; d >= 0 {
+		seen += ", found missing " + gap(d) + " later"
+	}
+	lines := []string{workSummary(s) + "; " + at + ".", seen + "."}
+	if c.Path != "" {
+		lines = append(lines, "Was at "+c.Path)
+	}
+
+	// A worktree's commits and staged files are stored in its main checkout,
+	// so they outlive it for a while. Anything else went with the folder.
+	next := ""
+	if ahead {
+		if isWT && s.Head.OID != "" {
+			next = "The commits should still be in the main checkout: the command below, run there, puts them on a branch. "
+			hint = "git branch recovered-" + shortOID(s.Head.OID) + " " + s.Head.OID
+		} else {
+			next = "The commits are lost unless another copy has them. "
+		}
+	}
+	if dirty {
+		if isWT && s.Counts.Staged > 0 {
+			next += "Staged files may still be recoverable with git fsck --lost-found in the main checkout; other uncommitted changes can't be restored from here. "
+			if hint == "" {
+				hint = "git fsck --lost-found"
+			}
+		} else {
+			next += "Uncommitted changes can't be restored from here. "
+		}
+	}
+	lines = append(lines, next+"If this work was saved somewhere else, dismiss this.")
+	return title, strings.Join(lines, "\n"), hint
+}
+
+// gap renders a duration in seconds: "under a minute", "2m", "3h", "4d".
+func gap(sec int64) string {
+	switch {
+	case sec < 60:
+		return "under a minute"
+	case sec < 3600:
+		return fmt.Sprintf("%dm", sec/60)
+	case sec < 48*3600:
+		return fmt.Sprintf("%dh", sec/3600)
+	default:
+		return fmt.Sprintf("%dd", sec/86400)
+	}
 }
 
 func localOnlyExcludingHead(c *Checkout) []string {

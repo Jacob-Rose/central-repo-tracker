@@ -15,6 +15,10 @@ can't change anything.
    only its SHA-256 hash is stored.
 4. Hand it to the agent through a **secret prompt** (a secret input, an
    environment variable or a file), **never by pasting it in chat**.
+   To reuse it, keep it outside every checkout in
+   `~/.config/repo-tracker/debug-token` (`chmod 600`), with the server's
+   address in `debug-url` next to it. `scripts/rt-debug.sh` reads both, from
+   any worktree. Each machine needs its own copy.
 5. When the work is done, press **Revoke**. It stops working on the next
    request: validity isn't cached.
 
@@ -83,12 +87,13 @@ before the migration aren't recorded.
 ## Helper script
 
 `scripts/rt-debug.sh` wraps the endpoints. It reads `RT_URL` and
-`RT_READ_TOKEN` from the environment and passes the token to curl on stdin,
+`RT_READ_TOKEN` from the environment, or else from `debug-url` and
+`debug-token` in `~/.config/repo-tracker/`, and passes the token to curl on stdin,
 so it doesn't show in the process list. Output goes to `./debug/`, which
 git ignores.
 
 ```sh
-export RT_URL=https://repos.example.lan
+export RT_URL=https://repos.example.lan   # both optional with the files above
 export RT_READ_TOKEN=…          # from a secret prompt, not chat
 
 scripts/rt-debug.sh status            # pretty-printed status
