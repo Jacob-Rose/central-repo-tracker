@@ -244,12 +244,12 @@ ul.agents-here { display: flex; flex-wrap: wrap; gap: 0.2rem 1.4rem; margin: 0 0
 .htag-lead { stroke: var(--line); stroke-dasharray: 1 3; }
 .htag.is-idle { fill: var(--muted); font-weight: 400; }
 .graph-tip { position: fixed; z-index: 10; max-width: 22rem; padding: 0.4rem 0.55rem; border-radius: 6px; border: 1px solid var(--line);
-  background: var(--card); color: var(--fg); box-shadow: 0 4px 14px rgb(0 0 0 / 0.15); font-size: 12px; white-space: pre-line; pointer-events: none; }
+  background: var(--card); color: var(--fg); box-shadow: 0 4px 14px rgb(0 0 0 / 0.15); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
 /* A squashed point's commits: can be moved into, to scroll a long list. */
-.graph-tip.list { max-width: min(36rem, calc(100vw - 16px)); max-height: min(24rem, 60vh); overflow: auto; overscroll-behavior: contain; pointer-events: auto; }
-/* Clicked: stays up, in full, and its text can be selected. */
-.graph-tip.pinned { max-width: min(44rem, calc(100vw - 16px)); max-height: 80vh; overflow: auto; overscroll-behavior: contain; pointer-events: auto;
-  border-color: var(--accent); font-size: 13px; overflow-wrap: anywhere; }
+.graph-tip.list { max-width: min(36rem, calc(100vw - 16px)); max-height: min(24rem, 60vh); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; pointer-events: auto; }
+/* Clicked: stays up, taller, and its text can be selected. Nothing here may
+   change its width or its lines: they stay where they were being read. */
+.graph-tip.pinned { max-height: 80vh; overflow: auto; overscroll-behavior: contain; pointer-events: auto; border-color: var(--accent); }
 .act { font-weight: 400; opacity: 0.85; }
 .ref-agent.is-idle { background: transparent; color: var(--muted); border-color: var(--line); }
 .ref-agent.is-working::before, .ref-wip.is-working::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 0.3rem;

@@ -51,7 +51,7 @@
   // Hover (or focus) a point for its details; click it to pin them, in full,
   // until a click elsewhere. pinned is the data-row of the pinned point: the
   // point itself is replaced by live refreshes.
-  var tip = null, tipTimer = null, tipFor = null, tipAt = null, pinned = null;
+  var tip = null, tipTimer = null, tipFor = null, pinned = null;
   function showTip(el, x, y) {
     if (!tip) {
       tip = document.createElement("div");
@@ -63,11 +63,12 @@
     var text = el.getAttribute("data-tip"), list = el.classList.contains("folded");
     if (list && !pinned && !tip.hidden && tip.textContent === text) return; // stays put, to be moved into
     tipFor = el;
-    tipAt = { x: x, y: y };
     tip.textContent = text;
     tip.classList.toggle("list", list);
     tip.classList.toggle("pinned", !!pinned);
     tip.hidden = false;
+    tip.style.left = tip.style.top = "0"; // measured with the whole window's room
+    tip.style.maxHeight = "";
     tip.scrollTop = 0;
     var w = tip.offsetWidth, h = tip.offsetHeight;
     var left = Math.min(x + 14, window.innerWidth - w - 8);
@@ -77,9 +78,21 @@
   }
   function hideTip() { clearTimeout(tipTimer); if (tip && !pinned) tip.hidden = true; }
   function pinTip(el, x, y) {
+    var shown = tip && !tip.hidden && !pinned && tipFor.getAttribute("data-row") === el.getAttribute("data-row");
     pinned = el.getAttribute("data-row");
-    showTip(el, x, y);
+    if (shown) growTip(); else showTip(el, x, y);
     markPinned();
+  }
+  // Pins what is already shown where it is: only taller, each way there is
+  // more to see, so the line being read doesn't move.
+  function growTip() {
+    var r = tip.getBoundingClientRect(), above = tip.scrollTop, below = tip.scrollHeight - tip.clientHeight - above;
+    var up = Math.max(0, Math.min(above, r.top - 8));
+    var down = Math.max(0, Math.min(below, window.innerHeight - 8 - r.bottom));
+    tip.classList.add("pinned");
+    tip.style.top = r.top - up + "px";
+    tip.style.maxHeight = Math.ceil(r.height + up + down) + "px";
+    tip.scrollTop = above - up;
   }
   function closeTip() { pinned = null; hideTip(); markPinned(); }
   // Rings the pinned point, again after the graph is redrawn.
@@ -143,11 +156,7 @@
   }
   document.addEventListener("click", function (e) {
     if (downInTip) { // reading or selecting in it, even if the drag ended outside
-      if (!pinned && tip && !tip.hidden) {
-        var top = tip.scrollTop;
-        pinTip(tipFor, tipAt.x, tipAt.y);
-        tip.scrollTop = top;
-      }
+      if (!pinned && tip && !tip.hidden) pinTip(tipFor);
       return;
     }
     var el = tipTarget(e) || rowPoint(e) || (lastPointer === "touch" ? nearestPoint(e) : null);
@@ -167,10 +176,13 @@
   });
   document.addEventListener("focusin", function (e) {
     if (pinned || !e.target.getAttribute || !e.target.getAttribute("data-tip")) return;
+    if (tip && !tip.hidden && tipFor === e.target) return; // hovered, and now pressed
     var r = e.target.getBoundingClientRect();
     showTip(e.target, r.right, r.bottom);
   });
-  document.addEventListener("focusout", hideTip);
+  document.addEventListener("focusout", function (e) {
+    if (tipFor === e.target && !downInTip) hideTip();
+  });
   window.addEventListener("scroll", function (e) { if (!inTip(e)) hideTip(); }, true);
 
   // Working or idle: ages between renders without waiting for new data.
