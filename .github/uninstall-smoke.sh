@@ -3,8 +3,13 @@
 # that nothing is left. For CI's throwaway machines: it uses the real home.
 set -eu
 [ -n "${CI:-}" ] || { echo "only meant for CI: it would uninstall your own rt" >&2; exit 1; }
-ext=""; case "$(uname -s)" in MINGW*|MSYS*) ext=.exe; export MSYS_NO_PATHCONV=1 ;; esac
+ext=""
 dir="$HOME/rt-smoke"
+case "$(uname -s)" in MINGW*|MSYS*)
+  ext=.exe
+  dir="$(cygpath -m "$HOME")/rt-smoke" # C:/…, which both the shell and Windows programs read
+  export MSYS_NO_PATHCONV=1 ;;         # or schtasks' /TN would become a path
+esac
 mkdir -p "$dir/bin"
 rt="$dir/bin/rt$ext"
 go build -o "$rt" ./cmd/rt
@@ -14,6 +19,10 @@ git init -q "$dir/code/repo"
 "$rt" service install
 sleep 5
 "$rt" service status
+case "$(uname -s)" in
+MINGW*|MSYS*) tasklist | grep -i '^rt\.exe' ;;
+*) pgrep -f "$rt" ;;
+esac || { echo "the daemon never started" >&2; exit 1; }
 "$rt" uninstall -y --purge
 
 fail() { echo "left behind: $1" >&2; exit 1; }
