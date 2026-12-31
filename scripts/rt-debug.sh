@@ -8,6 +8,11 @@
 # (one line each), so every checkout on a machine shares them.
 #
 # Commands:
+#   repos [k=v…]     every project, summed up             (q=app, remote=<git url>)
+#   repo <id|slug>    one project: copies, branches, pull requests, issues, attention
+#   checkouts [k=v…] every copy and worktree              (unpushed=1 device=laptop)
+#   attention [k=v…] what needs a look
+#   activity [k=v…]  what changed, the last day           (since=7d)
 #   status            pretty-print /api/v1/status
 #   export [repo-id]  save /api/v1/export to ./debug/export-<ts>.json
 #   explain <repo-id> pretty-print /api/v1/repos/<id>/explain
@@ -45,6 +50,22 @@ pretty() {
 cmd=${1:-help}
 [ $# -gt 0 ] && shift
 case $cmd in
+repos | checkouts | attention | activity)
+	need_server
+	# Each argument is one key=value.
+	n=$#
+	while [ "$n" -gt 0 ]; do
+		set -- "$@" --data-urlencode "$1"
+		shift
+		n=$((n - 1))
+	done
+	get "/api/v1/$cmd" -G "$@" | pretty
+	;;
+repo)
+	need_server
+	: "${1:?usage: rt-debug.sh repo <id|slug>}"
+	get "/api/v1/repos/$1" | pretty
+	;;
 status)
 	need_server
 	get /api/v1/status | pretty
@@ -83,7 +104,7 @@ replay)
 		RT_TAILSCALE_SOCKET=/nonexistent exec ./debug/rtd
 	;;
 *)
-	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
 	[ "$cmd" = help ] || exit 2
 	;;
 esac

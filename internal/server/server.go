@@ -193,7 +193,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/users/{id}/enroll-code", s.require(PermUsers, s.enrollCodeFor))
 	mux.HandleFunc("POST /admin/devices/{id}/move", s.require(PermUsers, s.moveDevice))
 
-	// Read-only debug API (session or read token). See docs/debug-access.md.
+	// Read-only JSON API (session or read token). See docs/debug-access.md.
+	mux.HandleFunc("GET /api/v1/repos", s.requireRead(s.apiRepoList))
+	mux.HandleFunc("GET /api/v1/repos/{id}", s.requireRead(s.apiRepoDetail))
+	mux.HandleFunc("GET /api/v1/checkouts", s.requireRead(s.apiCheckoutList))
+	mux.HandleFunc("GET /api/v1/attention", s.requireRead(s.apiAttentionList))
+	mux.HandleFunc("GET /api/v1/activity", s.requireRead(s.apiActivity))
+	// And for debugging the server itself.
 	mux.HandleFunc("GET /api/v1/status", s.requireRead(s.apiStatus))
 	mux.HandleFunc("GET /api/v1/export", s.requireRead(allow(PermServer, s.apiExport)))
 	mux.HandleFunc("GET /api/v1/export/db", s.requireRead(allow(PermServer, s.apiExportDB)))

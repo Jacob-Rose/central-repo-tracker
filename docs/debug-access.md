@@ -1,7 +1,8 @@
 # Read-only debug access
 
-A read-only API token lets a coding agent, or any script, inspect the live
-server over its HTTP port: the pages, the data behind them as JSON, recent
+A read-only API token lets a coding agent, or any script, ask the live
+server about your repos (what is uncommitted or unpushed, and where) and
+inspect the server itself over its HTTP port: the pages, the data behind them as JSON, recent
 logs and job status, and a sanitized copy of the database to replay on a
 local build. It needs no SSH, no NAS shell and no admin password, and it
 can't change anything.
@@ -64,9 +65,49 @@ A missing, wrong, expired or revoked token gets `401` with a JSON body on
 session is still redirected to `/login`. All responses carry
 `Cache-Control: no-store`.
 
-## Endpoints
+## Endpoints: your repos
 
-All `GET`, behind a session **or** `Authorization: Bearer rtr_…`.
+All `GET`, behind a session **or** `Authorization: Bearer rtr_…`. Times are
+unix seconds, and `now` in each answer is the server's clock. A token sees its
+owner's copies, and an admin's sees everyone's; copies other members only
+share with its owner aren't included.
+
+| Endpoint | What |
+| --- | --- |
+| `/api/v1/repos` | A row per project: id, name, slug, default branch, remotes, forge repos, the devices that have it, counts (copies, dirty, unpushed, active, open pull requests, issues, attention items), last commit and activity. Filters: `q=` (part of the name), `remote=` (a git URL in any form), `archived=1` to include those. |
+| `/api/v1/repos/{id}` | One project, by id or slug: the same row, its `checkouts` as below with changed files and unpushed commits, every local branch per device, branches its remotes disagree on, open pull requests and issues, attention items and CI. `deleted=1` adds copies that are gone. |
+| `/api/v1/checkouts` | A row per copy and worktree: project, device, path, branch, upstream, comparison with each forge, change counts, stashes, a merge or rebase in progress, unpushed branches, agent, last activity. Filters: `repo=` (id or slug), `remote=`, `device=` (name or id), `dirty=`, `unpushed=` and `active=` (`1`, or `0` for the rest), `agent=` (a tool, or `any`), `deleted=1`, `files=1` for the changed files. |
+| `/api/v1/attention` | Open attention items, worst first, with the suggested fix in `hint`. `repo=`, `resolved=1` and `dismissed=1` to add those, `limit=`. |
+| `/api/v1/activity` | What changed in any copy, newest first, for the last day. `since=` (unix seconds, or `90m`, `24h`, `7d`), `repo=`, `device=`, `limit=`. |
+
+An unknown parameter is `400`, and an unknown project or device `404`, so a
+misspelled filter never looks like an empty (or full) answer. `more: true`
+means `limit` (500, at most 5,000) cut the list off.
+
+Reading a copy's row:
+
+- **It is as old as `observed_at`.** `device_stale: true` means the device
+  hasn't been heard from lately: `dirty: false` there says how it was, not
+  how it is.
+- `unpushed` lists branches with commits on no remote, as of the device's last
+  fetch or push, each under the copy that has it checked out, else under the
+  main one. `reason` is `ahead` (of its upstream), `never_pushed` or
+  `upstream_gone`; `ahead` is `null` when the number isn't known. A branch
+  whose commits are all on the default branch, or whose pull request was merged
+  at that commit, isn't listed. Commits on a detached HEAD aren't noticed.
+  `commits` (one project only) come from the newest 150 a device sends, so
+  older ones can be missing from it: go by `ahead`.
+- `active` means used within the last 2 hours.
+- File names and commit messages are only there for copies with
+  [privacy](sync-design.md) `paths` or `stats`: `privacy` says which. With the
+  default, `meta`, there are counts and commit ids only.
+
+```sh
+# Before starting work: is anyone else in this project?
+scripts/rt-debug.sh checkouts "remote=$(git remote get-url origin)" active=1
+```
+
+## Endpoints: the server
 
 | Endpoint | What |
 | --- | --- |
@@ -96,6 +137,11 @@ git ignores.
 export RT_URL=https://repos.example.lan   # both optional with the files above
 export RT_READ_TOKEN=…          # from a secret prompt, not chat
 
+scripts/rt-debug.sh repos             # every project
+scripts/rt-debug.sh repo <id|slug>    # one of them, in full
+scripts/rt-debug.sh checkouts unpushed=1 device=laptop
+scripts/rt-debug.sh attention
+scripts/rt-debug.sh activity since=7d
 scripts/rt-debug.sh status            # pretty-printed status
 scripts/rt-debug.sh export [repo-id]  # → debug/export-<ts>.json
 scripts/rt-debug.sh explain <repo-id>
