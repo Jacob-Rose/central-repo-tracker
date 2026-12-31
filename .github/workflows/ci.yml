@@ -72,3 +72,22 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  uninstall:
+    # rt uninstall is mostly platform code: launchd, Task Scheduler, deleting a
+    # running rt.exe. Only the real systems can show that it works.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -run 'Uninstall|CleanPath|UserPath|StopOthers' ./cmd/rt
+      - run: sh .github/uninstall-smoke.sh

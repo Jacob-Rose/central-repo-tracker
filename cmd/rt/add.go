@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -241,10 +240,10 @@ func plural(n int, one, many string) string {
 
 func confirm(q string) (bool, error) {
 	if !stdinIsTerm() {
-		return false, fmt.Errorf("not a terminal: pass -y to add without asking")
+		return false, fmt.Errorf("not a terminal: pass -y to go ahead without asking")
 	}
 	fmt.Printf("%s [y/N] ", q)
-	line, err := bufio.NewReader(stdin).ReadString('\n')
+	line, err := readLine(stdin)
 	if err != nil && line == "" {
 		fmt.Println()
 		return false, nil
@@ -254,4 +253,22 @@ func confirm(q string) (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// readLine reads one line and nothing past it, so a second question can follow.
+func readLine(r io.Reader) (string, error) {
+	var line []byte
+	b := make([]byte, 1)
+	for {
+		n, err := r.Read(b)
+		if n == 1 {
+			if b[0] == '\n' {
+				return string(line), nil
+			}
+			line = append(line, b[0])
+		}
+		if err != nil {
+			return string(line), err
+		}
+	}
 }

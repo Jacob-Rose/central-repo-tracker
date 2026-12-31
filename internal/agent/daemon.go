@@ -97,7 +97,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			return err
 		}
 	}
-	d.coll.indexes = newIndexCopies(filepath.Join(d.St.dir, "index-copies"))
+	d.coll.indexes = newIndexCopies(filepath.Join(d.St.dir, indexCopiesDir))
 	d.client, err = ClientFromStore(d.St)
 	if err != nil && !errors.Is(err, ErrNotEnrolled) {
 		return err

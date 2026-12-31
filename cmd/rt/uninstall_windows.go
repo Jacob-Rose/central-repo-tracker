@@ -1,0 +1,154 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+// stopOthers ends every other process running this rt.exe. Ending the
+// scheduled task stops only conhost, not the daemon it started, and a running
+// daemon keeps its files from being deleted.
+func stopOthers(exe string) error {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(snap)
+	e := windows.ProcessEntry32{}
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if e.ProcessID == uint32(os.Getpid()) || !strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), filepath.Base(exe)) {
+			continue
+		}
+		if err := stopIfRunning(e.ProcessID, exe); err != nil {
+			return fmt.Errorf("process %d: %w", e.ProcessID, err)
+		}
+	}
+	return nil
+}
+
+func stopIfRunning(pid uint32, exe string) error {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
+	if err != nil {
+		return nil // already gone, or another user's
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+		return nil
+	}
+	a, err1 := os.Stat(windows.UTF16ToString(buf[:n]))
+	b, err2 := os.Stat(exe)
+	if err1 != nil || err2 != nil || !os.SameFile(a, b) {
+		return nil // some other rt.exe
+	}
+	if err := windows.TerminateProcess(h, 1); err != nil {
+		return err
+	}
+	if s, err := windows.WaitForSingleObject(h, 10_000); err != nil || s != windows.WAIT_OBJECT_0 {
+		return errors.New("still running after 10 seconds")
+	}
+	return nil
+}
+
+// removeExe gets the running rt.exe out of its folder. Windows can't delete a
+// running program but can move it, so it goes to the temp folder, where a
+// short-lived cmd deletes it once this process has exited.
+func removeExe(exe string) error {
+	dir, err := os.MkdirTemp("", "rt-uninstall-")
+	if err != nil {
+		return err
+	}
+	old := filepath.Join(dir, "rt.exe")
+	if err := os.Rename(exe, old); err != nil {
+		// The temp folder is on another drive: leave it beside the original.
+		_ = os.Remove(dir)
+		dir, old = "", exe+".old"
+		if err := os.Rename(exe, old); err != nil {
+			return err
+		}
+	}
+	// The paths go through the environment so cmd needs no quoting of ours.
+	line := `/d /c ping -n 3 127.0.0.1 >nul & del /f /q "%RT_OLD_EXE%"`
+	if dir != "" {
+		line += ` & rmdir "%RT_OLD_DIR%"`
+	}
+	comspec := os.Getenv("ComSpec")
+	if comspec == "" {
+		comspec = "cmd.exe"
+	}
+	cmd := exec.Command(comspec)
+	cmd.Dir = os.TempDir() // not a folder that is about to be removed
+	cmd.Env = append(os.Environ(), "RT_OLD_EXE="+old, "RT_OLD_DIR="+dir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine:       `cmd.exe ` + line,
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW,
+	}
+	if err := cmd.Start(); err != nil {
+		fmt.Printf("Delete %s yourself once this command has finished.\n", old)
+	}
+	return nil
+}
+
+// cleanPath takes dir off the user PATH, where install.ps1 may have put it,
+// and removes the (empty) folder.
+func cleanPath(_, dir string) (string, error) {
+	_ = os.Remove(dir)
+	return dropUserPath(registry.CURRENT_USER, "Environment", dir)
+}
+
+func dropUserPath(root registry.Key, key, dir string) (string, error) {
+	k, err := registry.OpenKey(root, key, registry.QUERY_VALUE|registry.SET_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer k.Close()
+	// Raw, so %VARIABLES% in other entries are written back unexpanded.
+	old, typ, err := k.GetStringValue("Path")
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var keep []string
+	found := false
+	for _, p := range strings.Split(old, ";") {
+		full, err := registry.ExpandString(p)
+		if err != nil {
+			full = p
+		}
+		if p != "" && strings.EqualFold(strings.TrimRight(full, `\`), strings.TrimRight(dir, `\`)) {
+			found = true
+			continue
+		}
+		keep = append(keep, p)
+	}
+	if !found {
+		return "", nil
+	}
+	set := k.SetStringValue
+	if typ == registry.EXPAND_SZ {
+		set = k.SetExpandStringValue
+	}
+	if err := set("Path", strings.Join(keep, ";")); err != nil {
+		return "", err
+	}
+	return "user environment", nil
+}

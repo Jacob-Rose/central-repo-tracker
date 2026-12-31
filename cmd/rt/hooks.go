@@ -48,8 +48,8 @@ func cmdHooks(ctx context.Context, args []string) error {
 		}
 		return nil
 	case "uninstall":
-		for _, ev := range hookEvents {
-			_, _ = gitx.Run(ctx, "", "config", "--global", "--remove-section", "hook."+hookPrefix+ev)
+		if err := removeHooks(ctx); err != nil {
+			return err
 		}
 		fmt.Println("Removed repo-tracker git hooks.")
 		return nil
@@ -63,6 +63,21 @@ func cmdHooks(ctx context.Context, args []string) error {
 		return nil
 	}
 	return fmt.Errorf("usage: rt hooks install|uninstall|status")
+}
+
+// removeHooks takes the hooks out of the global git config. Having none, or no
+// git, is fine.
+func removeHooks(ctx context.Context) error {
+	for _, ev := range hookEvents {
+		name := "hook." + hookPrefix + ev
+		if out, err := gitx.Run(ctx, "", "config", "--global", "--get-regexp", "^"+strings.ReplaceAll(name, ".", `\.`)+`\.`); err != nil || len(out) == 0 {
+			continue
+		}
+		if _, err := gitx.Run(ctx, "", "config", "--global", "--remove-section", name); err != nil {
+			return fmt.Errorf("git hooks: %w", err)
+		}
+	}
+	return nil
 }
 
 func hooksSupported(v string) bool {
