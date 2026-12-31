@@ -141,7 +141,9 @@ func (f *debugFixture) getRoutes() []string {
 	_ = f.h.srv.DB.QueryRow(`SELECT slug FROM repos WHERE id = ?`, f.repoID).Scan(&slug)
 	return []string{"/", "/repos/" + slug, "/repos/" + slug + "?deleted=1", "/repos/" + slug + "/graph?graph_rows=120", "/devices", "/agents", "/attention",
 		"/attention?all=1", "/forges", "/settings", "/api/v1/status", "/api/v1/export", "/api/v1/export?repo=" + id,
-		"/api/v1/repos/" + id + "/explain", "/api/v1/logs", "/api/v1/export/db"}
+		"/api/v1/repos/" + id + "/explain", "/api/v1/logs", "/api/v1/export/db",
+		"/api/v1/repos?archived=1", "/api/v1/repos/" + slug, "/api/v1/repos/" + id + "?deleted=1", "/api/v1/checkouts?files=1&deleted=1",
+		"/api/v1/attention?resolved=1&dismissed=1", "/api/v1/activity?since=0"}
 }
 
 func TestReadTokenReadsPagesAndAPI(t *testing.T) {
