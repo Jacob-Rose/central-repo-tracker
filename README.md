@@ -173,12 +173,15 @@ the main checkout to read and answer, and moves to its own worktree and branch
 only once it changes something. `.claude/settings.json` enforces that: file
 edits in a checkout on `main` or `stable` are refused with a pointer to
 `t3_worktree_handoff` (`RT_ALLOW_MAIN_EDITS=1` lets them through). Run
-`make hooks` once per clone to clean up after them: a worktree goes when its
-branch has landed on main (squash merges too), or when it's an agent branch (`t3/*`, `claude/*`,
-`codex/*`) nobody committed on and nobody has touched for a day (a deleted
-chat). Worktrees with uncommitted changes, locked ones, and ones a running
-process is inside of are always kept. `make prune-worktrees N=1` shows what
-would go.
+`make hooks` once per clone to be told which worktrees are left over: those
+whose branch has landed on main (squash merges too), and agent branches
+(`t3/*`, `claude/*`, `codex/*`) nobody committed on and nobody has touched for
+a day (a deleted chat). Worktrees with uncommitted changes, locked ones, and
+ones a running process is inside of never count. Nothing is removed unless you
+run `make prune-worktrees` (`N=1` only lists), or let the hooks do it in this
+clone with `git config repo-tracker.pruneWorktrees true`. Removing a worktree
+also deletes its local branch and its git-ignored files (a local `.env`, build
+output).
 
 ## License
 

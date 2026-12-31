@@ -57,10 +57,11 @@ release:
 	git tag -a $(V) -m "$(V)"
 	git push --atomic origin HEAD:refs/heads/stable refs/tags/$(V) || { git tag -d $(V); exit 1; }
 
-# Clean up agent worktrees once their work is on main: installs hooks that
+# List agent worktrees once their work is on main, or remove them if this clone
+# has `git config repo-tracker.pruneWorktrees true`: installs hooks that
 # run scripts/prune-merged-worktrees.sh whenever main moves (post-commit,
 # post-merge: commit, cherry-pick, merge, pull, when the checkout is on main)
-# and whenever a worktree is created (post-checkout), which also sweeps away
+# and whenever a worktree is created (post-checkout), which also covers
 # abandoned ones from deleted chats.
 hooks:
 	@for h in post-commit post-merge post-checkout; do \
@@ -70,4 +71,4 @@ hooks:
 
 # Remove landed and abandoned worktrees now (N=1 only lists them).
 prune-worktrees:
-	@scripts/prune-merged-worktrees.sh $(if $(N),-n)
+	@scripts/prune-merged-worktrees.sh $(if $(N),-n,-f)
