@@ -85,7 +85,7 @@ first, and remembered per user (`users.org_view`).
 | Agent work | your agents | everyone's who shares, with a commit graph for each repo that has an agent active in the last 2 hours |
 | Pull requests | in your repos (yours, or your own forge accounts list them), and any you wrote or are asked to review | also those org-wide forge accounts list |
 | Issues | the same, with assigned instead of asked to review | also those org-wide forge accounts list |
-| Dashboard | repos you have, or your own forge accounts list; your copies | also organization repos, those of org-wide forge accounts, and others' shared copies as `user/device` |
+| Dashboard | repos you have, or your own forge accounts list; your copies | also organization repos, those of org-wide forge accounts, and others' shared copies as `user/device`; each repo counts your computers and other people's ("organization computers") apart |
 | Repo page | your copies | also People |
 | Devices, attention, forges | yours | the same for members; everyone's for admins |
 
