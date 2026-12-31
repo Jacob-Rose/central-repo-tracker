@@ -4,7 +4,8 @@
 # Two kinds go:
 #  - landed: someone committed on the branch (its reflog has a commit, merge,
 #    cherry-pick or rebase entry) and every one of its commits is on main,
-#    compared by patch so cherry-picks and rebases count too;
+#    compared by patch so cherry-picks and rebases count too, or merging it
+#    would change nothing on main (a squash merge, whatever its patch became);
 #  - abandoned: an agent branch (t3/*, claude/*, codex/*) nobody committed on,
 #    whose tip is already on main, untouched for STALE_HOURS (default 24).
 #    That's a chat that was deleted, or never got past reading. If its thread
@@ -64,6 +65,19 @@ recent() {
 	[ -n "$(find "$1" "$gd" -maxdepth 1 -mmin "-$stale_min" 2>/dev/null | head -n 1)" ]
 }
 
+# merged_already REF: REF changed something, and merging it into main would
+# change nothing: its content is there. A squash merge's patch differs from the
+# branch's commits when there were several, or when main was merged in and a
+# conflict resolved, so comparing patches misses it. Unsure means no: a
+# conflict, a branch with no net change (its commits may have been reverted on
+# purpose), or a git older than 2.38, which has no merge-tree --write-tree.
+merged_already() {
+	mb=$(git merge-base "$base" "$1") || return 1
+	git diff --quiet "$mb" "$1" -- && return 1
+	merged=$(git merge-tree --write-tree "$base" "$1" 2>/dev/null) || return 1
+	[ "$merged" = "$(git rev-parse "$base^{tree}")" ]
+}
+
 git worktree list --porcelain | awk '
 	/^worktree /{wt=substr($0,10); br=""; lk=0}
 	/^branch /{br=substr($0,8)}
@@ -79,8 +93,9 @@ git worktree list --porcelain | awk '
 
 	if git reflog show --format=%gs "$ref" -- 2>/dev/null |
 		grep -Eq '^(commit|merge|cherry-pick|rebase)'; then
-		# Landed: every commit on it is already on main (patch-equivalent).
-		[ -z "$(git cherry "$base" "$ref" | grep '^+')" ] || continue
+		# Landed: every commit on it is already on main (patch-equivalent),
+		# or all of its content is.
+		[ -z "$(git cherry "$base" "$ref" | grep '^+')" ] || merged_already "$ref" || continue
 		why="merged"
 	else
 		# Never committed on: only abandoned agent worktrees, left alone a while.
