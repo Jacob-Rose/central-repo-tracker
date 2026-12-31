@@ -8,7 +8,7 @@
 </div>
 {{if .Graphs}}
 <div class="head"><h2>At work now <span class="muted">{{len .Graphs}} repo{{if ne (len .Graphs) 1}}s{{end}}</span></h2>
-  <details class="help" data-key="help-atwork"><summary aria-label="About these graphs">?</summary><p>The newest commits of each repo with an agent active in the last 2 hours{{if $.User.Personal}}, yours only: tick <strong>Show people in org</strong> for everyone's{{end}}. Dashed points are uncommitted changes, hollow ones are on no remote yet. Hover or tap a point for details.</p></details>
+  <details class="help" data-key="help-atwork"><summary aria-label="About these graphs">?</summary><p>The newest commits of each repo with an agent active in the last 2 hours{{if $.User.Personal}}, yours only: tick <strong>Show people in org</strong> for everyone's{{end}}. Dashed points are uncommitted changes, hollow ones are on no remote yet. Hover a point for details; click it to keep them open.</p></details>
 </div>
 {{range .Graphs}}
 <div class="card graph-card graph-mini" data-active-for="{{activeFor}}">

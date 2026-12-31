@@ -48,8 +48,10 @@
     }).reduce(function (m, x) { if (x) m[x[0]] = x[1]; return m; }, {});
   }
 
-  // Hover (or focus) a point for its details.
-  var tip = null, tipTimer = null;
+  // Hover (or focus) a point for its details; click it to pin them, in full,
+  // until a click elsewhere. pinned is the data-row of the pinned point: the
+  // point itself is replaced by live refreshes.
+  var tip = null, tipTimer = null, tipFor = null, pinned = null;
   function showTip(el, x, y) {
     if (!tip) {
       tip = document.createElement("div");
@@ -59,10 +61,14 @@
     }
     clearTimeout(tipTimer);
     var text = el.getAttribute("data-tip"), list = el.classList.contains("folded");
-    if (list && !tip.hidden && tip.textContent === text) return; // stays put, to be moved into
+    if (list && !pinned && !tip.hidden && tip.textContent === text) return; // stays put, to be moved into
+    tipFor = el;
     tip.textContent = text;
     tip.classList.toggle("list", list);
+    tip.classList.toggle("pinned", !!pinned);
     tip.hidden = false;
+    tip.style.left = tip.style.top = "0"; // measured with the whole window's room
+    tip.style.maxHeight = "";
     tip.scrollTop = 0;
     var w = tip.offsetWidth, h = tip.offsetHeight;
     var left = Math.min(x + 14, window.innerWidth - w - 8);
@@ -70,7 +76,31 @@
     tip.style.left = Math.max(8, left) + "px";
     tip.style.top = Math.max(8, top) + "px";
   }
-  function hideTip() { clearTimeout(tipTimer); if (tip) tip.hidden = true; }
+  function hideTip() { clearTimeout(tipTimer); if (tip && !pinned) tip.hidden = true; }
+  function pinTip(el, x, y) {
+    var shown = tip && !tip.hidden && !pinned && tipFor.getAttribute("data-row") === el.getAttribute("data-row");
+    pinned = el.getAttribute("data-row");
+    if (shown) growTip(); else showTip(el, x, y);
+    markPinned();
+  }
+  // Pins what is already shown where it is: only taller, each way there is
+  // more to see, so the line being read doesn't move.
+  function growTip() {
+    var r = tip.getBoundingClientRect(), above = tip.scrollTop, below = tip.scrollHeight - tip.clientHeight - above;
+    var up = Math.max(0, Math.min(above, r.top - 8));
+    var down = Math.max(0, Math.min(below, window.innerHeight - 8 - r.bottom));
+    tip.classList.add("pinned");
+    tip.style.top = r.top - up + "px";
+    tip.style.maxHeight = Math.ceil(r.height + up + down) + "px";
+    tip.scrollTop = above - up;
+  }
+  function closeTip() { pinned = null; hideTip(); markPinned(); }
+  // Rings the pinned point, again after the graph is redrawn.
+  function markPinned() {
+    document.querySelectorAll("circle[data-row]").forEach(function (c) {
+      c.classList.toggle("pinned", c.getAttribute("data-row") === pinned);
+    });
+  }
   // A list of commits lingers so the pointer can reach it.
   function leaveTip() {
     if (!tip || !tip.classList.contains("list")) { hideTip(); return; }
@@ -82,8 +112,17 @@
   function tipTarget(e) {
     var el = e.target.closest ? e.target.closest("[data-tip], [data-tip-of]") : null;
     if (!el || el.hasAttribute("data-tip")) return el;
+    return pointOf(el, el.getAttribute("data-tip-of"));
+  }
+  function pointOf(el, row) {
     var card = el.closest(".graph-card");
-    return card && card.querySelector('circle[data-row="' + CSS.escape(el.getAttribute("data-tip-of")) + '"]');
+    return card && card.querySelector('circle[data-row="' + CSS.escape(row) + '"]');
+  }
+  // The point of the list row clicked, unless its text was being selected.
+  function rowPoint(e) {
+    var li = e.target.closest && e.target.closest(".graph-rows li[data-pin-of]");
+    if (!li || !window.getSelection().isCollapsed) return null;
+    return pointOf(li, li.getAttribute("data-pin-of"));
   }
   // Hover is for mice and pens; a finger taps instead (below), and its
   // pointerout on lifting would hide the tip at once.
@@ -91,20 +130,20 @@
   document.addEventListener("pointerover", function (e) {
     if (inTip(e)) { clearTimeout(tipTimer); return; }
     var el = tipTarget(e);
-    if (el && hovers(e)) showTip(el, e.clientX, e.clientY);
+    if (el && !pinned && hovers(e)) showTip(el, e.clientX, e.clientY);
   });
   document.addEventListener("pointermove", function (e) {
     var el = tipTarget(e);
-    if (el && hovers(e) && tip && !tip.hidden) showTip(el, e.clientX, e.clientY);
+    if (el && !pinned && hovers(e) && tip && !tip.hidden) showTip(el, e.clientX, e.clientY);
   });
   document.addEventListener("pointerout", function (e) {
     if ((inTip(e) || tipTarget(e)) && hovers(e)) leaveTip();
   });
 
-  // Tap a point to show its details; tap anywhere else to hide them. Points
-  // are small for a finger, so a tap near one counts.
-  var lastPointer = "mouse";
-  document.addEventListener("pointerdown", function (e) { lastPointer = e.pointerType; }, true);
+  // Click or tap a point to pin its details; again, or anywhere else, to
+  // close them. Points are small for a finger, so a tap near one counts.
+  var lastPointer = "mouse", downInTip = false;
+  document.addEventListener("pointerdown", function (e) { lastPointer = e.pointerType; downInTip = inTip(e); }, true);
   function nearestPoint(e) {
     var svg = e.target.closest && e.target.closest("svg.graph-svg");
     if (!svg) return null;
@@ -116,20 +155,34 @@
     return best;
   }
   document.addEventListener("click", function (e) {
-    if (lastPointer !== "touch" || inTip(e)) return;
-    var el = tipTarget(e) || nearestPoint(e);
-    if (!el) { hideTip(); return; }
-    if (tip && !tip.hidden && tip.dataset.for === el.getAttribute("data-tip")) { hideTip(); return; } // second tap closes
+    if (downInTip) { // reading or selecting in it, even if the drag ended outside
+      if (!pinned && tip && !tip.hidden) pinTip(tipFor);
+      return;
+    }
+    var el = tipTarget(e) || rowPoint(e) || (lastPointer === "touch" ? nearestPoint(e) : null);
+    if (!el || pinned === el.getAttribute("data-row")) { closeTip(); return; }
+    if (lastPointer !== "touch" && e.detail) { pinTip(el, e.clientX, e.clientY); return; }
     var r = (e.target.closest("[data-tip-of]") || el).getBoundingClientRect();
-    showTip(el, r.x + r.width / 2, r.y + r.height / 2);
-    tip.dataset.for = el.getAttribute("data-tip");
+    pinTip(el, r.x + r.width / 2, r.y + r.height / 2);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { closeTip(); return; }
+    var el = e.target;
+    if (e.key !== "Enter" && e.key !== " " || !el.matches || !el.matches("circle[data-tip]")) return;
+    e.preventDefault(); // Space would scroll
+    if (pinned === el.getAttribute("data-row")) { closeTip(); return; }
+    var r = el.getBoundingClientRect();
+    pinTip(el, r.right, r.bottom);
   });
   document.addEventListener("focusin", function (e) {
-    if (!e.target.getAttribute || !e.target.getAttribute("data-tip")) return;
+    if (pinned || !e.target.getAttribute || !e.target.getAttribute("data-tip")) return;
+    if (tip && !tip.hidden && tipFor === e.target) return; // hovered, and now pressed
     var r = e.target.getBoundingClientRect();
     showTip(e.target, r.right, r.bottom);
   });
-  document.addEventListener("focusout", hideTip);
+  document.addEventListener("focusout", function (e) {
+    if (tipFor === e.target && !downInTip) hideTip();
+  });
   window.addEventListener("scroll", function (e) { if (!inTip(e)) hideTip(); }, true);
 
   // Working or idle: ages between renders without waiting for new data.
@@ -197,6 +250,7 @@
         cur.replaceWith(next);
         applyGraphMode(savedMode(), toNewest);
         if (!toNewest) restoreAnchors(a);
+        markPinned();
         tickActivity();
       })
       .finally(function () {
@@ -357,7 +411,7 @@
   }
 
   function refresh() {
-    var reading = tip && !tip.hidden && tip.classList.contains("list");
+    var reading = tip && !tip.hidden && !pinned && tip.classList.contains("list");
     if (busy || reading || userIsEditing()) { schedule(2000); return; }
     busy = true;
     fetch(liveURL(), { headers: { "X-Live": "1" }, credentials: "same-origin" })
@@ -375,6 +429,7 @@
         document.getElementById("main").innerHTML = next.innerHTML;
         miniScroll(minis);
         hideTip();
+        markPinned();
         if (top && (g = document.getElementById("graph"))) g.scrollTop = top;
         applyGraphMode(savedMode(), false);
         if ((gh = document.getElementById("graph-h"))) gh.scrollLeft = gh.scrollWidth - gh.clientWidth - fromRight;
