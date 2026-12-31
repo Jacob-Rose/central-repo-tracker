@@ -26,7 +26,7 @@
 <div class="att {{.Severity}}">
   <div class="what">
     <div>{{if .RepoSlug}}<a href="/repos/{{.RepoSlug}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{with .Owner}} <span class="tag">{{.}}</span>{{end}}</div>
-    {{if .Detail}}<div class="small muted">{{.Detail}}</div>{{end}}
+    {{if .Detail}}<div class="detail small muted">{{.Detail}}</div>{{end}}
     {{if .Hint}}<code class="small">{{.Hint}}</code>{{end}}
   </div>
   <span class="small muted nowrap">since {{age .FirstSeen}}</span>
