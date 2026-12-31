@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"text/template"
+	"time"
 )
 
 // rt service: run `rt daemon` at login as the current user. No root, no
@@ -92,14 +93,22 @@ func cmdService(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: rt service install|uninstall|status")
 	}
+	if args[0] == "uninstall" {
+		if err := uninstallService(); err != nil {
+			return err
+		}
+		fmt.Println("Removed.")
+		return nil
+	}
 	d, err := serviceData()
 	if err != nil {
 		return err
 	}
 	home, _ := os.UserHomeDir()
+	d.Log = serviceLog(home)
 	switch runtime.GOOS {
 	case "linux":
-		unit := filepath.Join(home, ".config", "systemd", "user", serviceName+".service")
+		unit := systemdUnitPath(home)
 		switch args[0] {
 		case "install":
 			if err := writeTemplate(unit, systemdUnit, d); err != nil {
@@ -114,22 +123,13 @@ func cmdService(ctx context.Context, args []string) error {
 			fmt.Printf("Installed %s and started it.\nLogs: journalctl --user -u %s -f\n", unit, serviceName)
 			fmt.Println("To keep it running while logged out: loginctl enable-linger $USER")
 			return nil
-		case "uninstall":
-			_ = run("systemctl", "--user", "disable", "--now", serviceName)
-			if err := os.Remove(unit); err != nil && !os.IsNotExist(err) {
-				return err
-			}
-			_ = run("systemctl", "--user", "daemon-reload")
-			fmt.Println("Removed.")
-			return nil
 		case "status":
 			out, _ := exec.Command("systemctl", "--user", "status", "--no-pager", "-n", "5", serviceName).CombinedOutput()
 			fmt.Print(string(out))
 			return nil
 		}
 	case "darwin":
-		plist := filepath.Join(home, "Library", "LaunchAgents", "dev.repo-tracker.agent.plist")
-		d.Log = filepath.Join(home, "Library", "Logs", "repo-tracker.log")
+		plist := launchdPlistPath(home)
 		domain := fmt.Sprintf("gui/%d", os.Getuid())
 		switch args[0] {
 		case "install":
@@ -142,24 +142,12 @@ func cmdService(ctx context.Context, args []string) error {
 			}
 			fmt.Printf("Installed %s.\nLogs: %s\n", plist, d.Log)
 			return nil
-		case "uninstall":
-			_ = run("launchctl", "bootout", domain, plist)
-			if err := os.Remove(plist); err != nil && !os.IsNotExist(err) {
-				return err
-			}
-			fmt.Println("Removed.")
-			return nil
 		case "status":
 			out, _ := exec.Command("launchctl", "print", domain+"/dev.repo-tracker.agent").CombinedOutput()
 			fmt.Print(string(out))
 			return nil
 		}
 	case "windows":
-		logDir := os.Getenv("LOCALAPPDATA")
-		if logDir == "" {
-			logDir = home
-		}
-		d.Log = filepath.Join(logDir, "repo-tracker", "daemon.log")
 		switch args[0] {
 		case "install":
 			// Hidden window via conhost --headless (Windows 10 1809+).
@@ -170,13 +158,6 @@ func cmdService(ctx context.Context, args []string) error {
 			_ = run("schtasks", "/Run", "/TN", serviceName)
 			fmt.Printf("Installed scheduled task %q (runs at logon).\nLogs: %s\n", serviceName, d.Log)
 			return nil
-		case "uninstall":
-			_ = run("schtasks", "/End", "/TN", serviceName)
-			if err := run("schtasks", "/Delete", "/F", "/TN", serviceName); err != nil {
-				return err
-			}
-			fmt.Println("Removed.")
-			return nil
 		case "status":
 			out, _ := exec.Command("schtasks", "/Query", "/TN", serviceName, "/V", "/FO", "LIST").CombinedOutput()
 			fmt.Print(string(out))
@@ -186,6 +167,81 @@ func cmdService(ctx context.Context, args []string) error {
 		return fmt.Errorf("rt service isn't supported on %s; run rt daemon from your init system", runtime.GOOS)
 	}
 	return fmt.Errorf("usage: rt service install|uninstall|status")
+}
+
+func systemdUnitPath(home string) string {
+	return filepath.Join(home, ".config", "systemd", "user", serviceName+".service")
+}
+
+func launchdPlistPath(home string) string {
+	return filepath.Join(home, "Library", "LaunchAgents", "dev.repo-tracker.agent.plist")
+}
+
+// serviceLog is the file the service logs to, or "" on Linux (the journal).
+func serviceLog(home string) string {
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Logs", "repo-tracker.log")
+	case "windows":
+		dir := os.Getenv("LOCALAPPDATA")
+		if dir == "" {
+			dir = home
+		}
+		return filepath.Join(dir, "repo-tracker", "daemon.log")
+	}
+	return ""
+}
+
+// uninstallService stops the service and removes it. It succeeds when there is
+// none, and fails when one is installed but can't be stopped.
+func uninstallService() error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	switch runtime.GOOS {
+	case "linux":
+		unit := systemdUnitPath(home)
+		_, statErr := os.Stat(unit)
+		if err := run("systemctl", "--user", "disable", "--now", serviceName); err != nil && statErr == nil {
+			// Fine if it isn't running anyway, or there's no systemd here. With
+			// no connection to the user's systemd (sudo, some SSH sessions)
+			// there's no telling.
+			if _, missing := exec.LookPath("systemctl"); missing == nil {
+				out, _ := exec.Command("systemctl", "--user", "is-active", serviceName).Output()
+				switch strings.TrimSpace(string(out)) {
+				case "inactive", "failed", "unknown":
+				default:
+					return err
+				}
+			}
+		}
+		if err := removeFile(unit); err != nil {
+			return err
+		}
+		_ = run("systemctl", "--user", "daemon-reload")
+	case "darwin":
+		target := fmt.Sprintf("gui/%d/dev.repo-tracker.agent", os.Getuid())
+		// bootout can return before the daemon has exited.
+		bootErr := run("launchctl", "bootout", target)
+		for i := 0; exec.Command("launchctl", "print", target).Run() == nil; i++ {
+			if i == 50 {
+				if bootErr != nil {
+					return bootErr
+				}
+				return fmt.Errorf("%s is still running", target)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return removeFile(launchdPlistPath(home))
+	case "windows":
+		if exec.Command("schtasks", "/Query", "/TN", serviceName).Run() != nil {
+			return nil // not installed
+		}
+		_ = run("schtasks", "/End", "/TN", serviceName)
+		return run("schtasks", "/Delete", "/F", "/TN", serviceName)
+	}
+	return nil
 }
 
 func writeTemplate(path string, t *template.Template, d svcData) error {

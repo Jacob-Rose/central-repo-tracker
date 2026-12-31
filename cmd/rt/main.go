@@ -35,6 +35,7 @@ Use:
   rt hooks install|uninstall|status   global git hooks that tag agent work
   rt mark <tool> [--session id] | rt mark --clear   tag this worktree as agent work
   rt update [--check]                 install the latest release (the daemon does this daily)
+  rt uninstall [--purge] [--dry-run]  remove rt, its service and hooks; asks before deleting saved data
   rt version
 `
 
@@ -55,6 +56,8 @@ func main() {
 		fmt.Print(usage)
 	case "update":
 		err = cmdUpdate(ctx, args[1:])
+	case "uninstall":
+		err = cmdUninstall(ctx, args[1:]) // opens (and deletes) the store itself
 	case "hook":
 		// Called by git; must be fast, silent and always succeed.
 		runHook(args[1:])

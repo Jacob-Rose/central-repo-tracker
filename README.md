@@ -67,6 +67,7 @@ rt service install|uninstall|status
 rt hooks install|uninstall|status
 rt mark <tool> | --clear    tag the current worktree as agent work
 rt update [--check]         install the latest release
+rt uninstall [--purge | --keep-data] [-y] [--dry-run]
 ```
 
 **Updates:** the daemon checks GitHub Releases daily (releases are only
@@ -76,6 +77,18 @@ does it now, `rt update --check` only looks, and `rt config auto_update off`
 turns the automatic part off. Builds from `go install` are development
 builds and never update themselves. On Windows, see
 [Updating the agent on Windows](#updating-the-agent-on-windows) first.
+
+**Uninstalling:** `rt uninstall` stops and removes the background service, the
+global git hooks, temporary files, logs and `rt` itself, on Linux, macOS and
+Windows. It then asks, separately, whether to delete the saved data: tracked
+folders, settings, the enrollment, and agent tags in your repos' git folders.
+The default is to keep it, so a later install carries on where it left off
+(`--purge` deletes and `--keep-data` keeps without asking; `-y` alone keeps).
+`--dry-run` only shows what would go. The PATH entry the installer added goes
+too, unless other programs are in that folder. Your repositories are never
+touched. It leaves the `.repo-tracker-volume` file on removable drives, which
+your other machines use to recognise them, and the machine's entry on the
+server, which you can revoke under **Devices**.
 
 **Several workspaces, deleted folders:** every clone and worktree is
 tracked on its own, even many of the same repo on one machine. Deleting one
