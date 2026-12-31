@@ -148,7 +148,7 @@
 <div class="card graph-card" id="graph-card" data-mode="timeline" data-active-for="{{activeFor}}" data-rows="{{.GraphRows}}" data-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphRows}}"{{if .GraphMore}} data-more-url="/repos/{{.Repo.Slug}}/graph?graph_rows={{.GraphMore}}"{{end}}>
   <div class="graph-head">
     <div class="head"><h2>Commit graph</h2>
-    {{with .Graph}}<details class="help" data-key="help-graph"><summary aria-label="About the commit graph">?</summary><p>The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if .Landed}} A dashed line back into the default branch is a squash- or rebase-merged pull request: the forge knows where it landed, git doesn't.{{end}}{{if .Squashed}} Squashed view: a large point stands for a run of commits; hover it to list them. Nothing is changed in git.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit descriptions appear for copies at privacy level <code>paths</code> or above.{{end}} Hover or tap a point for details.</p></details>{{end}}</div>
+    {{with .Graph}}<details class="help" data-key="help-graph"><summary aria-label="About the commit graph">?</summary><p>The newest commits of every copy, joined by SHA, with each device's branches and agents, and older history from a forge copy as you scroll back.{{if .Wip}} Dashed points are uncommitted changes sitting on a copy's HEAD.{{end}}{{if .Unpushed}} Hollow commits are on no remote yet.{{end}}{{if .Landed}} A dashed line back into the default branch is a squash- or rebase-merged pull request: the forge knows where it landed, git doesn't.{{end}}{{if .Squashed}} Squashed view: a large point stands for a run of commits; hover or click it to list them. Nothing is changed in git.{{end}} Agents and uncommitted changes count as working when touched in the last {{activeFor | minutes}} minutes.{{if not .Subjects}} Commit descriptions appear for copies at privacy level <code>paths</code> or above.{{end}} Hover a point for details; click it to keep them open.</p></details>{{end}}</div>
     {{if .Graph}}<div class="graph-opts">
     <div class="seg"><button type="button" class="small" data-graph-squash aria-pressed="{{.Squash}}" title="Fold each straight run of commits into one point, leaving merges, splits and branch tips. Only the drawing: nothing is squashed in git.">Squashed</button></div>
     <div class="seg" role="group" aria-label="Graph layout">
@@ -169,7 +169,7 @@
       {{range .Rows}}{{template "graph-point" (list . .X .Y)}}{{end}}
     </svg>
     <ol class="graph-rows" style="padding-left: {{.Width}}px">
-      {{range .Rows}}<li{{if .Wip}} class="wip"{{end}}>
+      {{range .Rows}}<li{{if .Wip}} class="wip"{{end}} data-pin-of="{{.OID}}">
         {{if .Short}}<code class="small muted" title="{{.OID}}{{if .Unpushed}} · on no remote{{end}}">{{.Short}}</code>{{end}}
         {{range .ShownLabels}}{{if or (eq .Class "agent") (eq .Class "wip")}}{{template "activity" (list (print "ref ref-" .Class) .Text .ActAt .Title)}}{{else}}<span class="ref ref-{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}
         {{with .HiddenLabels}}<span class="ref ref-remote ref-more" title="{{join . "\n"}}">+{{len .}}</span>{{end}}
