@@ -629,36 +629,51 @@ func (r *Repo) Callouts() []Callout {
 	return out
 }
 
-// Where is a device that holds a checkout of the repo.
-type Where struct {
-	Name  string
-	Stale bool
-	Last  int64
-	Other bool // someone else's
+// Computers are devices that hold a copy of a repo, once each: the viewer's
+// own, or other people's.
+type Computers struct {
+	N     int
+	Names string // one per line, with when a stale one was last seen
 }
 
-// Where lists the devices holding this repo, by name, once each.
-func (r *Repo) Where() []Where {
+// Mine are the viewer's computers that hold this repo.
+func (r *Repo) Mine(me int64) Computers { return r.computers(me, true) }
+
+// Theirs are other people's computers that hold it, as far as the viewer may
+// see: everyone's for admins, else those that share their copies.
+func (r *Repo) Theirs(me int64) Computers { return r.computers(me, false) }
+
+func (r *Repo) computers(me int64, mine bool) Computers {
 	seen := map[string]bool{}
-	var out []Where
+	var names []string
+	add := func(prefix string, d Sharer) {
+		if seen[d.DeviceID] {
+			return
+		}
+		seen[d.DeviceID] = true
+		n := prefix + d.Name
+		if d.Stale() {
+			n += " (last seen " + ago(d.Last) + ")"
+		}
+		names = append(names, n)
+	}
 	for _, c := range r.Checkouts {
+		if (c.UserID == me) != mine {
+			continue
+		}
 		for _, d := range append([]Sharer{{DeviceID: c.DeviceID, Name: c.DeviceName, Last: c.DeviceLast}}, c.SharedWith...) {
-			if !seen[d.DeviceID] {
-				seen[d.DeviceID] = true
-				out = append(out, Where{Name: d.Name, Stale: d.Stale(), Last: d.Last})
+			add("", d)
+		}
+	}
+	if !mine {
+		for _, c := range r.Others {
+			for _, d := range append([]Sharer{{DeviceID: c.device, Name: c.Device, Last: c.lastSeen}}, c.SharedWith...) {
+				add(c.username+"/", d)
 			}
 		}
 	}
-	for _, c := range r.Others {
-		for _, d := range append([]Sharer{{DeviceID: c.device, Name: c.Device, Last: c.lastSeen}}, c.SharedWith...) {
-			if !seen[d.DeviceID] {
-				seen[d.DeviceID] = true
-				out = append(out, Where{Name: c.username + "/" + d.Name, Stale: d.Stale(), Last: d.Last, Other: true})
-			}
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
-	return out
+	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
+	return Computers{N: len(names), Names: strings.Join(names, "\n")}
 }
 
 func (s *Server) loadRepos(ctx context.Context) ([]*Repo, error) {

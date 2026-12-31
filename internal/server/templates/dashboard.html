@@ -36,8 +36,11 @@
       {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
       {{if and .Count (not .Callouts)}}<span class="clean-text small" title="Everything is committed and pushed, everywhere">✓ clean</span>{{end}}
       <span class="where small muted">
-        {{- with .Where}}on {{range $i, $w := .}}{{if $i}}, {{end}}<span{{if $w.Other}} data-other{{end}}{{if $w.Stale}} title="last seen {{age $w.Last}} ago"{{end}}>{{$w.Name}}{{if $w.Stale}} ·{{age $w.Last}}{{end}}</span>{{end}}
-        {{- else}}{{if .Forge}}forge only{{else}}no copies to show{{end}}{{end -}}
+        {{- $mine := .Mine $.User.ID}}{{$theirs := .Theirs $.User.ID}}
+        {{- with $mine}}{{if .N}}<span title="{{.Names}}">{{.N}} personal computer{{if ne .N 1}}s{{end}}</span>{{end}}{{end}}
+        {{- if and $mine.N $theirs.N}}, {{end}}
+        {{- with $theirs}}{{if .N}}<span data-other title="{{.Names}}">{{.N}} organization computer{{if ne .N 1}}s{{end}}</span>{{end}}{{end}}
+        {{- if not (or $mine.N $theirs.N)}}{{if .Forge}}forge only{{else}}no copies to show{{end}}{{end -}}
       </span>
       {{- with $.Data.Sort}}
       {{- if eq . "commit"}}{{with $r.LastCommit}}<span class="when small muted">committed {{age .}} ago</span>{{end}}
