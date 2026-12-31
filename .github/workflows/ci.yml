@@ -90,4 +90,4 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -count=1 -run 'Uninstall|CleanPath|UserPath|StopOthers' ./cmd/rt
-      - run: ./.github/uninstall-smoke.sh
+      - run: sh .github/uninstall-smoke.sh
