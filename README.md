@@ -174,7 +174,7 @@ only once it changes something. `.claude/settings.json` enforces that: file
 edits in a checkout on `main` or `stable` are refused with a pointer to
 `t3_worktree_handoff` (`RT_ALLOW_MAIN_EDITS=1` lets them through). Run
 `make hooks` once per clone to clean up after them: a worktree goes when its
-branch has landed on main, or when it's an agent branch (`t3/*`, `claude/*`,
+branch has landed on main (squash merges too), or when it's an agent branch (`t3/*`, `claude/*`,
 `codex/*`) nobody committed on and nobody has touched for a day (a deleted
 chat). Worktrees with uncommitted changes, locked ones, and ones a running
 process is inside of are always kept. `make prune-worktrees N=1` shows what
