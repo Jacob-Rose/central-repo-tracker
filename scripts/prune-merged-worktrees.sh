@@ -16,12 +16,19 @@
 # another OS (dual boot, shared drive): their folders can't be seen from here,
 # so neither can uncommitted work in them.
 #
-# Usage: scripts/prune-merged-worktrees.sh [-n]   (-n: only print)
-# Installed as post-commit/post-merge/post-checkout hooks by `make hooks`.
+# Usage: scripts/prune-merged-worktrees.sh [-n | -f]
+#   -n: only list them; -f: remove them (`make prune-worktrees`).
+#   Neither, as the git hooks from `make hooks` run it: only list them, unless
+#   this clone opted in with
+#     git config repo-tracker.pruneWorktrees true
+# Removing a worktree deletes its git-ignored files and its local branch too.
 set -u
 
-dry=0
-[ "${1:-}" = "-n" ] && dry=1
+dry=1
+case "${1:-}" in
+-f) dry=0 ;;
+"") [ "$(git config --type=bool --get repo-tracker.pruneWorktrees 2>/dev/null)" = true ] && dry=0 ;;
+esac
 base=main
 stale_min=$(( ${STALE_HOURS:-24} * 60 ))
 
@@ -111,7 +118,7 @@ git worktree list --porcelain | awk '
 	fi
 
 	if [ $dry = 1 ]; then
-		echo "would remove $why $br ($wt)"
+		echo "safe to remove (make prune-worktrees): $why $br ($wt)"
 		continue
 	fi
 	# Also unregisters a worktree whose folder is already gone. Not `git

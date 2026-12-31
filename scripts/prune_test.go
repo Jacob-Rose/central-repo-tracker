@@ -24,6 +24,7 @@ func TestPruneMergedWorktrees(t *testing.T) {
 	if _, err := os.ReadFile(script); err != nil {
 		t.Fatal(err)
 	}
+	const landed = `put "$wt" a one; git merge -q --ff-only work; `
 	for _, tc := range []struct {
 		name   string
 		setup  string // runs in the main checkout; $wt is the worktree on branch "work"
@@ -57,6 +58,12 @@ func TestPruneMergedWorktrees(t *testing.T) {
 			put "$wt" a one; put "$wt" b two
 			git merge -q --squash work; git commit -qm squash
 			echo new >"$wt/untracked"`, false},
+		// flag= runs it as the git hooks do.
+		{"hook, not opted in", landed + `flag=`, false},
+		{"hook, opted in", landed + `flag=; git config repo-tracker.pruneWorktrees true`, true},
+		{"hook, opted out", landed + `flag=; git config repo-tracker.pruneWorktrees false`, false},
+		{"hook, setting unreadable", landed + `flag=; git config repo-tracker.pruneWorktrees maybe`, false},
+		{"-n wins over the setting", landed + `flag=-n; git config repo-tracker.pruneWorktrees true`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -72,7 +79,7 @@ func TestPruneMergedWorktrees(t *testing.T) {
 				put . base start
 				git worktree add -q -b work "$wt"
 				`+tc.setup+`
-				"$script"`)
+				"$script" ${flag-"-f"}`)
 			cmd.Dir = main
 			for _, e := range os.Environ() {
 				if !strings.HasPrefix(e, "GIT_") {

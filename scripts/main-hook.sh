@@ -1,6 +1,7 @@
 #!/bin/sh
 # Git hook installed by `make hooks` as post-commit, post-merge and
-# post-checkout: tidy up worktrees whose work is on main.
+# post-checkout: list worktrees whose work is on main, or remove them if this
+# clone has repo-tracker.pruneWorktrees set to true.
 #  - post-commit / post-merge on main: main moved, so branches may have landed;
 #  - post-checkout creating a worktree (previous HEAD all zeros): a new thread
 #    is starting, a good moment to sweep away abandoned ones. Without this, a
