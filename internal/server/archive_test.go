@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -124,6 +125,9 @@ func TestDashboardSortRemembered(t *testing.T) {
 	web := h.login()
 	order := func(page string) bool { return strings.Index(page, ">alpha<") < strings.Index(page, ">zulu<") }
 
+	if page := h.get(web, "/"); !strings.Contains(page, `value="commit" selected`) {
+		t.Fatal("latest commit is not the default sort")
+	}
 	page := h.get(web, "/?sort=name")
 	if !order(page) || !strings.Contains(page, `value="name" selected`) {
 		t.Fatal("name sort not applied")
@@ -131,6 +135,21 @@ func TestDashboardSortRemembered(t *testing.T) {
 	// Remembered without the parameter.
 	if page := h.get(web, "/"); !strings.Contains(page, `value="name" selected`) {
 		t.Fatal("sort not remembered")
+	}
+	// Another tab's live refresh keeps its own order, and the remembered one.
+	req, _ := http.NewRequest("GET", h.http.URL+"/?sort=copies", nil)
+	req.Header.Set("X-Live", "1")
+	resp, err := web.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(b), `value="copies" selected`) {
+		t.Fatal("live refresh lost its tab's sort")
+	}
+	if page := h.get(web, "/"); !strings.Contains(page, `value="name" selected`) {
+		t.Fatal("a live refresh changed the remembered sort")
 	}
 }
 
