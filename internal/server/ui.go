@@ -179,17 +179,23 @@ type dashData struct {
 const sortCookie = "rt_sort"
 
 // dashSort is the order asked for (?sort=), else the one remembered, else
-// the default. Asking for one remembers it.
+// the default. Asking for one remembers it, and each visit renews that. A live
+// refresh only repeats its tab's address, so it must not undo a newer choice
+// made in another tab.
 func dashSort(w http.ResponseWriter, r *http.Request) string {
-	if q := r.URL.Query().Get("sort"); validSort(q) {
-		http.SetCookie(w, &http.Cookie{Name: sortCookie, Value: q, Path: "/", MaxAge: 365 * 24 * 3600,
+	key := r.URL.Query().Get("sort")
+	if !validSort(key) {
+		c, err := r.Cookie(sortCookie)
+		if err != nil || !validSort(c.Value) {
+			return repoSorts[0].Key
+		}
+		key = c.Value
+	}
+	if r.Header.Get("X-Live") == "" {
+		http.SetCookie(w, &http.Cookie{Name: sortCookie, Value: key, Path: "/", MaxAge: 365 * 24 * 3600,
 			HttpOnly: true, SameSite: http.SameSiteLaxMode})
-		return q
 	}
-	if c, err := r.Cookie(sortCookie); err == nil && validSort(c.Value) {
-		return c.Value
-	}
-	return repoSorts[0].Key
+	return key
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {

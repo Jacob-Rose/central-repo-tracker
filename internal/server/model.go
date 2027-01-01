@@ -503,8 +503,8 @@ type RepoSort struct{ Key, Label string }
 
 // repoSorts lists the dashboard's orders; the first is the default.
 var repoSorts = []RepoSort{
-	{"attention", "Needs attention"},
 	{"commit", "Latest commit"},
+	{"attention", "Needs attention"},
 	{"active", "Recently worked on"},
 	{"name", "Name (A–Z)"},
 	{"added", "Recently added"},
