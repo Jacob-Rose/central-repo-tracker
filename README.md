@@ -12,8 +12,8 @@ the git repos on all your computers and shows, on one page you host yourself,
 what hasn't made it off each machine.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.png">
-  <img src="docs/images/repos.png" alt="The Repos page: each repo lists the computers holding uncommitted or unpushed work, and its open pull requests">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/repos.png">
+  <img src="docs/images/repos-dark.png" alt="The Repos page: each repo lists the computers holding uncommitted or unpushed work, and its open pull requests">
 </picture>
 
 It finds:
@@ -30,16 +30,16 @@ The **Attention** page lists what has been sitting too long, and can notify your
 phone through [ntfy](https://ntfy.sh):
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/attention-dark.png">
-  <img src="docs/images/attention.png" alt="The Attention page: two repos with work left uncommitted for days">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/attention.png">
+  <img src="docs/images/attention-dark.png" alt="The Attention page: two repos with work left uncommitted for days">
 </picture>
 
 Each repo has a page with every copy of it, and one commit graph that includes
 the commits you haven't pushed:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repo-dark.png">
-  <img src="docs/images/repo.png" alt="A repo's page: its copies on three computers, and a commit graph with unpushed branches and uncommitted work">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/repo.png">
+  <img src="docs/images/repo-dark.png" alt="A repo's page: its copies on three computers, and a commit graph with unpushed branches and uncommitted work">
 </picture>
 
 Stray only reports. It never commits, pushes or edits your code, and file
