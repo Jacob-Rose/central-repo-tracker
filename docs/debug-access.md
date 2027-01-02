@@ -99,8 +99,8 @@ Reading a copy's row:
   older ones can be missing from it: go by `ahead`.
 - `active` means used within the last 2 hours.
 - File names and commit messages are only there for copies with
-  [privacy](sync-design.md) `paths` or `stats`: `privacy` says which. With the
-  default, `meta`, there are counts and commit ids only.
+  [privacy](sync-design.md) `paths` or `stats`: `privacy` says which. With
+  `meta`, the default of older agents, there are counts and commit ids only.
 
 ```sh
 # Before starting work: is anyone else in this project?

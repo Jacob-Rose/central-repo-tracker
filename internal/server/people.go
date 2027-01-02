@@ -454,7 +454,7 @@ func (p *PersonRow) badges(s *proto.Snapshot, status string, dirtySince int64, e
 	u := s.Upstream
 	switch {
 	case u != nil && u.Gone:
-		add("warn", "upstream gone", u.Ref+" was deleted on the remote")
+		add("warn", "upstream gone", u.GoneText(p.Base))
 		p.unique = p.unique || p.Base == nil || p.Base.Ahead > 0
 	case u != nil && u.Ahead > 0:
 		add("warn", fmt.Sprintf("↑%d unpushed", u.Ahead), "commits not pushed to "+u.Ref)

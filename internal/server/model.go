@@ -182,7 +182,7 @@ func (c *Checkout) Badges() []Badge {
 		add("alert", "⚠ "+s.Op, s.Op+" in progress")
 	}
 	if s.Counts.Conflicted > 0 {
-		add("alert", fmt.Sprintf("%d conflicted", s.Counts.Conflicted), "")
+		add("alert", fmt.Sprintf("%d conflicted", s.Counts.Conflicted), c.filesTitle("", s.ConflictedText()))
 	}
 	if d := dirtyText(s.Counts); d != "" {
 		cls := "warn"
@@ -197,14 +197,18 @@ func (c *Checkout) Badges() []Badge {
 		if c.DirtySince > 0 {
 			text += " · " + Age(c.DirtySince)
 		}
-		add(cls, text, title)
+		add(cls, text, c.filesTitle(title, s.DirtyText()))
 	}
 	if u := s.Upstream; u != nil {
 		if u.Ahead > 0 {
 			add("warn", fmt.Sprintf("↑%d unpushed", u.Ahead), "commits not pushed to "+u.Ref)
 		}
 		if u.Gone {
-			add("warn", "upstream gone", u.Ref+" was deleted on the remote")
+			title := u.GoneText(c.Base)
+			if c.Base != nil && c.Base.Ahead > 0 && u.Remote != "" {
+				title += "\nTo push it again: git push -u " + u.Remote + " HEAD"
+			}
+			add("warn", "upstream gone", title)
 		}
 	} else if neverPushed(s, c.Base) {
 		add("warn", "branch never pushed", "")
@@ -238,6 +242,20 @@ func (c *Checkout) Badges() []Badge {
 		add("clean", "✓ clean", "")
 	}
 	return b
+}
+
+// filesTitle completes a badge's tooltip with the files it counts, or with why
+// they aren't named.
+func (c *Checkout) filesTitle(title, files string) string {
+	n := c.Snap.Counts
+	n.Redacted = 0 // never named, at any level
+	if files == "" && n.Dirty() && c.Status == "live" && c.Snap.Privacy < proto.PrivacyPaths {
+		files = "File names aren't sent from here (privacy: " + c.Snap.Privacy.String() + ").\nTo see them, run in this folder on " + c.DeviceName + ": rt privacy . paths"
+	}
+	if title != "" && files != "" {
+		title += "\n"
+	}
+	return title + files
 }
 
 func (c *Checkout) Severity() Severity {

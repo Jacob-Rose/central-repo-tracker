@@ -22,7 +22,8 @@ Setup:
   rt roots list | rt roots remove <path>
   rt ignore <path>                    never report this repo/folder (privacy off)
   rt privacy <path> <level>           per-repo privacy override
-  rt config [key [value]]             show/set: hide_paths, deny_extra, path_hash_key
+  rt settings                         change these in one screen: names or counts per folder, updates, …
+  rt config [key [value]]             show/set: hide_paths, deny_extra, path_hash_key, auto_update
   rt enroll <server-url> <code>       connect this device to a server
 
 Use:
@@ -96,6 +97,8 @@ func dispatch(ctx context.Context, st *agent.Store, args []string) error {
 		return cmdPrivacy(st, []string{args[1], "off"})
 	case "privacy":
 		return cmdPrivacy(st, args[1:])
+	case "settings":
+		return cmdSettings(ctx, st, args[1:])
 	case "config":
 		return cmdConfig(st, args[1:])
 	case "status":
