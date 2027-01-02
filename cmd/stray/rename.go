@@ -41,7 +41,7 @@ func finishRename(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	r := renamer{
-		exe: exe,
+		exe: exe, to: renameTarget(exe),
 		pending: func() bool {
 			return agent.StateToMove() || oldService.installed(home) || hooksInstalled(ctx, oldHookPrefix)
 		},
@@ -52,20 +52,41 @@ func finishRename(ctx context.Context) (bool, error) {
 			}
 			return removeExe(p)
 		},
+		movePath: moveUserPath,
 	}
 	return r.run(ctx)
 }
 
+// renameTarget is where the program at exe belongs: called stray, and on
+// Windows in Programs\stray if it's in the folder install.ps1 used to make.
+func renameTarget(exe string) string {
+	to := exe
+	if n := update.NewName(exe); n != "" {
+		to = n
+	}
+	local := os.Getenv("LOCALAPPDATA")
+	if runtime.GOOS != "windows" || local == "" {
+		return to
+	}
+	a, err1 := os.Stat(filepath.Dir(exe))
+	b, err2 := os.Stat(filepath.Join(local, "Programs", "rt"))
+	if err1 == nil && err2 == nil && os.SameFile(a, b) {
+		to = filepath.Join(local, "Programs", "stray", filepath.Base(to))
+	}
+	return to
+}
+
 type renamer struct {
-	exe         string
+	exe, to     string                      // where the program is, and where it belongs
 	pending     func() bool                 // is anything but the program left to move?
 	moveService func(from, to string) error // and the saved data
 	removeExe   func(string) error
+	movePath    func(from, to string) error // swaps a folder on PATH
 }
 
 func (r renamer) run(ctx context.Context) (bool, error) {
-	to := update.NewName(r.exe)
-	if to == "" { // the program itself has its new name
+	to := r.to
+	if to == r.exe { // the program itself is where it belongs
 		if !r.pending() {
 			return false, nil
 		}
@@ -76,10 +97,13 @@ func (r renamer) run(ctx context.Context) (bool, error) {
 	}
 	alias := update.Command(r.exe)
 	if _, err := os.Lstat(to); err == nil && to != alias && !isStray(ctx, to) {
-		return false, fmt.Errorf("%s is another program, so this one is still called rt", to)
+		return false, fmt.Errorf("%s is another program, so this one stays %s", to, r.exe)
 	}
 	b, err := os.ReadFile(r.exe)
 	if err != nil {
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return false, err
 	}
 	if err := os.WriteFile(to+".new", b, 0o755); err != nil {
@@ -103,7 +127,16 @@ func (r renamer) run(ctx context.Context) (bool, error) {
 	if _, err := os.Lstat(r.exe + ".old"); err == nil {
 		_ = r.removeExe(r.exe + ".old") // on Windows perhaps this very process
 	}
-	return true, r.removeExe(r.exe)
+	dir := filepath.Dir(r.exe)
+	if dir == filepath.Dir(to) {
+		return true, r.removeExe(r.exe)
+	}
+	if err := r.movePath(dir, filepath.Dir(to)); err != nil {
+		return true, err
+	}
+	err = r.removeExe(r.exe)
+	_ = os.Remove(dir) // only when empty
+	return true, err
 }
 
 // isStray recognizes a copy left by a rename that didn't finish.
@@ -121,7 +154,7 @@ func hooksInstalled(ctx context.Context, prefix string) bool {
 
 // moveHooks makes the git hooks, if installed, run exe under their new name.
 func moveHooks(ctx context.Context, exe string) error {
-	if !hooksInstalled(ctx, oldHookPrefix) {
+	if !hooksInstalled(ctx, oldHookPrefix) && !hooksInstalled(ctx, hookPrefix) {
 		return nil
 	}
 	if err := installHooks(ctx, exe); err != nil {
@@ -154,6 +187,11 @@ func moveService(home, from, to string) error {
 	if err := n.stop(home, from); err != nil {
 		return err
 	}
+	if to != from { // from an earlier try
+		if err := stopOthers(to); err != nil {
+			return err
+		}
+	}
 	// If this fails the service still finds its data, in the old place.
 	stateErr := agent.MoveState()
 	if n == oldService {
@@ -167,6 +205,11 @@ func moveService(home, from, to string) error {
 		_ = os.Rename(oldService.log(home), service.log(home))
 		if runtime.GOOS == "windows" {
 			_ = os.Remove(filepath.Dir(oldService.log(home))) // only when empty
+		}
+	}
+	if n == service && to != from && runtime.GOOS == "windows" {
+		if err := createTask(service.name, to, service.log(home)); err != nil {
+			return errors.Join(err, stateErr)
 		}
 	}
 	if start {

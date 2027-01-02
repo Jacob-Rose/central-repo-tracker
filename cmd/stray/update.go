@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -62,14 +63,17 @@ func cmdUpdate(ctx context.Context, args []string) error {
 
 func renameAfterUpdate(ctx context.Context) bool {
 	exe, _ := update.Executable()
-	wasRt := update.NewName(exe) != ""
+	to := renameTarget(exe)
 	renamed, err := finishRename(ctx)
 	if err != nil {
 		fmt.Printf("Couldn't move everything to the name stray: %v\nRun stray update again to retry.\n", err)
 	} else if renamed {
 		fmt.Println("The program, its service and its saved data now all go by the name stray.")
-		if runtime.GOOS == "darwin" && wasRt {
+		if runtime.GOOS == "darwin" && to != exe {
 			fmt.Println("If you gave rt Full Disk Access, macOS needs you to give it to stray too.")
+		}
+		if filepath.Dir(to) != filepath.Dir(exe) {
+			fmt.Printf("It moved to %s. Open a new terminal to use the stray command.\n", filepath.Dir(to))
 		}
 	}
 	return renamed

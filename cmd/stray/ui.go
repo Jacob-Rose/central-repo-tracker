@@ -47,7 +47,7 @@ func cmdUI(ctx context.Context, st *agent.Store, args []string) error {
 	addr := ln.Addr().String()
 	url := "http://" + addr + "/?t=" + ui.Token
 	srv := &http.Server{Handler: ui.Handler(addr), ReadHeaderTimeout: 10 * time.Second}
-	fmt.Printf("rt ui running at %s\n(Ctrl-C to stop)\n", url)
+	fmt.Printf("stray ui running at %s\n(Ctrl-C to stop)\n", url)
 	if open {
 		_ = localui.Open(url)
 	}

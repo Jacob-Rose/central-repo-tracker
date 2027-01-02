@@ -1,19 +1,19 @@
 # Install the latest Stray agent for this user on Windows.
 #   irm https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.ps1 | iex
-# Installs to %LOCALAPPDATA%\Programs\rt and offers to add it to the user PATH.
-# An older install, where the program is called rt.exe, is renamed.
+# Installs to %LOCALAPPDATA%\Programs\stray and offers to add it to the user PATH.
+# An older install (in Programs\rt, or called rt.exe) is moved there.
 $ErrorActionPreference = 'Stop'
 if (-not $env:STRAY_INSTALL_DIR) { $env:STRAY_INSTALL_DIR = $env:RT_INSTALL_DIR }   # the old names
 if (-not $env:STRAY_UPDATE_REPO) { $env:STRAY_UPDATE_REPO = $env:RT_UPDATE_REPO }
 $repo = if ($env:STRAY_UPDATE_REPO) { $env:STRAY_UPDATE_REPO } else { 'Jacob-Rose/stray' }
-$dir = if ($env:STRAY_INSTALL_DIR) { $env:STRAY_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rt' }
+$dir = if ($env:STRAY_INSTALL_DIR) { $env:STRAY_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\stray' }
 # Nothing here needs an administrator, unless $dir is somewhere like Program
 # Files. Find that out before downloading or changing anything.
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 try {
   [IO.Directory]::CreateDirectory($dir) | Out-Null
-  $probe = Join-Path $dir ('.rt-update-' + [guid]::NewGuid())
+  $probe = Join-Path $dir ('.stray-update-' + [guid]::NewGuid())
   [IO.File]::WriteAllText($probe, '')
   [IO.File]::Delete($probe)
 } catch {
@@ -35,7 +35,7 @@ if ($admin) {
 }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $base = if ($env:STRAY_DOWNLOAD_BASE) { $env:STRAY_DOWNLOAD_BASE } else { "https://github.com/$repo/releases/latest/download" }
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("rt-" + [guid]::NewGuid())
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("stray-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   Invoke-WebRequest -UseBasicParsing "$base/checksums.txt" -OutFile "$tmp\checksums.txt"
@@ -50,9 +50,10 @@ try {
   $got = (Get-FileHash -Algorithm SHA256 "$tmp\$asset").Hash.ToLower()
   if ($want -ne $got) { throw "checksum mismatch for $asset; not installing" }
   Expand-Archive -Path "$tmp\$asset" -DestinationPath "$tmp\x" -Force
-  $old = Join-Path $dir 'rt.exe'
   $exe = Join-Path $dir 'stray.exe'
-  if (Test-Path $old) { $exe = $old }
+  $old = @(Join-Path $dir 'rt.exe')
+  if (-not $env:STRAY_INSTALL_DIR) { $old += 'rt.exe', 'stray.exe' | ForEach-Object { Join-Path $env:LOCALAPPDATA "Programs\rt\$_" } }
+  foreach ($o in $old) { if (Test-Path $o) { $exe = $o; break } }   # update it where it is; finish-rename moves it
   if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }   # a running program can be renamed, not overwritten
   try { Copy-Item "$tmp\x\$prog.exe" $exe }
   catch {
@@ -62,7 +63,8 @@ try {
   # Moves an install from before the name stray over: program, background task,
   # git hooks and saved data. Otherwise it does nothing.
   & $exe finish-rename
-  if ($LASTEXITCODE -eq 0) { $exe = Join-Path $dir 'stray.exe' }
+  $new = Join-Path $dir 'stray.exe'
+  if ($LASTEXITCODE -eq 0 -and (Test-Path $new)) { $exe = $new }
   else { Write-Host 'Some of it still has its old name; stray update tries again.' }
   & $exe version
   # Offer (never force) to add $dir to the user PATH. Only typing `stray` in a

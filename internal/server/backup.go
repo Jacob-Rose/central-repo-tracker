@@ -10,7 +10,7 @@ import (
 
 // Backups: copying a live SQLite file (with its WAL) can catch it mid-write,
 // so once a day the server writes a consistent copy with VACUUM INTO to
-// <data>/backups/rtd-YYYY-MM-DD.db, keeping the newest BackupKeep. Backing
+// <data>/backups/stray-YYYY-MM-DD.db, keeping the newest BackupKeep. Backing
 // up the data folder (Hyper Backup, snapshots) then always has a good copy.
 
 const BackupKeep = 7
@@ -20,7 +20,7 @@ func (s *Server) dailyBackup(ctx context.Context) {
 		return
 	}
 	dir := filepath.Join(s.DataDir, "backups")
-	name := filepath.Join(dir, "rtd-"+time.Now().Format("2006-01-02")+".db")
+	name := filepath.Join(dir, backupPrefix+time.Now().Format("2006-01-02")+".db")
 	if _, err := os.Stat(name); err == nil {
 		return // already done today
 	}
@@ -47,7 +47,7 @@ func (s *Server) dailyBackup(ctx context.Context) {
 		s.Log.Warn("backup", "err", err)
 		return
 	}
-	old, _ := filepath.Glob(filepath.Join(dir, "rtd-*.db"))
+	old, _ := filepath.Glob(filepath.Join(dir, backupPrefix+"*.db"))
 	sort.Strings(old)
 	for len(old) > BackupKeep {
 		_ = os.Remove(old[0])

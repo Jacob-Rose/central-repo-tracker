@@ -81,12 +81,12 @@ Tested and confirmed:
 | **plain file edit (no git command)** | **nothing** |
 
 How the agent uses them:
-- The hook command is a tiny static binary, `rt-hook <event>`. It drains stdin and sends
+- The hook command is a tiny static binary, `stray-hook <event>`. It drains stdin and sends
   one datagram `{event, git_dir, worktree, ppid chain}` to the agent's unix socket
   (named pipe on Windows) **without blocking**, then **always exits 0**. It costs about
   1 ms. If the agent isn't running, the datagram is dropped and git never notices.
 - **`reference-transaction` can abort git operations if a hook fails in the
-  `preparing`/`prepared` phase**, so `rt-hook` acts only on `committed` and must never
+  `preparing`/`prepared` phase**, so `stray-hook` acts only on `committed` and must never
   return non-zero. It also ignores `AUTO_MERGE` and `ORIG_HEAD` noise. Even so, one
   commit fires 8–10 hook invocations. Option: subscribe to only `post-index-change`,
   `post-commit`, `post-checkout`, `post-merge` and `post-rewrite`, plus

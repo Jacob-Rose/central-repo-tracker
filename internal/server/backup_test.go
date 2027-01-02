@@ -24,7 +24,7 @@ func TestDailyBackup(t *testing.T) {
 	s := &Server{DB: db2, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DataDir: data}
 	s.dailyBackup(ctx)
 	s.dailyBackup(ctx) // once per day
-	backups, _ := filepath.Glob(filepath.Join(data, "backups", "rtd-*.db"))
+	backups, _ := filepath.Glob(filepath.Join(data, "backups", "stray-*.db"))
 	if len(backups) != 1 {
 		t.Fatalf("backups: %v", backups)
 	}

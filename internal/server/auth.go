@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const sessionCookie = "rt_session"
+const sessionCookie = "stray_session"
 
 func randomToken(n int) string {
 	b := make([]byte, n)

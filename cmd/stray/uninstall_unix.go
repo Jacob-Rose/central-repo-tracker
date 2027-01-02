@@ -14,6 +14,9 @@ func stopOthers(string) error { return nil }
 
 func removeExe(exe string) error { return removeFile(exe) }
 
+// moveUserPath is for Windows, the only system where the folder changes.
+func moveUserPath(_, _ string) error { return nil }
+
 const (
 	pathComment    = "# stray"
 	oldPathComment = "# rt (repo-tracker)"

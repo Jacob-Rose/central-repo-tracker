@@ -155,7 +155,7 @@ func (c *Collector) detectAgent(ctx context.Context, f Found, key string, dirs g
 	}
 }
 
-// --- runtime detection (used by `rt hook` and `stray mark`) ---
+// --- runtime detection (used by `stray hook` and `stray mark`) ---
 
 // envAgents maps environment variables agents set for the commands they run.
 var envAgents = []struct{ env, tool, session string }{

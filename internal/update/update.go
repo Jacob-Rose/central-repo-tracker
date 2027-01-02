@@ -235,7 +235,7 @@ func extract(archive []byte, name, program string) ([]byte, error) {
 
 // Writable reports whether this user may change files in dir.
 func Writable(dir string) error {
-	f, err := os.CreateTemp(dir, ".rt-update-*")
+	f, err := os.CreateTemp(dir, ".stray-update-*")
 	if err != nil {
 		return err
 	}

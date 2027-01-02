@@ -130,7 +130,7 @@ task. It only sees what you can see.
 
 ### CLI
 `stray enroll <code>`, `stray status` (local view, no server needed), `stray roots add`,
-`stray preview` (prints the exact JSON that would be sent), `rt pause`, `stray ignore <path>`.
+`stray preview` (prints the exact JSON that would be sent), `stray pause`, `stray ignore <path>`.
 
 ---
 

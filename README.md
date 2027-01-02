@@ -227,15 +227,17 @@ it there and swap it in, from the repo folder in PowerShell:
 
 ```powershell
 $env:CGO_ENABLED = '0'
-$stray = "$env:LOCALAPPDATA\Programs\rt\stray.exe"
+$stray = "$env:LOCALAPPDATA\Programs\stray\stray.exe"
 & "C:\Program Files\Go\bin\go.exe" build -trimpath -ldflags "-s -w -X github.com/Jacob-Rose/stray/internal/version.Commit=$(git rev-parse --short HEAD)" -o bin\stray.exe ./cmd/stray
 if ($LASTEXITCODE) { throw 'build failed' }
 
 # A running program can't be overwritten.
 Get-Process stray, rt -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 1
-$old = "$env:LOCALAPPDATA\Programs\rt\rt.exe"
-$exe = if (Test-Path $old) { $old } else { $stray }   # from when it was called rt
+New-Item -ItemType Directory -Force (Split-Path $stray) | Out-Null
+$exe = $stray
+"rt.exe", "stray.exe" | ForEach-Object { "$env:LOCALAPPDATA\Programs\rt\$_" } |   # where it used to be
+  Where-Object { Test-Path $_ } | ForEach-Object { $exe = $_ }
 Copy-Item bin\stray.exe $exe -Force
 & $exe service install                                # also moves old names over
 & $stray version

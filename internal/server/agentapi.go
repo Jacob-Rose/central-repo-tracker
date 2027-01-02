@@ -61,7 +61,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusForbidden, "invalid or expired enrollment code")
 		return
 	}
-	id, tok := "d_"+randomToken(8), "rtd_"+randomToken(32)
+	id, tok := "d_"+randomToken(8), "stray_d_"+randomToken(32)
 	name := req.DeviceName
 	if name == "" {
 		name = id

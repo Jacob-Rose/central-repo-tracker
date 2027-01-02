@@ -12,7 +12,7 @@ can't change anything.
 1. Sign in, open **Account** (your name, top right), and find **Read-only access**.
 2. Give the token a name (who or what it is for, e.g. `claude debugging`)
    and an expiry: 1, 7 or 30 days (the default), or never.
-3. **Create token**. The token (`rtr_…`) is shown **once**. Copy it then:
+3. **Create token**. The token (`stray_r_…`) is shown **once**. Copy it then:
    only its SHA-256 hash is stored.
 4. Hand it to the agent through a **secret prompt** (a secret input, an
    environment variable or a file), **never by pasting it in chat**.
@@ -67,7 +67,7 @@ session is still redirected to `/login`. All responses carry
 
 ## Endpoints: your repos
 
-All `GET`, behind a session **or** `Authorization: Bearer rtr_…`. Times are
+All `GET`, behind a session **or** `Authorization: Bearer stray_r_…`. Times are
 unix seconds, and `now` in each answer is the server's clock. A token sees its
 owner's copies, and an admin's sees everyone's; copies other members only
 share with its owner aren't included.
@@ -115,7 +115,7 @@ scripts/stray-debug.sh checkouts "remote=$(git remote get-url origin)" active=1
 | `/api/v1/export[?repo=<id>]` | Every table except `sessions`, `enroll_codes`, `api_tokens`, `user_tokens` and `user_settings`, as JSON. New tables appear without code changes. `checkouts.state` and `repo_refs.branches`/`remotes` are parsed. `checkout_events` covers the last 30 days. `attention_items` has open items plus items resolved in the last 30 days. `checkout_history` gives counts per checkout and level only. Secrets are masked. `?repo=` keeps only rows linked to that repo. |
 | `/api/v1/repos/{id}/explain` | `{id}` is the repo id or its URL slug (`/repos/<slug>`). Why a repo looks the way it does: its identities (remote URLs, root commits); its checkouts per device with each one's remotes as reported (normalized), their canonical key after host aliases and case folding, the forge repo they resolve to, and which repo owns each URL identity; its forge repos; its open attention items; and its merge history. For an id that was merged away, `404` with `merged_into`. |
 | `/api/v1/logs?since=<unix>&level=<debug\|info\|warn\|error>&limit=<n>` | The newest log records (up to 5,000 are kept in memory), with time, level, message and attributes. The generated admin password is redacted from this copy. |
-| `/api/v1/export/db` | A sanitized SQLite copy (`rtd-sanitized-<date>.db`): made with `VACUUM INTO`, then sessions, enroll codes, API tokens, setup links and users' notification settings deleted, password hashes emptied, device token hashes replaced by `scrubbed-<id>`, forge tokens emptied and secret settings blanked, then `VACUUM`ed again so deleted pages are gone from the file. |
+| `/api/v1/export/db` | A sanitized SQLite copy (`stray-sanitized-<date>.db`): made with `VACUUM INTO`, then sessions, enroll codes, API tokens, setup links and users' notification settings deleted, password hashes emptied, device token hashes replaced by `scrubbed-<id>`, forge tokens emptied and secret settings blanked, then `VACUUM`ed again so deleted pages are gone from the file. |
 
 ### Merge log
 
@@ -146,7 +146,7 @@ scripts/stray-debug.sh status            # pretty-printed status
 scripts/stray-debug.sh export [repo-id]  # → debug/export-<ts>.json
 scripts/stray-debug.sh explain <repo-id>
 scripts/stray-debug.sh logs [since]      # LEVEL=warn LIMIT=200 to narrow
-scripts/stray-debug.sh pull-db           # → debug/rtd.db
+scripts/stray-debug.sh pull-db           # → debug/stray.db
 scripts/stray-debug.sh replay            # serve a copy on 127.0.0.1:18080
 ```
 
@@ -158,7 +158,7 @@ git switch my-feature-branch
 scripts/stray-debug.sh replay
 ```
 
-`replay` copies `debug/rtd.db` to `debug/replay/rtd.db`, builds this
+`replay` copies `debug/stray.db` to `debug/replay/stray.db`, builds this
 checkout's `strayd` and runs it with:
 
 - `STRAY_DATA=./debug/replay`

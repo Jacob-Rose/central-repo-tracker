@@ -24,7 +24,9 @@ func renameSetup(t *testing.T) (r renamer, to string) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
+	r.to = to
 	r.moveService = func(string, string) error { return nil }
+	r.movePath = func(string, string) error { t.Error("changed PATH"); return nil }
 	r.removeExe = os.Remove
 	r.pending = func() bool { return false }
 	return r, to
@@ -115,6 +117,28 @@ func TestRenameTheRest(t *testing.T) {
 	}
 	if calls != 1 || hooksInstalled(ctx, oldHookPrefix) || !hooksInstalled(ctx, hookPrefix) {
 		t.Errorf("%d moves; old hooks: %v, new hooks: %v", calls, hooksInstalled(ctx, oldHookPrefix), hooksInstalled(ctx, hookPrefix))
+	}
+}
+
+// Windows: out of the folder install.ps1 used to make.
+func TestRenameMovesFolder(t *testing.T) {
+	r, _ := renameSetup(t)
+	old := filepath.Dir(r.exe)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	r.to = filepath.Join(t.TempDir(), "stray", filepath.Base(r.to))
+	path := ""
+	r.movePath = func(from, to string) error { path = from + ">" + to; return nil }
+	if ok, err := r.run(context.Background()); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := os.Stat(r.to); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old folder is still there: %v", err)
+	}
+	if want := old + ">" + filepath.Dir(r.to); path != want {
+		t.Errorf("PATH: %q, want %q", path, want)
 	}
 }
 

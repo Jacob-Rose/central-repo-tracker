@@ -97,19 +97,7 @@ type svcData struct {
 	EnvKV    []struct{ K, V string }
 }
 
-func serviceData() (svcData, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return svcData{}, err
-	}
-	if r, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = r
-	}
-	if to := update.NewName(exe); to != "" {
-		if _, err := os.Stat(exe); os.IsNotExist(err) {
-			exe = to // finishRename just renamed it
-		}
-	}
+func serviceData(exe string) svcData {
 	d := svcData{Exe: exe, Label: service.label}
 	// Carry over settings that change where state lives.
 	for _, k := range []string{"STRAY_HOME", "XDG_STATE_HOME"} {
@@ -118,7 +106,7 @@ func serviceData() (svcData, error) {
 			d.EnvKV = append(d.EnvKV, struct{ K, V string }{k, v})
 		}
 	}
-	return d, nil
+	return d
 }
 
 func run(name string, args ...string) error {
@@ -146,18 +134,21 @@ func cmdService(ctx context.Context, args []string) error {
 		return nil
 	}
 	home, _ := os.UserHomeDir()
+	exe, err := update.Executable()
+	if err != nil {
+		return err
+	}
 	if args[0] == "install" {
+		to := renameTarget(exe)
 		// An older service would go on beside the new one.
 		if renamed, err := finishRename(ctx); err != nil {
 			return err
 		} else if renamed {
 			fmt.Println("Moved an older install over to the name stray.")
 		}
+		exe = to
 	}
-	d, err := serviceData()
-	if err != nil {
-		return err
-	}
+	d := serviceData(exe)
 	n := service
 	if args[0] == "status" {
 		n = installedService(home)

@@ -90,11 +90,11 @@ func terminate(pid uint32) error {
 // running program but can move it, so it goes to the temp folder, where a
 // short-lived cmd deletes it once this process has exited.
 func removeExe(exe string) error {
-	dir, err := os.MkdirTemp("", "rt-uninstall-")
+	dir, err := os.MkdirTemp("", "stray-uninstall-")
 	if err != nil {
 		return err
 	}
-	old := filepath.Join(dir, "rt.exe")
+	old := filepath.Join(dir, "stray.exe")
 	if err := os.Rename(exe, old); err != nil {
 		// The temp folder is on another drive: leave it beside the original.
 		_ = os.Remove(dir)
@@ -130,10 +130,29 @@ func removeExe(exe string) error {
 // and removes the (empty) folder.
 func cleanPath(_, dir string) (string, error) {
 	_ = os.Remove(dir)
-	return dropUserPath(registry.CURRENT_USER, "Environment", dir)
+	return replaceUserPath(registry.CURRENT_USER, "Environment", dir, "")
 }
 
-func dropUserPath(root registry.Key, key, dir string) (string, error) {
+// moveUserPath puts to where from is on the user PATH, if it's there.
+func moveUserPath(from, to string) error {
+	_, err := replaceUserPath(registry.CURRENT_USER, "Environment", from, to)
+	return err
+}
+
+// environmentChanged makes Explorer read PATH again, so that new terminals get
+// it without logging on again.
+func environmentChanged() {
+	const broadcast, settingChange, abortIfHung = 0xffff, 0x1a, 2
+	env, err := windows.UTF16PtrFromString("Environment")
+	if err != nil {
+		return
+	}
+	_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(
+		broadcast, settingChange, 0, uintptr(unsafe.Pointer(env)), abortIfHung, 2000, 0)
+}
+
+// replaceUserPath puts with in the place of dir, or takes dir off for "".
+func replaceUserPath(root registry.Key, key, dir, with string) (string, error) {
 	k, err := registry.OpenKey(root, key, registry.QUERY_VALUE|registry.SET_VALUE)
 	if errors.Is(err, registry.ErrNotExist) {
 		return "", nil
@@ -158,6 +177,9 @@ func dropUserPath(root registry.Key, key, dir string) (string, error) {
 			full = p
 		}
 		if p != "" && strings.EqualFold(strings.TrimRight(full, `\`), strings.TrimRight(dir, `\`)) {
+			if !found && with != "" {
+				keep = append(keep, with)
+			}
 			found = true
 			continue
 		}
@@ -173,5 +195,6 @@ func dropUserPath(root registry.Key, key, dir string) (string, error) {
 	if err := set("Path", strings.Join(keep, ";")); err != nil {
 		return "", err
 	}
+	environmentChanged()
 	return "user environment", nil
 }

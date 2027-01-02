@@ -129,14 +129,14 @@ stray service install      # runs the watcher at login
 
 Everything lives in `data/` next to the compose file
 (`/volume1/docker/stray/data`, mounted at `/data` in the container):
-`rtd.db` (+ `-wal`/`-shm`), `secret.key` (encrypts forge tokens),
+`stray.db` (+ `-wal`/`-shm`), `secret.key` (encrypts forge tokens),
 `admin-password` if generated, and `backups/`. So backing up the
 `stray` folder (Hyper Backup, snapshots) backs up the data.
 
 The live database can be mid-write when a backup runs, so the server also
-writes a consistent copy once a day to `data/backups/rtd-YYYY-MM-DD.db` and
+writes a consistent copy once a day to `data/backups/stray-YYYY-MM-DD.db` and
 keeps the last 7. To restore, stop the project, replace
-`data/rtd.db` with a backup (delete the `-wal`/`-shm` files), and
+`data/stray.db` with a backup (delete the `-wal`/`-shm` files), and
 start it again. **Keep `secret.key` with the database**: without it, stored
 forge tokens can't be decrypted (you'd just re-enter them).
 
@@ -173,3 +173,6 @@ Manager → Project → **Action → Build**, or Task Scheduler → **Run**.
 Check what's running at `http://<nas>:8080/version` (the commit).
 The schema is created on first start.
 To roll back, set `STRAY_IMAGE` to an older `:sha-<commit>` tag and run the script.
+Before v0.5.4 the database was called `rtd.db`: to go back that far, stop the
+project, rename `data/stray.db` (and `-wal` if it's there) to `data/rtd.db`, then
+start the older version. Otherwise it starts with an empty database.

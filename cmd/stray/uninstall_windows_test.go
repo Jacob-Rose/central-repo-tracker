@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-func TestDropUserPath(t *testing.T) {
+func TestReplaceUserPath(t *testing.T) {
 	const key = `Software\stray-test`
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, key, registry.ALL_ACCESS)
 	if err != nil {
@@ -23,14 +23,20 @@ func TestDropUserPath(t *testing.T) {
 	if err := k.SetExpandStringValue("Path", `%USERPROFILE%\go\bin;C:\Rt\;C:\other`); err != nil {
 		t.Fatal(err)
 	}
-	if where, err := dropUserPath(registry.CURRENT_USER, key, `c:\rt`); err != nil || where == "" {
+	if where, err := replaceUserPath(registry.CURRENT_USER, key, `c:\rt`, `C:\Stray`); err != nil || where == "" {
+		t.Fatal(where, err)
+	}
+	if v, _, _ := k.GetStringValue("Path"); v != `%USERPROFILE%\go\bin;C:\Stray;C:\other` {
+		t.Fatalf("moved: %q", v)
+	}
+	if where, err := replaceUserPath(registry.CURRENT_USER, key, `c:\stray`, ""); err != nil || where == "" {
 		t.Fatal(where, err)
 	}
 	v, typ, err := k.GetStringValue("Path")
 	if err != nil || v != `%USERPROFILE%\go\bin;C:\other` || typ != registry.EXPAND_SZ {
 		t.Fatalf("%q type %d, %v", v, typ, err)
 	}
-	if where, err := dropUserPath(registry.CURRENT_USER, key, `c:\rt`); err != nil || where != "" {
+	if where, err := replaceUserPath(registry.CURRENT_USER, key, `c:\stray`, ""); err != nil || where != "" {
 		t.Fatal("second time:", where, err)
 	}
 }
@@ -66,7 +72,7 @@ func TestStopOthersAndRemoveRunningExe(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMP", tmp)
 	t.Setenv("TEMP", tmp)
-	ours, theirs := filepath.Join(t.TempDir(), "rt.exe"), filepath.Join(t.TempDir(), "rt.exe")
+	ours, theirs := filepath.Join(t.TempDir(), "stray.exe"), filepath.Join(t.TempDir(), "stray.exe")
 	_, oursDone := start(ours)
 	other, theirsDone := start(theirs)
 	time.Sleep(time.Second)
@@ -80,7 +86,7 @@ func TestStopOthersAndRemoveRunningExe(t *testing.T) {
 	}
 	select {
 	case <-theirsDone:
-		t.Fatal("stopped an unrelated rt.exe")
+		t.Fatal("stopped an unrelated stray.exe")
 	default:
 	}
 

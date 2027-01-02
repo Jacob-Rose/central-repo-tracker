@@ -8,10 +8,10 @@ set -eu
 [ -n "${CI:-}" ] || { echo "only meant for CI: it would uninstall your own stray" >&2; exit 1; }
 fail() { echo "FAILED: $1" >&2; exit 1; }
 os=$(uname -s) ext="" py=python3
-dir="$HOME/rt-smoke"
+dir="$HOME/stray-smoke"
 case "$os" in MINGW*|MSYS*)
   os=Windows ext=.exe py=python
-  dir="$(cygpath -m "$HOME")/rt-smoke" # C:/…, which both the shell and Windows programs read
+  dir="$(cygpath -m "$HOME")/stray-smoke" # C:/…, which both the shell and Windows programs read
   export MSYS_NO_PATHCONV=1 ;;         # or schtasks' /TN would become a path
 esac
 running() { # running <program>: is its daemon up?
@@ -109,13 +109,37 @@ for old in "$stray" "$rt"; do
   gone stray dev.stray.agent
   if [ $os = Windows ]; then
     sleep 5 # the moved program is deleted once it has exited
-    ! ls -d "$TEMP"/rt-uninstall-* 2>/dev/null || fail "left the moved program"
+    ! ls -d "$TEMP"/stray-uninstall-* 2>/dev/null || fail "left the moved program"
   fi
   mkdir -p "$dir/bin"
 done
 echo "nothing left behind"
 
 if [ $os = Windows ]; then
+  echo "== an older install in the folder the installer used to make"
+  programs="$(cygpath -m "$LOCALAPPDATA")/Programs"
+  user_path() { powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path', 'User')"; }
+  mkdir -p "$programs/rt"
+  cp "$v053" "$programs/rt/stray.exe"
+  powershell -NoProfile -Command "[Environment]::SetEnvironmentVariable('Path', 'C:\\first;' + \$env:LOCALAPPDATA + '\\Programs\\rt;C:\\last', 'User')"
+  user_path | grep -q 'first;.*Programs.rt;' || fail "couldn't set PATH"
+  "$programs/rt/stray.exe" hooks install
+  "$programs/rt/stray.exe" service install
+  sleep 5
+  (unset STRAY_INSTALL_DIR; install)
+  sleep 5
+  [ -f "$programs/stray/stray.exe" ] || fail "no program in the new folder"
+  [ ! -e "$programs/rt" ] || { ls -la "$programs/rt"; fail "the old folder is still there"; }
+  user_path | grep -q 'first;.*Programs.stray;C:.last' || { user_path; fail "PATH wasn't changed"; }
+  ! hooks | grep -E 'repo-tracker|Programs.+rt.stray' || fail "a hook runs the old folder's"
+  schtasks /Query /TN stray /V /FO LIST | grep -q 'Programs.stray.stray.exe' || fail "the task runs something else"
+  running stray.exe || fail "the daemon didn't come back"
+  gone repo-tracker ""
+  "$programs/stray/stray.exe" uninstall -y --purge || fail "uninstall reported a failure"
+  [ ! -e "$programs/stray" ] || fail "left the new folder"
+  ! user_path | grep -q 'Programs.stray' || fail "left PATH"
+  gone stray ""
+
   echo "== an update while the daemon isn't running"
   cp "$new" "$stray"
   "$stray" service install

@@ -35,7 +35,7 @@ type uninstaller struct {
 	cleanPath     func(dir string) (where string, err error)
 }
 
-// stray uninstall: remove the service, git hooks, temporary files and rt itself.
+// stray uninstall: remove the service, git hooks, temporary files and stray itself.
 // Saved data (tracked folders, settings, enrollment) goes only on a yes to a
 // question of its own, or with --purge.
 func cmdUninstall(ctx context.Context, args []string) error {
@@ -175,7 +175,7 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 	}
 
 	// The service first: while it runs it uses, and could remake, the rest.
-	// If it can't be stopped, rt stays so this can be run again.
+	// If it can't be stopped, stray stays so this can be run again.
 	if err := u.stopService(); err != nil {
 		return fmt.Errorf("couldn't stop the background service, so nothing else was removed: %w", err)
 	}
@@ -241,7 +241,7 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 }
 
 // leftovers are files next to the binary from interrupted or Windows updates,
-// the stray command, and the symlink rt was reached through.
+// the stray command, and the symlink it was reached through.
 func (u uninstaller) leftovers() []string {
 	files := []string{u.exe + ".new", u.exe + ".old"}
 	if c := update.Command(u.exe); c != "" {
@@ -252,7 +252,7 @@ func (u uninstaller) leftovers() []string {
 	}
 	if ents, err := os.ReadDir(filepath.Dir(u.exe)); err == nil {
 		for _, e := range ents {
-			if strings.HasPrefix(e.Name(), ".rt-update-") {
+			if strings.HasPrefix(e.Name(), ".stray-update-") {
 				files = append(files, filepath.Join(filepath.Dir(u.exe), e.Name()))
 			}
 		}
