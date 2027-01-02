@@ -4,11 +4,53 @@
 
 **Find the work you forgot to push, on every machine you own.**
 
-Tracks every repo you own across any number of hosts (GitHub, Gitea/Forgejo,
-GitLab, or any git server over HTTPS) and across
-every machine you work on: uncommitted, staged, stashed and unpushed work,
-branches that exist only on one laptop, and the worktrees coding agents leave
-behind. So "did I forget to commit that on the other machine?" has an answer.
+You fixed something on the laptop last week. Did you commit it? Did you push
+it? Which laptop?
+
+GitHub only knows about work you pushed. Stray knows about the rest: it watches
+the git repos on all your computers and shows, on one page you host yourself,
+what hasn't made it off each machine.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.png">
+  <img src="docs/images/repos.png" alt="The Repos page: each repo lists the computers holding uncommitted or unpushed work, and its open pull requests">
+</picture>
+
+It finds:
+
+- **Uncommitted work**: modified, staged, untracked and stashed changes, which
+  computer they're on, and how long they've been there.
+- **Unpushed work**: commits and whole branches that exist on only one machine.
+- **What coding agents leave behind**: worktrees and branches from Claude, Codex
+  and others that were never pushed or cleaned up.
+- **Open pull requests and issues**, from GitHub, GitLab and Gitea/Forgejo
+  together. Repos on any other git server over HTTPS work too.
+
+The **Attention** page lists what has been sitting too long, and can notify your
+phone through [ntfy](https://ntfy.sh):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/attention-dark.png">
+  <img src="docs/images/attention.png" alt="The Attention page: two repos with work left uncommitted for days">
+</picture>
+
+Each repo has a page with every copy of it, and one commit graph that includes
+the commits you haven't pushed:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repo-dark.png">
+  <img src="docs/images/repo.png" alt="A repo's page: its copies on three computers, and a commit graph with unpushed branches and uncommitted work">
+</picture>
+
+Stray only reports. It never commits, pushes or edits your code, and file
+contents never leave your machines. Names of branches and changed files and
+commit subjects do go to your server; [you can limit that](#how-it-works).
+
+<sub>Screenshots show made-up demo data.</sub>
+
+## How it works
+
+A small agent on each computer reports to a server you run, such as on a NAS.
 
 - **Agent (`rt`)** on each machine: an event-driven watcher (inotify /
   FSEvents-via-kqueue / ReadDirectoryChangesW through fsnotify) that runs
