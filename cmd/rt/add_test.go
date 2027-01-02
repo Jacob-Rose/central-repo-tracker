@@ -139,7 +139,7 @@ func TestAddFoldsNestedRoots(t *testing.T) {
 	mkRepo(t, filepath.Join(inner, "x"))
 	mkRepo(t, filepath.Join(dir, "y"))
 	answer(t, "y\n")
-	if err := cmdAdd(context.Background(), st, []string{inner, "--privacy", "paths"}, true); err != nil {
+	if err := cmdAdd(context.Background(), st, []string{inner, "--privacy", "stats"}, true); err != nil {
 		t.Fatal(err)
 	}
 	answer(t, "y\n")
@@ -154,8 +154,8 @@ func TestAddFoldsNestedRoots(t *testing.T) {
 		t.Fatalf("roots = %v, want [%s]", got, dir)
 	}
 	ov, _ := st.Overrides()
-	if ov[inner] != proto.PrivacyPaths {
-		t.Fatalf("overrides = %v, want %s kept at paths", ov, inner)
+	if ov[inner] != proto.PrivacyStats {
+		t.Fatalf("overrides = %v, want %s kept at stats", ov, inner)
 	}
 }
 

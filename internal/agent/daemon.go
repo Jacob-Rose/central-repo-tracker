@@ -278,7 +278,9 @@ func rootFor(dir string, rep *ScanReport) Root {
 			return f.Root
 		}
 	}
-	return Root{Path: dir, Privacy: proto.DefaultPrivacy}
+	// Its root has no checkouts yet, so its level isn't known here: say the
+	// least until the next full scan.
+	return Root{Path: dir, Privacy: proto.PrivacyMeta}
 }
 
 func (d *Daemon) addWatch(dir, owner string, git bool) bool {

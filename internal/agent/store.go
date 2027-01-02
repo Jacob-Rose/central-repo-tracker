@@ -108,7 +108,39 @@ func OpenStore(dir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("agent db schema: %w", err)
 	}
-	return &Store{db: db, dir: dir}, nil
+	s := &Store{db: db, dir: dir}
+	if err := s.raiseDefaultPrivacy(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("agent db upgrade: %w", err)
+	}
+	return s, nil
+}
+
+// raiseDefaultPrivacy moves the roots of an agent from when the default level
+// was meta to the current default, once: a root doesn't record whether its
+// level was chosen. Levels set since, and overrides (always chosen), stay.
+func (s *Store) raiseDefaultPrivacy() error {
+	const done = "default_privacy"
+	if s.Get(done) != "" {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Claims the upgrade, in case another process just did it.
+	res, err := tx.Exec(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO NOTHING`, done, proto.DefaultPrivacy.String())
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(`UPDATE roots SET privacy = ? WHERE privacy = ?`, proto.DefaultPrivacy.String(), proto.PrivacyMeta.String()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -195,6 +227,15 @@ func (s *Store) AddRoot(r Root) error {
 	return err
 }
 
+// SetRootPrivacy changes the level of a root, if it still is one.
+func (s *Store) SetRootPrivacy(path string, p proto.PrivacyLevel) error {
+	_, err := s.db.Exec(`UPDATE roots SET privacy = ? WHERE path = ?`, p.String(), path)
+	if err == nil {
+		s.ConfigChanged()
+	}
+	return err
+}
+
 func (s *Store) RemoveRoot(path string) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM roots WHERE path = ?`, path)
 	if err != nil {
@@ -229,6 +270,15 @@ func (s *Store) Roots() ([]Root, error) {
 func (s *Store) SetOverride(path string, p proto.PrivacyLevel) error {
 	_, err := s.db.Exec(`INSERT INTO overrides (path, privacy) VALUES (?, ?)
 		ON CONFLICT(path) DO UPDATE SET privacy = excluded.privacy`, path, p.String())
+	if err == nil {
+		s.ConfigChanged()
+	}
+	return err
+}
+
+// RemoveOverride makes path follow the folder it is in again.
+func (s *Store) RemoveOverride(path string) error {
+	_, err := s.db.Exec(`DELETE FROM overrides WHERE path = ?`, path)
 	if err == nil {
 		s.ConfigChanged()
 	}

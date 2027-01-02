@@ -272,6 +272,9 @@ This runs on the agent, on the parsed structure, before anything else sees it.
 - **Optional path hashing:** HMAC-SHA256 with a key that **all your agents share but the
   server never gets** (distributed at enrollment, shown as a QR code or code). The server
   can still tell "the same file is dirty on two machines" without ever seeing the name.
+- The default is `paths`. It was `meta` once: an agent from then moves its `meta` roots
+  to `paths` the first time it runs a newer version. Per-repo levels (`rt privacy`)
+  and `.repo-tracker.yml` are kept.
 - The level is resolved per checkout from: root config → repo config →
   `.repo-tracker.yml`. The committed file can only *lower* the level.
 

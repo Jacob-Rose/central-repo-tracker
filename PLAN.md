@@ -251,8 +251,8 @@ your machines.
 | Level | What leaves the machine | Default for |
 |---|---|---|
 | `off` | nothing; repo is invisible | anything matching ignore globs |
-| `meta` | branch names, SHAs, counts, timestamps | **default** |
-| `paths` | + file paths with status codes | opt-in per root/repo |
+| `meta` | branch names, SHAs, counts, timestamps | opt-in per root/repo |
+| `paths` | + file paths with status codes, commit subjects | **default** |
 | `stats` | + per-file diffstat (+/− lines) | opt-in |
 | `content` | diffs, end-to-end encrypted | maybe much later, probably never |
 
@@ -345,8 +345,8 @@ support, "open in editor" deep links, other forges, and maybe encrypted content 
    Synology NAS, so there's no separate Postgres. The UI is **server-rendered
    HTML + a little vanilla JS** (SSE for live updates), with no Node build step.
 2. **Where the server lives**: the same box as Gitea? Is Tailscale already in use?
-3. **Default privacy level**: is `meta` (counts only) the right default, or do you want
-   file paths on by default for your own machines?
+3. ~~**Default privacy level**~~: decided. `paths`: counts alone don't say what was
+   left uncommitted.
 4. **Forge auth for GitHub**: start with a PAT, or go straight to a GitHub App?
 5. **Should the agent ever `git fetch`?** It defaults to no; the server compares against
    the forge instead.

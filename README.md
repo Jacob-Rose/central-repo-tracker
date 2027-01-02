@@ -15,9 +15,11 @@ behind. So "did I forget to commit that on the other machine?" has an answer.
   (~20 MB RAM idle). Server-rendered UI with live updates, forge sync, open pull
   requests and issues from every forge, an
   attention inbox, ntfy push notifications, webhooks, and CI subscriptions.
-- **Privacy first**: by default only metadata leaves a machine (counts,
-  branch names, ahead/behind). File paths and line stats are opt-in per root
-  or repo; secrets-looking paths are never sent; paths can be HMAC-hashed.
+- **Privacy first**: by default only metadata leaves a machine (branch names,
+  ahead/behind, names of changed files, commit subjects), never file contents.
+  Line stats are opt-in per root or repo, and `rt settings` switches a
+  folder to counts instead of names; secrets-looking paths are never sent; paths can be
+  HMAC-hashed.
   Run `rt preview` to see exactly what would be sent.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
@@ -59,7 +61,8 @@ rt add [path] [--privacy meta|paths|stats] [-y]   track this folder (or path); a
 rt roots add <path> ...     the same      rt roots list | remove <path>
 rt ignore <path>            never report this repo/folder
 rt privacy <path> <level>   per-repo override
-rt config [key [value]]     hide_paths, deny_extra, path_hash_key
+rt settings                 change these in one screen: names or counts per folder, updates, …
+rt config [key [value]]     hide_paths, deny_extra, path_hash_key, auto_update
 rt status [--all]           every tracked checkout (scans now)
 rt ui [--port N]            the same in your browser: every remote's push status, changed files
 rt preview [<name>]         exactly what would be sent

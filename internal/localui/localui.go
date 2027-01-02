@@ -84,8 +84,9 @@ type item struct {
 	Remotes                   []proto.RemoteStatus
 	FetchedAt                 int64
 	LocalOnly                 []string
-	Problems                  []badge // what needs doing, worst first
-	Severity                  int     // 0 clean … 3 alert
+	Base                      *proto.BranchBase // of the current branch; nil if unknown
+	Problems                  []badge           // what needs doing, worst first
+	Severity                  int               // 0 clean … 3 alert
 	Children                  []*item
 }
 
@@ -141,6 +142,11 @@ func (s *Server) load(ctx context.Context, fresh bool) (*view, error) {
 		if rr != nil {
 			it.Remotes = proto.RemoteStatuses(r.Snapshot.Head, rr.Branches, rr.Remotes)
 			it.FetchedAt = rr.FetchedAt
+			for _, b := range rr.Branches {
+				if b.Name == r.Snapshot.Head.Branch {
+					it.Base = b.Base
+				}
+			}
 			if r.Snapshot.Kind == proto.KindMain {
 				for _, b := range rr.Branches {
 					if len(b.OnRemotes) == 0 {
@@ -204,7 +210,7 @@ func (it *item) evaluate() {
 		it.add(3, "alert", s.Op+" in progress", "")
 	}
 	if c := s.Counts; c.Conflicted > 0 {
-		it.add(3, "alert", fmt.Sprintf("%d conflicted", c.Conflicted), "")
+		it.add(3, "alert", fmt.Sprintf("%d conflicted", c.Conflicted), s.ConflictedText())
 	}
 	if c := s.Counts; c.Staged+c.Unstaged+c.Untracked+c.Redacted > 0 {
 		var p []string
@@ -224,12 +230,18 @@ func (it *item) evaluate() {
 		if s.DirtySince > 0 {
 			title = "uncommitted since " + time.Unix(s.DirtySince, 0).Format("2006-01-02 15:04")
 		}
+		if files := s.DirtyText(); files != "" {
+			if title != "" {
+				title += "\n"
+			}
+			title += files
+		}
 		it.add(2, "warn", "● "+strings.Join(p, ", "), title)
 	}
 	if u := s.Upstream; u != nil {
 		switch {
 		case u.Gone:
-			it.add(2, "warn", "upstream gone", u.Ref+" was deleted on the remote")
+			it.add(2, "warn", "upstream gone", u.GoneText(it.Base))
 		case u.Ahead > 0:
 			it.add(2, "warn", fmt.Sprintf("↑%d unpushed", u.Ahead), "to "+u.Ref)
 		}

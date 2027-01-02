@@ -8,12 +8,12 @@ type PrivacyLevel int
 
 const (
 	PrivacyOff   PrivacyLevel = iota // checkout is invisible to the server
-	PrivacyMeta                      // branches, SHAs, counts, timestamps (default)
-	PrivacyPaths                     // + file paths with status codes
+	PrivacyMeta                      // branches, SHAs, counts, timestamps
+	PrivacyPaths                     // + file paths with status codes, commit subjects (default)
 	PrivacyStats                     // + per-file added/deleted line counts
 )
 
-const DefaultPrivacy = PrivacyMeta
+const DefaultPrivacy = PrivacyPaths
 
 var privacyNames = [...]string{"off", "meta", "paths", "stats"}
 
