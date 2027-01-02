@@ -33,7 +33,7 @@ func cmdRoots(ctx context.Context, st *agent.Store, args []string) error {
 			return err
 		}
 		if len(roots) == 0 {
-			fmt.Println("No roots yet. In a folder of repos, run: rt add")
+			fmt.Println("No roots yet. In a folder of repos, run: stray add")
 			return nil
 		}
 		for _, r := range roots {
@@ -47,7 +47,7 @@ func cmdRoots(ctx context.Context, st *agent.Store, args []string) error {
 				if agent.RootMaybeOffline(r) {
 					extra += "  [offline]"
 				} else {
-					extra += "  [missing: folder deleted or moved; rt roots remove it, rt add the new place]"
+					extra += "  [missing: folder deleted or moved; stray roots remove it, stray add the new place]"
 				}
 			}
 			fmt.Printf("%-6s %s%s\n", r.Privacy, r.Path, extra)
@@ -59,7 +59,7 @@ func cmdRoots(ctx context.Context, st *agent.Store, args []string) error {
 		return cmdAdd(ctx, st, args[1:], true)
 	case "remove", "rm":
 		if len(args) != 2 {
-			return fmt.Errorf("usage: rt roots remove <path>")
+			return fmt.Errorf("usage: stray roots remove <path>")
 		}
 		p, err := absPath(args[1])
 		if err != nil {
@@ -80,7 +80,7 @@ func cmdRoots(ctx context.Context, st *agent.Store, args []string) error {
 
 func cmdPrivacy(st *agent.Store, args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf("usage: rt privacy <path> off|meta|paths|stats")
+		return fmt.Errorf("usage: stray privacy <path> off|meta|paths|stats")
 	}
 	l, err := proto.ParsePrivacyLevel(args[1])
 	if err != nil {
@@ -149,7 +149,7 @@ func scanNow(ctx context.Context, st *agent.Store, enqueue bool) (*agent.ScanRep
 		return nil, err
 	}
 	if len(roots) == 0 {
-		return nil, fmt.Errorf("no roots configured; in a folder of repos, run: rt add")
+		return nil, fmt.Errorf("no roots configured; in a folder of repos, run: stray add")
 	}
 	c, err := agent.NewCollector(st)
 	if err != nil {
@@ -209,14 +209,14 @@ func cmdStatus(ctx context.Context, st *agent.Store, args []string) error {
 	tw.Flush()
 	fmt.Printf("\n%d checkouts, %d need attention", len(rep.Results), attention)
 	if !all && attention < len(rep.Results) {
-		fmt.Print(" (rt status --all shows everything)")
+		fmt.Print(" (stray status --all shows everything)")
 	}
 	fmt.Println()
 	for _, r := range rep.Discovery.Offline {
 		fmt.Printf("offline root: %s\n", r.Path)
 	}
 	for _, r := range rep.Discovery.Gone {
-		fmt.Printf("missing root: %s (folder deleted or moved: rt roots remove %s)\n", r.Path, r.Path)
+		fmt.Printf("missing root: %s (folder deleted or moved: stray roots remove %s)\n", r.Path, r.Path)
 	}
 	for _, dir := range rep.Discovery.Denied {
 		fmt.Printf("no access: %s (its repos aren't scanned)\n", dir)
@@ -361,6 +361,6 @@ func cmdPreview(ctx context.Context, st *agent.Store, args []string) error {
 	if shown == 0 {
 		return fmt.Errorf("nothing to preview")
 	}
-	fmt.Fprintf(os.Stderr, "\n%d checkout(s). This is exactly what rt sends; nothing else leaves this machine.\n", shown)
+	fmt.Fprintf(os.Stderr, "\n%d checkout(s). This is exactly what Stray sends; nothing else leaves this machine.\n", shown)
 	return nil
 }

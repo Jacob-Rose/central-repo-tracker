@@ -260,7 +260,7 @@ func (c *Checkout) filesTitle(title, files string) string {
 	n := c.Snap.Counts
 	n.Redacted = 0 // never named, at any level
 	if files == "" && n.Dirty() && c.Status == "live" && c.Snap.Privacy < proto.PrivacyPaths {
-		files = "File names aren't sent from here (privacy: " + c.Snap.Privacy.String() + ").\nTo see them, run in this folder on " + c.DeviceName + ": rt privacy . paths"
+		files = "File names aren't sent from here (privacy: " + c.Snap.Privacy.String() + ").\nTo see them, run in this folder on " + c.DeviceName + ": stray privacy . paths"
 	}
 	if title != "" && files != "" {
 		title += "\n"

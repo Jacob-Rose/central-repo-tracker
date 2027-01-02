@@ -199,7 +199,7 @@ func TestAddDropsRootsWhoseFolderIsGone(t *testing.T) {
 	}
 }
 
-// rt add picks up submodules the user owns and says so.
+// stray add picks up submodules the user owns and says so.
 func TestAddDescribesOwnedSubmodules(t *testing.T) {
 	st, dir := setup(t)
 	fixtures.Isolate(t)

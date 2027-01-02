@@ -11,7 +11,7 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
 )
 
-// cmdDaemon runs the watcher in the foreground (rt service installs it as a
+// cmdDaemon runs the watcher in the foreground (stray service installs it as a
 // user service). RT_LOG=debug for per-change logs.
 func cmdDaemon(ctx context.Context, st *agent.Store, args []string) error {
 	var out io.Writer = os.Stderr
@@ -27,7 +27,7 @@ func cmdDaemon(ctx context.Context, st *agent.Store, args []string) error {
 		}
 		out = f
 	} else if len(args) != 0 {
-		return fmt.Errorf("usage: rt daemon [--log file]")
+		return fmt.Errorf("usage: stray daemon [--log file]")
 	}
 	level := slog.LevelInfo
 	if os.Getenv("RT_LOG") == "debug" {

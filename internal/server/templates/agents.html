@@ -2,8 +2,8 @@
 {{with .Data}}
 <div class="head"><h1>Agent work</h1>
   <details class="help" data-key="help-agents"><summary aria-label="About agent work">?</summary><p>Checkouts and worktrees a coding agent is working in, detected from worktree paths, branch names
-  (<code>claude/…</code>, <code>codex/…</code>), commit trailers, and the optional git hooks (<code>rt hooks install</code>).
-  Tag one by hand with <code>rt mark &lt;tool&gt;</code>.</p></details>
+  (<code>claude/…</code>, <code>codex/…</code>), commit trailers, and the optional git hooks (<code>stray hooks install</code>).
+  Tag one by hand with <code>stray mark &lt;tool&gt;</code>.</p></details>
   {{if .Tools}}<span class="end">{{range $t, $n := .Tools}}<span class="tag agent">{{$t}} {{$n}}</span> {{end}}</span>{{end}}
 </div>
 {{if .Graphs}}

@@ -125,7 +125,7 @@ func assetName() string {
 func Apply(ctx context.Context, tag, exe string) error {
 	dir := filepath.Dir(exe)
 	if err := writable(dir); err != nil {
-		return fmt.Errorf("can't replace %s (%v); if a package manager installed rt, update it there", exe, err)
+		return fmt.Errorf("can't replace %s (%v); if a package manager installed Stray, update it there", exe, err)
 	}
 	base := BaseURL + "/" + repo() + "/releases/download/" + tag + "/"
 	sums, err := get(ctx, base+"checksums.txt", 1<<20)

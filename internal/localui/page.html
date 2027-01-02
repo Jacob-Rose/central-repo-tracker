@@ -28,13 +28,13 @@
   <form method="get" action="/">{{if .Show}}<input type="hidden" name="show" value="{{.Show}}">{{end}}<input name="q" value="{{.Q}}" placeholder="Filter by name, path, branch or remote" size="36"></form>
 </div>
 {{range .V.Offline}}<p class="notice small">Not plugged in: <code>{{.}}</code> (its repos are skipped until it's back)</p>{{end}}
-{{range .V.Missing}}<p class="notice small">Folder missing: <code>{{.}}</code> (deleted or moved: <code>rt roots remove</code> it, <code>rt add</code> the new place)</p>{{end}}
+{{range .V.Missing}}<p class="notice small">Folder missing: <code>{{.}}</code> (deleted or moved: <code>stray roots remove</code> it, <code>stray add</code> the new place)</p>{{end}}
 {{range .V.Errors}}<p class="notice small error">{{.}}</p>{{end}}
 {{range .Items}}{{template "item" .}}{{else}}
 <div class="card empty"><h2>{{if .Show}}Nothing needs attention{{else}}No repositories found{{end}}</h2>
-<p class="muted">{{if .Show}}Everything is committed and pushed everywhere.{{else}}Add folders to scan with <code>rt roots add &lt;path&gt;</code>.{{end}}</p></div>
+<p class="muted">{{if .Show}}Everything is committed and pushed everywhere.{{else}}Add folders to scan with <code>stray roots add &lt;path&gt;</code>.{{end}}</p></div>
 {{end}}
-<p class="small muted foot">Only this computer can open this page. It shows file names because nothing here leaves the machine; what the server receives is set by each root's privacy level (<code>rt preview</code>).</p>
+<p class="small muted foot">Only this computer can open this page. It shows file names because nothing here leaves the machine; what the server receives is set by each root's privacy level (<code>stray preview</code>).</p>
 </main>
 </body>
 </html>

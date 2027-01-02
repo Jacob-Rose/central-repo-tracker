@@ -103,7 +103,7 @@ func (t *tailscale) lookup(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("tailscale: no name or IPv4 address")
 }
 
-// enrollServerURL is the server address to put in the `rt enroll` command:
+// enrollServerURL is the server address to put in the `stray enroll` command:
 // the public_url setting if set, else this machine's Tailscale name, else the
 // address the browser used. via says which ("" for the browser's address).
 func (s *Server) enrollServerURL(r *http.Request) (u, via string) {

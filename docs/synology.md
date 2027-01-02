@@ -82,7 +82,7 @@ the server, so the NAS never connects to your machines.
 - **Tailscale** (recommended): install the Tailscale package on the NAS and on
   your machines; use `http://<nas-name>:8080` from anywhere.
 
-  To have the Devices page put the NAS's tailnet name in the `rt enroll`
+  To have the Devices page put the NAS's tailnet name in the `stray enroll`
   command (instead of whatever address your browser used), uncomment the
   `tailscaled.sock` line under `volumes:` in the compose file. Check the path
   over SSH first: `ls -l /var/packages/Tailscale/var/tailscaled.sock`. Two
@@ -116,9 +116,9 @@ Tailscale for anything beyond your own LAN.
 3. **Devices** → *New enrollment code*, then on each machine:
 
 ```sh
-rt enroll https://repos.example.lan XXXX-XXXX
-rt roots add ~/code
-rt service install      # runs the watcher at login
+stray enroll https://repos.example.lan XXXX-XXXX
+stray roots add ~/code
+stray service install      # runs the watcher at login
 ```
 
 ## Data and backups

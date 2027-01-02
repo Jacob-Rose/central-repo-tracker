@@ -9,13 +9,13 @@ import (
 
 func cmdEnroll(ctx context.Context, st *agent.Store, args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf("usage: rt enroll <server-url> <code>   (get a code from the server's Devices page)")
+		return fmt.Errorf("usage: stray enroll <server-url> <code>   (get a code from the server's Devices page)")
 	}
 	resp, err := agent.Enroll(ctx, st, args[0], args[1])
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Enrolled as device %s.\nNext: rt add (in a folder of repos), then rt sync (or rt service install).\n", resp.DeviceID)
+	fmt.Printf("Enrolled as device %s.\nNext: stray add (in a folder of repos), then stray sync (or stray service install).\n", resp.DeviceID)
 	return nil
 }
 

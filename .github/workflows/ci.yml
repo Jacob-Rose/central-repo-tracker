@@ -74,7 +74,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   uninstall:
-    # rt uninstall is mostly platform code: launchd, Task Scheduler, deleting a
+    # stray uninstall is mostly platform code: launchd, Task Scheduler, deleting a
     # running rt.exe. Only the real systems can show that it works.
     strategy:
       fail-fast: false

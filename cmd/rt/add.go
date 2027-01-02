@@ -21,13 +21,13 @@ var (
 	}
 )
 
-// rt add [path] [--privacy level] [-y]: add a folder (default: the current
-// one) as a root, after showing what's in it and asking. `rt roots add` is the
+// stray add [path] [--privacy level] [-y]: add a folder (default: the current
+// one) as a root, after showing what's in it and asking. `stray roots add` is the
 // same thing with a required path.
 func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bool) error {
-	usage := "usage: rt add [path] [--privacy meta|paths|stats] [-y]"
+	usage := "usage: stray add [path] [--privacy meta|paths|stats] [-y]"
 	if pathRequired {
-		usage = "usage: rt roots add <path> [--privacy meta|paths|stats] [-y]"
+		usage = "usage: stray roots add <path> [--privacy meta|paths|stats] [-y]"
 	}
 	level := proto.DefaultPrivacy
 	yes := false
@@ -162,7 +162,7 @@ func cmdAdd(ctx context.Context, st *agent.Store, args []string, pathRequired bo
 
 // resolveAddTarget turns the positional arguments into one folder. No path,
 // ".", or a literal "*" mean the current folder. When the shell expanded
-// `rt add *` into the folder's entries, that also means the current folder
+// `stray add *` into the folder's entries, that also means the current folder
 // (the confirmation that follows names it, so nothing happens by surprise).
 func resolveAddTarget(paths []string) (string, error) {
 	switch {

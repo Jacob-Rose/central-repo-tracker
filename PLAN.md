@@ -129,8 +129,8 @@ It runs as a systemd `--user` unit, a launchd LaunchAgent, or a Windows per-user
 task. It only sees what you can see.
 
 ### CLI
-`rt enroll <code>`, `rt status` (local view, no server needed), `rt roots add`,
-`rt preview` (prints the exact JSON that would be sent), `rt pause`, `rt ignore <path>`.
+`stray enroll <code>`, `stray status` (local view, no server needed), `stray roots add`,
+`stray preview` (prints the exact JSON that would be sent), `rt pause`, `stray ignore <path>`.
 
 ---
 
@@ -181,7 +181,7 @@ These are best-effort heuristics, all configurable in a detectors file:
 3. **Commit trailers** on the worktree's unpushed commits, e.g.
    `Co-Authored-By: Claude …`.
 4. **An optional explicit marker**: a tiny hook (a Claude Code hook, git
-   `post-checkout`, or `rt mark`) writes `.git/worktrees/<name>/repo-tracker.json`
+   `post-checkout`, or `stray mark`) writes `.git/worktrees/<name>/repo-tracker.json`
    with `{tool, session_id}`. This is the most reliable source and costs nothing when
    it's absent.
 
@@ -262,7 +262,7 @@ your machines.
   replaced by `~`. Optionally hash paths so only an alias is stored.
 - Built-in deny list (never even send the *path*): `.env*`, `*.pem`, `*.key`,
   `id_*`, `secrets.*`, and so on, and you can add your own.
-- **`rt preview`** shows exactly what gets sent. There's also a local audit log of every
+- **`stray preview`** shows exactly what gets sent. There's also a local audit log of every
   upload.
 - **The agent only connects outbound.** The server can at most ask the agent to "please
   re-scan now." It never runs commands remotely and never writes to repos.
@@ -307,14 +307,14 @@ GitHub and Gitea adapters, account linking, polled sync of repos and branches, a
 UI showing every repo across forges, de-duplicated. *This is already useful.*
 
 **Phase 2: Agent v1, branch tracking** ✅ done
-Discovery, enrollment, `rt status`, periodic reporting of branches, HEAD, upstream and
+Discovery, enrollment, `stray status`, periodic reporting of branches, HEAD, upstream and
 local-only branches. Server-side compare against forge heads. Matrix view.
 **Worktree discovery goes in from day one** (`kind`, `parent_checkout_id`, discovery
 via `git worktree list`). It's cheap now and painful to retrofit into the data model.
 
 **Phase 3: Working-tree state** ✅ done
 Staged/unstaged/untracked/conflicts, stash, in-progress operations, `dirty_since`,
-privacy levels, deny list, `rt preview`, Attention inbox. Includes per-worktree state:
+privacy levels, deny list, `stray preview`, Attention inbox. Includes per-worktree state:
 locked, prunable, missing, merged/pushed.
 
 **Phase 4: Real time** ✅ done (digest e-mails not built; ntfy only)
@@ -323,7 +323,7 @@ worktree's own metadata. Event coalescing for agent churn. Webhooks (GitHub App,
 system hook), SSE live UI, notifications and digest.
 
 **Phase 4.5: Agent awareness** ✅ done (config-based global hooks instead of sample hooks; PR tagging not built)
-Detectors file (path, branch prefix, commit trailer, marker), `rt mark` and sample
+Detectors file (path, branch prefix, commit trailer, marker), `stray mark` and sample
 hooks, forge-side tagging of agent branches and PRs, Agent work view, the abandoned /
 missing / safe-to-clean / sprawl rules.
 
@@ -331,7 +331,7 @@ missing / safe-to-clean / sprawl rules.
 `repo-tracker/report` action (works on both GitHub and Gitea Actions),
 `.repo-tracker.yml`, CI status in the UI.
 
-**Phase 6: Polish** partly done: `rt service` (systemd/launchd/Task Scheduler), Synology guide,
+**Phase 6: Polish** partly done: `stray service` (systemd/launchd/Task Scheduler), Synology guide,
 release workflow (multi-arch image + goreleaser). Still open:
 Packages for every OS, a Tauri tray app ("3 repos need attention"), roaming-volume
 support, "open in editor" deep links, other forges, and maybe encrypted content snapshots.

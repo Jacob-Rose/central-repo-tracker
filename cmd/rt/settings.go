@@ -19,16 +19,16 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
 )
 
-// rt settings: the settings of rt roots, privacy and config on one screen.
+// stray settings: the settings of stray roots, privacy and config on one screen.
 // Changes are kept until saved: turning a folder off takes it off the server,
 // which shouldn't happen in passing.
 func cmdSettings(ctx context.Context, st *agent.Store, args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf("usage: rt settings")
+		return fmt.Errorf("usage: stray settings")
 	}
 	in, out := int(os.Stdin.Fd()), int(os.Stdout.Fd())
 	if !term.IsTerminal(in) || !term.IsTerminal(out) {
-		return fmt.Errorf("rt settings needs a terminal; in scripts use rt config and rt privacy")
+		return fmt.Errorf("rt settings needs a terminal; in scripts use stray config and stray privacy")
 	}
 	items, err := loadSettings(st)
 	if err != nil {
@@ -104,7 +104,7 @@ func loadSettings(st *agent.Store) ([]*setting, error) {
 	sort.Strings(paths)
 	override := func(p, indent string) {
 		add(&setting{section: folders, label: indent + tildePath(p),
-			help:    "Set for this folder only (rt privacy).",
+			help:    "Set for this folder only (stray privacy).",
 			choices: append(levelChoices(), choice{sameAsFolder, "no own setting", "Follows the folder it is in."}),
 			save: func(v string) error {
 				if v == sameAsFolder {
@@ -127,7 +127,7 @@ func loadSettings(st *agent.Store) ([]*setting, error) {
 			shown[r.Path] = true
 		}
 		add(&setting{section: folders, label: tildePath(r.Path),
-			help:    "For one repo inside it: rt privacy <path> off|meta|paths|stats",
+			help:    "For one repo inside it: stray privacy <path> off|meta|paths|stats",
 			choices: levelChoices(),
 			save: func(v string) error {
 				l, err := proto.ParsePrivacyLevel(v)
@@ -170,9 +170,9 @@ func loadSettings(st *agent.Store) ([]*setting, error) {
 		help: "More patterns to only count, separated by commas: *.sqlite, notes/*. Files that look like secrets (.env, *.key, …) never are named."}, "deny_extra")
 	config(&setting{section: everywhere, label: "Scramble file names with a key",
 		help: "With a key here, the server gets a code for each file instead of its name. Use the same key on all your computers. Empty: names as they are."}, "path_hash_key")
-	config(&setting{section: "rt itself", label: "Install updates", choices: []choice{
+	config(&setting{section: "Stray itself", label: "Install updates", choices: []choice{
 		{"", "automatically", "The background service installs new releases."},
-		{"off", "only when asked", "Run rt update to install a new release."},
+		{"off", "only when asked", "Run stray update to install a new release."},
 	}}, "auto_update")
 	// As the code reading them does, take any other value for the default.
 	for _, s := range items {

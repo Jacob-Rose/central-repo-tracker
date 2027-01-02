@@ -26,7 +26,7 @@ type Client struct {
 	HTTP     *http.Client
 }
 
-var ErrNotEnrolled = errors.New("not enrolled: run rt enroll <server-url> <code>")
+var ErrNotEnrolled = errors.New("not enrolled: run stray enroll <server-url> <code>")
 
 func ClientFromStore(st *Store) (*Client, error) {
 	c := &Client{

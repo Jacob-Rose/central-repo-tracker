@@ -1,4 +1,4 @@
-// Package localui is `rt ui`: a web page served by the agent on localhost
+// Package localui is `stray ui`: a web page served by the agent on localhost
 // showing this machine's checkouts, what's uncommitted, and whether each
 // branch is pushed to every remote. It works without the server and shows
 // full detail (file names), since nothing leaves the machine.
@@ -334,7 +334,7 @@ func (s *Server) guard(addr string, next http.Handler) http.Handler {
 		}
 		c, err := r.Cookie("rt_ui")
 		if err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.Token)) != 1 {
-			http.Error(w, "open the link rt ui printed (it carries an access token)", http.StatusUnauthorized)
+			http.Error(w, "open the link stray ui printed (it carries an access token)", http.StatusUnauthorized)
 			return
 		}
 		if r.Method == http.MethodPost && r.Header.Get("Origin") != "" && !okHost[strings.TrimPrefix(strings.TrimPrefix(r.Header.Get("Origin"), "http://"), "https://")] {
