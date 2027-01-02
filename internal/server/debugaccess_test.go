@@ -80,6 +80,19 @@ func newDebugFixture(t *testing.T) *debugFixture {
 	h.srv.DB.QueryRow(`SELECT token_hash FROM devices LIMIT 1`).Scan(&devHash)
 	f.secrets["device token hash"] = devHash
 
+	totp, _ := h.srv.sealFor(sealTOTP, "TOTPSECRET234567")
+	for _, q := range []string{`INSERT INTO user_recovery_codes (user_id, code_hash) VALUES (1, 'recovery-hash-5c1d')`,
+		`INSERT INTO login_steps (token_hash, user_id, expires_at) VALUES ('step-hash-90ab', 1, 9999999999)`} {
+		if _, err := h.srv.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.srv.DB.Exec(`INSERT INTO user_totp (user_id, secret_enc) VALUES (1, ?)`, totp); err != nil {
+		t.Fatal(err)
+	}
+	f.secrets["recovery code hash"], f.secrets["login step hash"] = "recovery-hash-5c1d", "step-hash-90ab"
+	f.secrets["two-factor secret"], f.secrets["two-factor secret hex"] = "TOTPSECRET234567", hex.EncodeToString(totp)
+
 	h.code() // an open enroll code
 	var codeHash string
 	h.srv.DB.QueryRow(`SELECT code_hash FROM enroll_codes LIMIT 1`).Scan(&codeHash)
@@ -371,16 +384,17 @@ func TestExportDBSanitized(t *testing.T) {
 	}
 	defer db.Close()
 	for q, want := range map[string]int{
-		`SELECT COUNT(*) FROM sessions`:                                                                   0,
-		`SELECT COUNT(*) FROM enroll_codes`:                                                               0,
-		`SELECT COUNT(*) FROM api_tokens`:                                                                 0,
-		`SELECT COUNT(*) FROM forge_accounts WHERE length(token_enc) > 0`:                                 0,
-		`SELECT COUNT(*) FROM devices WHERE token_hash NOT LIKE 'scrubbed-%'`:                             0,
-		`SELECT COUNT(*) FROM settings WHERE k IN ('webhook_secret', 'ci_token', 'ntfy_url') AND v != ''`: 0,
-		`SELECT COUNT(*) FROM users WHERE password_hash != ''`:                                            0,
-		`SELECT COUNT(*) FROM user_tokens`:                                                                0,
-		`SELECT COUNT(*) FROM user_settings`:                                                              0,
-		`SELECT COUNT(*) FROM checkouts`:                                                                  1,
+		`SELECT COUNT(*) FROM sessions`:                                                                                             0,
+		`SELECT COUNT(*) FROM enroll_codes`:                                                                                         0,
+		`SELECT COUNT(*) FROM api_tokens`:                                                                                           0,
+		`SELECT COUNT(*) FROM forge_accounts WHERE length(token_enc) > 0`:                                                           0,
+		`SELECT COUNT(*) FROM devices WHERE token_hash NOT LIKE 'scrubbed-%'`:                                                       0,
+		`SELECT COUNT(*) FROM settings WHERE k IN ('webhook_secret', 'ci_token', 'ntfy_url') AND v != ''`:                           0,
+		`SELECT COUNT(*) FROM users WHERE password_hash != ''`:                                                                      0,
+		`SELECT COUNT(*) FROM user_tokens`:                                                                                          0,
+		`SELECT (SELECT COUNT(*) FROM user_totp) + (SELECT COUNT(*) FROM user_recovery_codes) + (SELECT COUNT(*) FROM login_steps)`: 0,
+		`SELECT COUNT(*) FROM user_settings`:                                                                                        0,
+		`SELECT COUNT(*) FROM checkouts`:                                                                                            1,
 	} {
 		var n int
 		if err := db.QueryRow(q).Scan(&n); err != nil || n != want {

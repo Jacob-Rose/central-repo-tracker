@@ -30,7 +30,7 @@ type Server struct {
 	DB        *sql.DB
 	Log       *slog.Logger
 	Hub       *Hub
-	SecretKey []byte // encrypts forge tokens at rest
+	SecretKey []byte // encrypts forge tokens and two-factor secrets at rest
 	// TailscaleSocket is tailscaled's LocalAPI socket, used to show the
 	// tailnet name in the enroll command ("" or missing: not used).
 	TailscaleSocket string
@@ -131,6 +131,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(http.FileServerFS(static), time.Hour)))
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.loginSubmit)
+	mux.HandleFunc("GET /login/code", s.codePage)
+	mux.HandleFunc("POST /login/code", s.codeSubmit)
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /setup/{token}", s.linkPage("setup"))
 	mux.HandleFunc("POST /setup/{token}", s.linkSubmit("setup"))
@@ -177,6 +179,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /account", s.requireLogin(s.saveAccount))
 	mux.HandleFunc("POST /account/username", s.require(PermUsers, s.changeUsername))
 	mux.HandleFunc("POST /account/password", s.requireLogin(s.changePassword))
+	mux.HandleFunc("GET /account/two-factor", s.requireLogin(s.twoFactorPage))
+	mux.HandleFunc("POST /account/two-factor/start", s.requireLogin(s.startTwoFactor))
+	mux.HandleFunc("POST /account/two-factor/confirm", s.requireLogin(s.confirmTwoFactor))
+	mux.HandleFunc("POST /account/two-factor/codes", s.requireLogin(s.renewRecoveryCodes))
+	mux.HandleFunc("POST /account/two-factor/off", s.requireLogin(s.stopTwoFactor))
 	mux.HandleFunc("POST /account/sessions/end", s.requireLogin(s.endOtherSessions))
 	mux.HandleFunc("POST /account/tokens", s.requireLogin(s.createAPIToken))
 	mux.HandleFunc("POST /account/tokens/{id}/revoke", s.requireLogin(s.revokeAPIToken))
@@ -190,6 +197,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/users", s.require(PermUsers, s.createUser))
 	mux.HandleFunc("GET /admin/users/{id}", s.require(PermUsers, s.userPage))
 	mux.HandleFunc("POST /admin/users/{id}/reset", s.require(PermUsers, s.resetUser))
+	mux.HandleFunc("POST /admin/users/{id}/two-factor/reset", s.require(PermUsers, s.resetTwoFactor))
 	mux.HandleFunc("POST /admin/users/{id}/role", s.require(PermUsers, s.setUserRole))
 	mux.HandleFunc("POST /admin/users/{id}/disable", s.require(PermUsers, s.disableUser))
 	mux.HandleFunc("POST /admin/users/{id}/delete", s.require(PermUsers, s.deleteUser))

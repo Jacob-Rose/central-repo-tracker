@@ -84,7 +84,7 @@ func (s *Server) requireRead(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if u := s.sessionUser(r); u != nil {
-			if !mustChangeFirst(w, r, u) {
+			if !s.mustSetUpFirst(w, r, u) {
 				next(w, r.WithContext(viewAs(r, u)))
 			}
 			return

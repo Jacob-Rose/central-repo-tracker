@@ -1,0 +1,49 @@
+{{define "content"}}
+{{with .Data}}
+{{if or $.User.TwoFactor (not .Required)}}<p class="small"><a href="/account">← Account</a></p>{{end}}
+<h1>Two-factor sign-in</h1>
+{{with .Error}}<p class="flash error" role="alert">{{.}}</p>{{end}}
+{{if and .Required (not $.User.TwoFactor)}}<p class="notice">This server requires it. Set it up to go on.</p>{{end}}
+
+{{if .Codes}}
+<div class="card narrow">
+  <h2>Recovery codes</h2>
+  <p>Two-factor sign-in is on. Save these somewhere other than your phone: <strong>they aren't shown again</strong>. Each signs you in once if you lose the app.</p>
+  <pre class="copy">{{range .Codes}}{{.}}
+{{end}}</pre>
+  <p><a href="/">I saved them</a></p>
+</div>
+{{else if .QR}}
+<form class="card narrow" method="post" action="/account/two-factor/confirm">
+  <h2>Add it to your app</h2>
+  <p>Scan this with an authenticator app, such as Google Authenticator, Aegis, 1Password or Bitwarden.</p>
+  <img class="qr" src="{{.QR}}" alt="QR code with the key below" width="220" height="220">
+  <p class="small muted">Can't scan it? Enter this key by hand, as a time-based code:</p>
+  <pre class="copy">{{.Secret}}</pre>
+  <label>The 6-digit code it shows <input name="code" required autofocus inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label>
+  <button class="primary">Turn on</button>
+</form>
+{{else if $.User.TwoFactor}}
+<p>It's <strong>on</strong>. Signing in takes your password and a code from your authenticator app.</p>
+<form class="card narrow" method="post" action="/account/two-factor/codes">
+  <h2>Recovery codes</h2>
+  <p>You have {{.Left}} unused. New ones replace them all.</p>
+  <label>Current password <input type="password" name="current" required autocomplete="current-password"></label>
+  <button>Make new codes</button>
+</form>
+<form class="card narrow" method="post" action="/account/two-factor/off">
+  <h2>{{if .Required}}Move to another app{{else}}Turn off{{end}}</h2>
+  {{if .Required}}<p>This removes the app you use now, and then you set up the new one.</p>{{else}}<p>Also the way to move to another phone: turn it off, then on again.</p>{{end}}
+  <label>Current password <input type="password" name="current" required autocomplete="current-password"></label>
+  <button class="danger">{{if .Required}}Remove this app{{else}}Turn off{{end}}</button>
+</form>
+{{else}}
+<form class="card narrow" method="post" action="/account/two-factor/start">
+  <p>After your password, signing in asks for a code from an app on your phone. Someone who gets hold of your password can't sign in without it.</p>
+  <p class="small muted">Devices and API tokens keep working as they are. Your other browsers are signed out.</p>
+  <label>Current password <input type="password" name="current" required autocomplete="current-password"></label>
+  <button class="primary">Set up</button>
+</form>
+{{end}}
+{{end}}
+{{end}}

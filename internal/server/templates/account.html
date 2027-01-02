@@ -38,6 +38,11 @@
 </details>
 
 {{if not $.User.MustChange}}
+<div class="card narrow">
+  <h2>Two-factor sign-in</h2>
+  <p>{{if $.User.TwoFactor}}On: signing in also takes a code from your authenticator app.{{else}}Off. With it, a stolen password isn't enough to sign in as you.{{end}}</p>
+  <p><a href="/account/two-factor">{{if $.User.TwoFactor}}Recovery codes, turn off{{else}}Set it up{{end}}</a></p>
+</div>
 {{if $.User.Can "users"}}
 <details class="card narrow fold" data-key="username"{{if .Error}} open{{end}}>
   <summary><h2>Username</h2></summary>

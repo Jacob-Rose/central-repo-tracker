@@ -216,6 +216,29 @@ moves to another project (its remote is changed) follows that project.
   doesn't use it up, since chat apps fetch links to preview them. They are
   kept out of the logs.
 
+### Two-factor sign-in
+
+Each user can turn it on under **Account → Two-factor sign-in**: scan a QR code
+with any authenticator app (TOTP, RFC 6238), and enter one code to confirm. From
+then on a sign-in takes the password and a code. Admins can make it
+**required for everyone** in Settings (or `RT_REQUIRE_TWO_FACTOR=1`): whoever
+doesn't have it, signed in or not, can open only the page to set it up.
+
+- **Ten recovery codes**, shown once when it is turned on, each work once in
+  place of a code.
+- **Lost both?** An admin resets it on the Users page, or from the command line
+  (below). A password reset link doesn't: it still asks for the code.
+- Each code works once, and after 4 wrong ones each further one doubles the wait,
+  up to 5 minutes. That limit is per user, not per address: only someone who has
+  the password gets to try.
+- Turning it on signs out the user's other browsers. Turning it off, or making
+  new recovery codes, takes the password.
+- The secret is encrypted with the server's `secret.key`, like forge tokens;
+  recovery codes are stored hashed. Neither is in the sanitized export. If that
+  key is lost, recovery codes still work.
+- **Devices and API tokens don't use it**: they have their own secrets, made
+  while signed in.
+
 ### Usernames
 
 What you sign in with; everything else refers to users by id, so a rename
@@ -238,6 +261,7 @@ an old value can't undo a password change.
 ```sh
 docker exec <container> /rtd admin list-users
 docker exec <container> /rtd admin reset-password <username>   # prints a one-time link
+docker exec <container> /rtd admin reset-two-factor <username> # lost authenticator app
 ```
 
 ## Notifications, forges, tokens
@@ -273,4 +297,4 @@ of the same project. `DEMO_ONCE=1` only checks that it works and exits.
 
 ## Later
 
-- TOTP for admins; signing in by Tailscale identity.
+- Signing in by Tailscale identity.

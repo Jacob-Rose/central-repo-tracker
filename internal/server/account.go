@@ -47,7 +47,6 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, next, usern
 }
 
 func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	next := safeNext(r.FormValue("next"))
 	name := strings.ToLower(strings.TrimSpace(r.FormValue("username")))
 	u, wait, err := s.checkLogin(r, name, r.FormValue("password"))
@@ -61,11 +60,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(500 * time.Millisecond)
 		s.renderLogin(w, r, next, name, "Wrong username or password.")
 	default:
-		if err := s.newSession(ctx, w, r, u.ID); err != nil {
-			s.fail(w, err)
-			return
-		}
-		http.Redirect(w, r, next, http.StatusSeeOther)
+		s.signIn(w, r, u, next)
 	}
 }
 
@@ -184,11 +179,7 @@ func (s *Server) linkSubmit(purpose string) http.HandlerFunc {
 			return
 		}
 		s.audit(r, u.ID, "password.set", u.Username, "with a "+purpose+" link")
-		if err := s.newSession(ctx, w, r, u.ID); err != nil {
-			s.fail(w, err)
-			return
-		}
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		s.signIn(w, r, u, "/") // the link stands in for the password only
 	}
 }
 
@@ -199,6 +190,9 @@ func setPassword(ctx context.Context, q execQuerier, uid int64, phc string, must
 		return err
 	}
 	if _, err := q.ExecContext(ctx, `DELETE FROM user_tokens WHERE user_id = ? AND used_at IS NULL`, uid); err != nil {
+		return err
+	}
+	if _, err := q.ExecContext(ctx, `DELETE FROM login_steps WHERE user_id = ?`, uid); err != nil {
 		return err
 	}
 	_, err := q.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, uid)

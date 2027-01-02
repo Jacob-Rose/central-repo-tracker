@@ -56,6 +56,7 @@ form.inline { display: inline; }
 label { display: block; margin: 0.5rem 0; }
 label input, label select { display: block; width: 100%; margin-top: 0.2rem; }
 .login { max-width: 320px; margin: 15vh auto; }
+.qr { display: block; image-rendering: pixelated; border-radius: 6px; }
 pre.copy { background: var(--info-bg); padding: 0.7rem; border-radius: 6px; overflow-x: auto; user-select: all; }
 
 .toolbar { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 0.8rem; }

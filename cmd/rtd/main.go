@@ -8,7 +8,8 @@
 //	RT_ADMIN_PASSWORD  its first password (if unset, one is generated and
 //	                   logged). Both are read only until it has a password.
 //	                   Locked out later: rtd admin reset-password <username>
-//	RT_SECRET_KEY      key for encrypting forge tokens (if unset, generated
+//	                   (or reset-two-factor, for a lost authenticator app)
+//	RT_SECRET_KEY      key for encrypting stored secrets (if unset, generated
 //	                   into $RT_DATA/secret.key)
 //	RT_TAILSCALE_SOCKET tailscaled's LocalAPI socket, to put the tailnet name
 //	                   in enroll commands (default
@@ -59,7 +60,7 @@ func main() {
 				os.Exit(1)
 			}
 			return
-		case "admin": // rtd admin list-users | reset-password <username>
+		case "admin": // rtd admin list-users | reset-password | reset-two-factor <username>
 			if err := adminCommand(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)

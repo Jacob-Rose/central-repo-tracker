@@ -13,6 +13,7 @@ type settingField struct {
 }
 
 var settingOrder = []struct{ key, label, help, typ string }{
+	{"require_two_factor", "Two-factor sign-in", "Required: whoever doesn't use it yet, you included, has to set it up before they can go on.", "required"},
 	{"dirty_warn_days", "Uncommitted work: warn after (days)", "", "number"},
 	{"dirty_alert_days", "Uncommitted work: alert after (days)", "", "number"},
 	{"worktree_idle_hours", "Worktree with work counts as abandoned after (hours)", "Agent worktrees become alerts; others warnings.", "number"},
@@ -78,6 +79,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 				if n, err := strconv.Atoi(v); err != nil || n < 1 {
 					continue // keep numeric settings numeric and positive
 				}
+			}
+		}
+		if k == "require_two_factor" {
+			if v != "1" {
+				v = ""
+			}
+			if v != s.setting(ctx, k) {
+				s.audit(r, viewer(ctx).ID, "settings.two-factor", "", map[bool]string{true: "required for everyone", false: "optional"}[v == "1"])
 			}
 		}
 		if k == "public_url" && v != "" && !webURL(v) {

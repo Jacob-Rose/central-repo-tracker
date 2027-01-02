@@ -28,13 +28,14 @@
 </div>
 {{end}}
 <table class="list">
-  <thead><tr><th>User</th><th>Role</th><th>Devices</th><th>Last sign-in</th><th>Status</th></tr></thead>
+  <thead><tr><th>User</th><th>Role</th><th>Devices</th><th>Last sign-in</th><th>Two-factor</th><th>Status</th></tr></thead>
   <tbody>
   {{range .Users}}<tr{{if .DisabledAt}} class="revoked"{{end}}>
     <td><a href="/admin/users/{{.ID}}">{{.Label}}</a>{{if .DisplayName}} <span class="small muted">{{.Username}}</span>{{end}}</td>
     <td>{{.Role}}</td>
     <td>{{.Devices}}{{if .LastSeen}} <span class="small muted">last seen {{ago .LastSeen}}</span>{{end}}</td>
     <td>{{if .LastLoginAt}}{{time .LastLoginAt}}{{else}}never{{end}}</td>
+    <td>{{if .TwoFactor}}on{{else}}<span class="muted">off</span>{{end}}</td>
     <td>{{.Status}}</td>
   </tr>{{end}}
   </tbody>
