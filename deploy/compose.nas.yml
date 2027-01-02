@@ -2,7 +2,7 @@
 # Updates: deploy/nas-update.sh, run by DSM Task Scheduler (docs/synology.md).
 #
 # Put this file and a .env next to it, e.g. in /volume1/docker/repo-tracker:
-#   STRAY_IMAGE=ghcr.io/jacob-rose/repo-tracker:stable    (or git.example.lan/<you>/repo-tracker:stable)
+#   STRAY_IMAGE=ghcr.io/jacob-rose/stray:stable    (or git.example.lan/<you>/stray:stable)
 #   STRAY_ADMIN_USER=<your username>          (optional; default admin)
 #   STRAY_ADMIN_PASSWORD=<long password>
 services:

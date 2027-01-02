@@ -31,7 +31,7 @@ run-server: build
 	STRAY_DATA=./data STRAY_ADMIN_PASSWORD=dev ./bin/strayd
 
 docker:
-	docker build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t repo-tracker .
+	docker build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t stray .
 
 up:
 	docker compose -f deploy/docker-compose.yml up -d --build

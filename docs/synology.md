@@ -13,8 +13,8 @@ then builds the image for amd64 and arm64 on every push to `main` or
 
 | Host | Image | Setup |
 |---|---|---|
-| GitHub | `ghcr.io/jacob-rose/repo-tracker:stable` | none |
-| Gitea/Forgejo | `<gitea-host>/<you>/repo-tracker:stable` | repo variable `REGISTRY=<gitea-host>`, secret `REGISTRY_TOKEN` (token with `write:package`), and an Actions runner with Docker |
+| GitHub | `ghcr.io/jacob-rose/stray:stable` | none |
+| Gitea/Forgejo | `<gitea-host>/<you>/stray:stable` | repo variable `REGISTRY=<gitea-host>`, secret `REGISTRY_TOKEN` (token with `write:package`), and an Actions runner with Docker |
 
 Tags: `:stable` follows the stable branch (run this one), `:main` follows
 main (for trying changes before promoting them), `:sha-<commit>` pins one
@@ -34,7 +34,7 @@ Create `/volume1/docker/repo-tracker` and put two files from `deploy/` in it,
 `compose.nas.yml` and `nas-update.sh`, plus a `.env`:
 
 ```
-STRAY_IMAGE=ghcr.io/jacob-rose/repo-tracker:stable
+STRAY_IMAGE=ghcr.io/jacob-rose/stray:stable
 STRAY_ADMIN_USER=<your username>
 STRAY_ADMIN_PASSWORD=<a long password>
 ```
@@ -55,7 +55,7 @@ Task → *User-defined script*. User `root`, every 15 minutes, command:
 sh /volume1/docker/repo-tracker/nas-update.sh
 ```
 
-It finds the running repo-tracker container and updates the project it belongs
+It finds the running Stray container and updates the project it belongs
 to, whatever Container Manager named it and whatever the compose file is called
 (Container Manager may require `docker-compose.yml`; renaming is fine).
 It pulls the image and recreates the container only when the image changed,
@@ -63,6 +63,10 @@ then prunes the old one. Updates are logged to `update.log` next to the script.
 When nothing changed, the only cost is one small registry request. From
 a push to `stable` to running on the NAS takes the CI build time plus up to
 one interval.
+
+The image used to be called `repo-tracker`, which gets no more updates. To move
+over, replace `nas-update.sh` with today's (an older one doesn't recognize the
+new name), set `STRAY_IMAGE` as above and run **Action → Build**.
 
 To pin a version instead of following `stable`, set `STRAY_IMAGE=…:1.2.3` (or
 `:latest` for tagged releases only). `:main` runs unreleased work.
