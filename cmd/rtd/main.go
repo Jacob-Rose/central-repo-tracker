@@ -14,6 +14,9 @@
 //	                   in enroll commands (default
 //	                   /var/run/tailscale/tailscaled.sock; unused if absent)
 //	RT_HOST_PORT       port published on the host, for that address
+//	RT_TRUSTED_PROXIES addresses or ranges, comma separated, of reverse proxies
+//	                   whose X-Forwarded-For is believed. This machine and a
+//	                   container's host always are.
 //	RT_OFFLINE         1: no forge API calls, notifications or backups (for
 //	                   replaying a sanitized copy locally; docs/debug-access.md)
 package main
@@ -27,6 +30,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -126,12 +130,23 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 		return err
 	}
 
+	proxies, err := server.ParseProxies(os.Getenv("RT_TRUSTED_PROXIES"))
+	if err != nil {
+		return fmt.Errorf("RT_TRUSTED_PROXIES: %w", err)
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		if gw := server.DefaultGateway(); gw.IsValid() {
+			proxies = append(proxies, netip.PrefixFrom(gw, gw.BitLen()))
+		}
+	}
+	log.Info("trusted proxies", "ranges", proxies)
+
 	offline := os.Getenv("RT_OFFLINE") == "1"
 	if offline {
 		log.Info("offline mode: no forge calls, notifications or backups")
 	}
 	s := &server.Server{DB: db, Log: log, SecretKey: key, DataDir: dataDir,
-		TailscaleSocket: env("RT_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("RT_HOST_PORT"),
+		TailscaleSocket: env("RT_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("RT_HOST_PORT"), TrustedProxies: proxies,
 		Logs: ring, Offline: offline, EnvSettings: envKeys, StartedAt: time.Now()}
 	srv := &http.Server{
 		Addr:              listen,

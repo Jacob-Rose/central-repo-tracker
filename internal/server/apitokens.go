@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -116,11 +115,7 @@ func (s *Server) touchToken(r *http.Request, id int64) {
 	if !due {
 		return
 	}
-	ip := r.RemoteAddr
-	if h, _, err := net.SplitHostPort(ip); err == nil {
-		ip = h
-	}
-	_, _ = s.DB.ExecContext(r.Context(), `UPDATE api_tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?`, now.Unix(), ip, id)
+	_, _ = s.DB.ExecContext(r.Context(), `UPDATE api_tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?`, now.Unix(), clientIP(r), id)
 }
 
 // --- account page: create, list, revoke ---

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -35,6 +36,9 @@ type Server struct {
 	TailscaleSocket string
 	// HostPort is the port published on the host, for that address.
 	HostPort string
+	// TrustedProxies are believed about who a request is from
+	// (X-Forwarded-For), besides this machine itself. See clientaddr.go.
+	TrustedProxies []netip.Prefix
 	// Logs, if set, holds recent log records for GET /api/v1/logs.
 	Logs *LogRing
 	// Offline (RT_OFFLINE): no forge API calls, notifications or backups;
@@ -206,7 +210,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/repos/{id}/explain", s.requireRead(s.apiExplain))
 	mux.HandleFunc("GET /api/v1/logs", s.requireRead(allow(PermServer, s.apiLogs)))
 
-	return logRequests(s.Log, securityHeaders(refuseBearerWrites(mux)))
+	return s.realAddr(logRequests(s.Log, securityHeaders(refuseBearerWrites(mux))))
 }
 
 // Start starts the background jobs. They run until Stop.

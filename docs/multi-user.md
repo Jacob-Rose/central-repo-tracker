@@ -203,9 +203,10 @@ moves to another project (its remote is changed) follows that project.
   admin's password from the environment is taken as it is.
 - **Throttling:** after 4 wrong passwords for one username from one address,
   or 30 from one address, each further one doubles the wait, up to 5 minutes.
-  Not per username alone, which would let anyone lock the admin out; and
-  generous per address, because behind Docker or a reverse proxy every
-  client can have the same one. In memory only.
+  Not per username alone, which would let anyone lock the admin out. Behind
+  Tailscale Funnel or a reverse proxy the address is the visitor's own, from
+  `X-Forwarded-For`, which only a [trusted proxy](synology.md#optional-settings-via-environment)
+  is believed about. An IPv6 /64 counts as one address. In memory only.
 - Changing or resetting a password, a role change and disabling sign the user
   out everywhere. Disabling also blocks their devices and API tokens.
 - **Destructive admin actions** ask for the admin's password again 15 minutes
