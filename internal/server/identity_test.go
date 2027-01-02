@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/fixtures"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 func TestSameProjectAcrossHosts(t *testing.T) {
@@ -95,17 +95,17 @@ func TestSameProjectByHistory(t *testing.T) {
 	for i := range 30 {
 		fixtures.Commit(t, src, "log.txt", fmt.Sprintf("change %d", i))
 	}
-	ca := filepath.Join(a.root, "central-repo-tracker")
-	cb := filepath.Join(b.root, "repo-tracker")
+	ca := filepath.Join(a.root, "central-widgets")
+	cb := filepath.Join(b.root, "widgets")
 	fixtures.Git(t, a.root, "clone", "-q", src, ca)
 	fixtures.Git(t, b.root, "clone", "-q", src, cb)
-	fixtures.Git(t, ca, "remote", "set-url", "origin", "git@github.com:me/central-repo-tracker.git")
-	fixtures.Git(t, cb, "remote", "set-url", "origin", "https://git.home.lan/me/repo-tracker")
+	fixtures.Git(t, ca, "remote", "set-url", "origin", "git@github.com:me/central-widgets.git")
+	fixtures.Git(t, cb, "remote", "set-url", "origin", "https://git.home.lan/me/widgets")
 	fixtures.Git(t, cb, "reset", "-q", "--hard", "HEAD~20")
 	fixtures.Commit(t, cb, "notes.txt", "local tweak")
 	a.sync(t)
 	b.sync(t)
-	if repoOf("central-repo-tracker") != repoOf("repo-tracker") {
+	if repoOf("central-widgets") != repoOf("widgets") {
 		t.Fatal("renamed, out-of-date copy not recognized as the same project")
 	}
 

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/stray/internal/gitx"
 )
 
 // slowStatus is how long a git status takes before it's worth keeping a copy

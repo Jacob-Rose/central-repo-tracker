@@ -1,4 +1,4 @@
-// Package server is rtd: the central service agents report to.
+// Package server is strayd: the central service agents report to.
 package server
 
 import (
@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 //go:embed static
@@ -41,10 +41,10 @@ type Server struct {
 	TrustedProxies []netip.Prefix
 	// Logs, if set, holds recent log records for GET /api/v1/logs.
 	Logs *LogRing
-	// Offline (RT_OFFLINE): no forge API calls, notifications or backups;
+	// Offline (STRAY_OFFLINE): no forge API calls, notifications or backups;
 	// for replaying a copy of real data on a local build.
 	Offline bool
-	// EnvSettings are the setting keys pinned by RT_<KEY> variables.
+	// EnvSettings are the setting keys pinned by STRAY_<KEY> variables.
 	EnvSettings []string
 	// StartedAt is when the server started (default: first Handler call).
 	StartedAt time.Time

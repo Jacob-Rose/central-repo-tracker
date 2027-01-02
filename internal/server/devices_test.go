@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 // A device that enrolls and never checks in still shows its agent version,

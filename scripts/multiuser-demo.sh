@@ -25,15 +25,15 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 export CGO_ENABLED=0 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
-go build -buildvcs=false -o "$tmp/rt" ./cmd/rt
-go build -buildvcs=false -o "$tmp/rtd" ./cmd/rtd
+go build -buildvcs=false -o "$tmp/rt" ./cmd/stray
+go build -buildvcs=false -o "$tmp/strayd" ./cmd/strayd
 cd "$tmp"
 git config --global user.name demo
 git config --global user.email demo@example.invalid
 git config --global init.defaultBranch main
 
-RT_DATA="$tmp/data" RT_LISTEN="$addr" RT_OFFLINE=1 RT_ADMIN_PASSWORD="$adminpw" \
-	RT_TAILSCALE_SOCKET=/nonexistent "$tmp/rtd" >"$tmp/rtd.log" 2>&1 &
+STRAY_DATA="$tmp/data" STRAY_LISTEN="$addr" STRAY_OFFLINE=1 STRAY_ADMIN_PASSWORD="$adminpw" \
+	STRAY_TAILSCALE_SOCKET=/nonexistent "$tmp/strayd" >"$tmp/rtd.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 50); do
 	curl -fs "$url/healthz" >/dev/null 2>&1 && break
@@ -66,12 +66,12 @@ for who in alice bob; do
 	echo wip >"$tmp/$who-code/proj/$who.txt"
 	[ "$who" = bob ] || git clone -q "$tmp/diary.git" "$tmp/alice-code/diary"
 	(
-		export RT_HOME="$tmp/rt-$who"
+		export STRAY_HOME="$tmp/rt-$who"
 		"$tmp/rt" enroll "$url" "$code"
 		"$tmp/rt" add "$tmp/$who-code" -y
 		cd "$tmp/$who-code/proj" && "$tmp/rt" mark "$([ "$who" = alice ] && echo claude || echo codex)"
 	) >"$tmp/rt-$who.log" 2>&1 || { cat "$tmp/rt-$who.log" >&2; exit 1; }
-	RT_HOME="$tmp/rt-$who" "$tmp/rt" daemon >>"$tmp/rt-$who.log" 2>&1 &
+	STRAY_HOME="$tmp/rt-$who" "$tmp/rt" daemon >>"$tmp/rt-$who.log" 2>&1 &
 	pids+=($!)
 done
 

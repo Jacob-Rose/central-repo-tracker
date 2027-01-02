@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/stray/internal/forge"
+	"github.com/Jacob-Rose/stray/internal/gitx"
 )
 
 // --- encryption of stored secrets (AES-256-GCM) ---
@@ -61,7 +61,7 @@ func (s *Server) openFor(use string, enc []byte) (string, error) {
 	}
 	p, err := g.Open(nil, enc[:g.NonceSize()], enc[g.NonceSize():], []byte(use))
 	if err != nil {
-		return "", errors.New("cannot decrypt the " + use + " (was RT_SECRET_KEY / secret.key changed?)")
+		return "", errors.New("cannot decrypt the " + use + " (was STRAY_SECRET_KEY / secret.key changed?)")
 	}
 	return string(p), nil
 }

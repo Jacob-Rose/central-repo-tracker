@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // History summarizes HEAD's first-parent history (see proto.History).

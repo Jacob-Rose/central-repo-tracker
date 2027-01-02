@@ -43,7 +43,7 @@ webhooks can reach it (see §4).
 | Server | Go (shares protocol types with the agent) | Alternatively TypeScript/Bun if you'd rather; the protocol is the contract |
 | DB | SQLite (WAL) on server and agent | One container on a NAS; ~20–40 MB RAM |
 | Protocol | JSON over HTTPS, versioned schema (or Connect-RPC/protobuf) | |
-| UI | Server-rendered HTML templates + vanilla JS, embedded in `rtd`, live updates over SSE | No build step; cheap on a NAS |
+| UI | Server-rendered HTML templates + vanilla JS, embedded in `strayd`, live updates over SSE | No build step; cheap on a NAS |
 | Packaging | goreleaser → AUR, Homebrew, .deb/.rpm, scoop/winget | "Installable on every computer" |
 
 ---

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// DefaultTailscaleSocket is where rtd looks for tailscaled's LocalAPI socket
+// DefaultTailscaleSocket is where strayd looks for tailscaled's LocalAPI socket
 // (bind-mounted from the host, see docs/synology.md).
 const DefaultTailscaleSocket = "/var/run/tailscale/tailscaled.sock"
 
@@ -112,8 +112,8 @@ func (s *Server) enrollServerURL(r *http.Request) (u, via string) {
 		return p, "public URL setting"
 	}
 	if h := s.ts().Host(ctx); h != "" {
-		// rtd serves plain HTTP; Tailscale encrypts the link. The port is the
-		// one published on the host (RT_HOST_PORT), else the one in use now.
+		// strayd serves plain HTTP; Tailscale encrypts the link. The port is the
+		// one published on the host (STRAY_HOST_PORT), else the one in use now.
 		port := s.HostPort
 		if port == "" {
 			if _, p, err := net.SplitHostPort(r.Host); err == nil {

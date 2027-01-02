@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/forge"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 func gc(oid string, at int64, parents ...string) proto.GraphCommit {

@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // An agent from when meta was the default sends file names after updating,

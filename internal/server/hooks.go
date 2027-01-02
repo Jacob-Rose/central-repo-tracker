@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/stray/internal/gitx"
 )
 
 // Forge webhooks: optional, they just make forge state fresh immediately

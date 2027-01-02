@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 // The read-only debug API: GET /api/v1/*, behind requireRead. Nothing here

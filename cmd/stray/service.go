@@ -10,6 +10,8 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"github.com/Jacob-Rose/stray/internal/update"
 )
 
 // stray service: run `stray daemon` at login as the current user. No root, no
@@ -72,7 +74,7 @@ func serviceData() (svcData, error) {
 	}
 	d := svcData{Exe: exe}
 	// Carry over settings that change where state lives.
-	for _, k := range []string{"RT_HOME", "XDG_STATE_HOME"} {
+	for _, k := range []string{"STRAY_HOME", "XDG_STATE_HOME"} {
 		if v := os.Getenv(k); v != "" {
 			d.Env = append(d.Env, k+"="+v)
 			d.EnvKV = append(d.EnvKV, struct{ K, V string }{k, v})
@@ -150,9 +152,7 @@ func cmdService(ctx context.Context, args []string) error {
 	case "windows":
 		switch args[0] {
 		case "install":
-			// Hidden window via conhost --headless (Windows 10 1809+).
-			tr := fmt.Sprintf(`conhost.exe --headless "%s" daemon --log "%s"`, d.Exe, d.Log)
-			if err := run("schtasks", "/Create", "/F", "/TN", serviceName, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", tr); err != nil {
+			if err := createTask(d.Exe, d.Log); err != nil {
 				return err
 			}
 			_ = run("schtasks", "/Run", "/TN", serviceName)
@@ -221,17 +221,8 @@ func uninstallService() error {
 		}
 		_ = run("systemctl", "--user", "daemon-reload")
 	case "darwin":
-		target := fmt.Sprintf("gui/%d/dev.repo-tracker.agent", os.Getuid())
-		// bootout can return before the daemon has exited.
-		bootErr := run("launchctl", "bootout", target)
-		for i := 0; exec.Command("launchctl", "print", target).Run() == nil; i++ {
-			if i == 50 {
-				if bootErr != nil {
-					return bootErr
-				}
-				return fmt.Errorf("%s is still running", target)
-			}
-			time.Sleep(200 * time.Millisecond)
+		if err := stopLaunchd(); err != nil {
+			return err
 		}
 		return removeFile(launchdPlistPath(home))
 	case "windows":
@@ -242,6 +233,30 @@ func uninstallService() error {
 		return run("schtasks", "/Delete", "/F", "/TN", serviceName)
 	}
 	return nil
+}
+
+// stopLaunchd unloads the launchd job, if loaded, and waits for the daemon to
+// exit: bootout can return before that.
+func stopLaunchd() error {
+	target := fmt.Sprintf("gui/%d/dev.repo-tracker.agent", os.Getuid())
+	bootErr := run("launchctl", "bootout", target)
+	for i := 0; exec.Command("launchctl", "print", target).Run() == nil; i++ {
+		if i == 50 {
+			if bootErr != nil {
+				return bootErr
+			}
+			return fmt.Errorf("%s is still running", target)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return nil
+}
+
+// createTask makes or replaces the Windows logon task. conhost --headless
+// (Windows 10 1809+) hides the window.
+func createTask(exe, log string) error {
+	tr := fmt.Sprintf(`conhost.exe --headless "%s" daemon --log "%s"`, exe, log)
+	return run("schtasks", "/Create", "/F", "/TN", serviceName, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", tr)
 }
 
 func writeTemplate(path string, t *template.Template, d svcData) error {
@@ -281,6 +296,12 @@ func restartServiceIfRunning() (restarted bool, hint string, err error) {
 			return false, hint, nil
 		}
 		_ = run("schtasks", "/End", "/TN", serviceName)
+		// That ends only conhost; the old daemon would go on beside the new one.
+		if exe, err := update.Executable(); err == nil {
+			if err := stopOthers(exe); err != nil {
+				return true, hint, err
+			}
+		}
 		return true, hint, run("schtasks", "/Run", "/TN", serviceName)
 	}
 	return false, "", nil

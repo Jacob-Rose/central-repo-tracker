@@ -23,9 +23,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 //go:embed page.html app.css app.js icon.svg

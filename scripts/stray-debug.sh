@@ -1,8 +1,8 @@
 #!/bin/sh
-# rt-debug.sh: read-only debugging of a live Stray server, and replay
+# stray-debug.sh: read-only debugging of a live Stray server, and replay
 # of its (sanitized) data on a local build. See docs/debug-access.md.
 #
-#   RT_URL=https://repos.example.lan RT_READ_TOKEN=rtr_… scripts/rt-debug.sh <command>
+#   STRAY_URL=https://repos.example.lan STRAY_READ_TOKEN=rtr_… scripts/stray-debug.sh <command>
 #
 # Unset, they are read from ~/.config/repo-tracker/debug-url and debug-token
 # (one line each), so every checkout on a machine shares them.
@@ -18,7 +18,7 @@
 #   explain <repo-id> pretty-print /api/v1/repos/<id>/explain
 #   logs [since]      print recent server logs (since: unix seconds; LEVEL=warn to filter)
 #   pull-db           save the sanitized database to ./debug/rtd.db
-#   replay            run this checkout's rtd on a copy of ./debug/rtd.db at
+#   replay            run this checkout's strayd on a copy of ./debug/rtd.db at
 #                     http://127.0.0.1:18080 (user "admin", password "local", offline mode)
 set -eu
 
@@ -28,10 +28,11 @@ mkdir -p debug
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/repo-tracker
 
 need_server() {
-	[ -n "${RT_URL:-}" ] || [ ! -r "$conf/debug-url" ] || RT_URL=$(tr -d '[:space:]' <"$conf/debug-url")
-	[ -n "${RT_READ_TOKEN:-}" ] || [ ! -r "$conf/debug-token" ] || RT_READ_TOKEN=$(tr -d '[:space:]' <"$conf/debug-token")
-	: "${RT_URL:?set RT_URL to the server, e.g. https://repos.example.lan}"
-	: "${RT_READ_TOKEN:?set RT_READ_TOKEN to a read-only token (Account → Read-only access)}"
+	STRAY_URL=${STRAY_URL:-${RT_URL:-}} STRAY_READ_TOKEN=${STRAY_READ_TOKEN:-${RT_READ_TOKEN:-}} # the old names
+	[ -n "${STRAY_URL:-}" ] || [ ! -r "$conf/debug-url" ] || STRAY_URL=$(tr -d '[:space:]' <"$conf/debug-url")
+	[ -n "${STRAY_READ_TOKEN:-}" ] || [ ! -r "$conf/debug-token" ] || STRAY_READ_TOKEN=$(tr -d '[:space:]' <"$conf/debug-token")
+	: "${STRAY_URL:?set STRAY_URL to the server, e.g. https://repos.example.lan}"
+	: "${STRAY_READ_TOKEN:?set STRAY_READ_TOKEN to a read-only token (Account → Read-only access)}"
 }
 
 # get PATH [curl args…]: authenticated GET; the token goes in a header read
@@ -39,8 +40,8 @@ need_server() {
 get() {
 	p=$1
 	shift
-	printf 'Authorization: Bearer %s\n' "$RT_READ_TOKEN" |
-		curl -fsS --proto '=http,https' -H @- "$@" "${RT_URL%/}$p"
+	printf 'Authorization: Bearer %s\n' "$STRAY_READ_TOKEN" |
+		curl -fsS --proto '=http,https' -H @- "$@" "${STRAY_URL%/}$p"
 }
 
 pretty() {
@@ -63,7 +64,7 @@ repos | checkouts | attention | activity)
 	;;
 repo)
 	need_server
-	: "${1:?usage: rt-debug.sh repo <id|slug>}"
+	: "${1:?usage: stray-debug.sh repo <id|slug>}"
 	get "/api/v1/repos/$1" | pretty
 	;;
 status)
@@ -80,7 +81,7 @@ export)
 	;;
 explain)
 	need_server
-	: "${1:?usage: rt-debug.sh explain <repo-id>}"
+	: "${1:?usage: stray-debug.sh explain <repo-id>}"
 	get "/api/v1/repos/$1/explain" | pretty
 	;;
 logs)
@@ -98,10 +99,10 @@ replay)
 	rm -rf debug/replay
 	mkdir -p debug/replay
 	cp debug/rtd.db debug/replay/rtd.db
-	go build -o debug/rtd ./cmd/rtd
+	go build -o debug/strayd ./cmd/strayd
 	echo "replay: http://127.0.0.1:18080 (admin / local), offline; Ctrl-C to stop"
-	RT_DATA=./debug/replay RT_LISTEN=127.0.0.1:18080 RT_OFFLINE=1 RT_ADMIN_PASSWORD=local \
-		RT_TAILSCALE_SOCKET=/nonexistent exec ./debug/rtd
+	STRAY_DATA=./debug/replay STRAY_LISTEN=127.0.0.1:18080 STRAY_OFFLINE=1 STRAY_ADMIN_PASSWORD=local \
+		STRAY_TAILSCALE_SOCKET=/nonexistent exec ./debug/strayd
 	;;
 *)
 	sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'

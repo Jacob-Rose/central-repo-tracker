@@ -16,7 +16,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// stopOthers ends every other process running this rt.exe. Ending the
+// stopOthers ends every other process running exe, or the one an update moved
+// aside to exe.old. Ending the
 // scheduled task stops only conhost, not the daemon it started, and a running
 // daemon keeps its files from being deleted.
 func stopOthers(exe string) error {
@@ -28,7 +29,7 @@ func stopOthers(exe string) error {
 	e := windows.ProcessEntry32{}
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if e.ProcessID == uint32(os.Getpid()) || !strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), filepath.Base(exe)) {
+		if e.ProcessID == uint32(os.Getpid()) || !strings.HasPrefix(strings.ToLower(windows.UTF16ToString(e.ExeFile[:])), strings.ToLower(filepath.Base(exe))) {
 			continue
 		}
 		if err := stopIfRunning(e.ProcessID, exe); err != nil {
@@ -50,9 +51,13 @@ func stopIfRunning(pid uint32, exe string) error {
 		return nil
 	}
 	a, err1 := os.Stat(windows.UTF16ToString(buf[:n]))
-	b, err2 := os.Stat(exe)
-	if err1 != nil || err2 != nil || !os.SameFile(a, b) {
-		return nil // some other rt.exe
+	ours := false
+	for _, p := range []string{exe, exe + ".old"} {
+		b, err := os.Stat(p)
+		ours = ours || err1 == nil && err == nil && os.SameFile(a, b)
+	}
+	if !ours {
+		return nil // some other program of that name
 	}
 	if err := windows.TerminateProcess(h, 1); err != nil {
 		return err
@@ -63,7 +68,7 @@ func stopIfRunning(pid uint32, exe string) error {
 	return nil
 }
 
-// removeExe gets the running rt.exe out of its folder. Windows can't delete a
+// removeExe gets the running program out of its folder. Windows can't delete a
 // running program but can move it, so it goes to the temp folder, where a
 // short-lived cmd deletes it once this process has exited.
 func removeExe(exe string) error {
@@ -81,9 +86,9 @@ func removeExe(exe string) error {
 		}
 	}
 	// The paths go through the environment so cmd needs no quoting of ours.
-	line := `/d /c ping -n 3 127.0.0.1 >nul & del /f /q "%RT_OLD_EXE%"`
+	line := `/d /c ping -n 3 127.0.0.1 >nul & del /f /q "%STRAY_OLD_EXE%"`
 	if dir != "" {
-		line += ` & rmdir "%RT_OLD_DIR%"`
+		line += ` & rmdir "%STRAY_OLD_DIR%"`
 	}
 	comspec := os.Getenv("ComSpec")
 	if comspec == "" {
@@ -91,7 +96,7 @@ func removeExe(exe string) error {
 	}
 	cmd := exec.Command(comspec)
 	cmd.Dir = os.TempDir() // not a folder that is about to be removed
-	cmd.Env = append(os.Environ(), "RT_OLD_EXE="+old, "RT_OLD_DIR="+dir)
+	cmd.Env = append(os.Environ(), "STRAY_OLD_EXE="+old, "STRAY_OLD_DIR="+dir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CmdLine:       `cmd.exe ` + line,
 		HideWindow:    true,

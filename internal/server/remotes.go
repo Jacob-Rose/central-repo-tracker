@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // Per-remote push status of one checkout, from its device's remote-tracking

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
+	"github.com/Jacob-Rose/stray/internal/forge"
 )
 
 // Compare each checkout's current branch with every connected forge that

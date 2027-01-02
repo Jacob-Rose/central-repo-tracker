@@ -18,7 +18,7 @@ can't change anything.
    environment variable or a file), **never by pasting it in chat**.
    To reuse it, keep it outside every checkout in
    `~/.config/repo-tracker/debug-token` (`chmod 600`), with the server's
-   address in `debug-url` next to it. `scripts/rt-debug.sh` reads both, from
+   address in `debug-url` next to it. `scripts/stray-debug.sh` reads both, from
    any worktree. Each machine needs its own copy.
 5. When the work is done, press **Revoke**. It stops working on the next
    request: validity isn't cached.
@@ -104,7 +104,7 @@ Reading a copy's row:
 
 ```sh
 # Before starting work: is anyone else in this project?
-scripts/rt-debug.sh checkouts "remote=$(git remote get-url origin)" active=1
+scripts/stray-debug.sh checkouts "remote=$(git remote get-url origin)" active=1
 ```
 
 ## Endpoints: the server
@@ -127,50 +127,50 @@ before the migration aren't recorded.
 
 ## Helper script
 
-`scripts/rt-debug.sh` wraps the endpoints. It reads `RT_URL` and
-`RT_READ_TOKEN` from the environment, or else from `debug-url` and
+`scripts/stray-debug.sh` wraps the endpoints. It reads `STRAY_URL` and
+`STRAY_READ_TOKEN` from the environment, or else from `debug-url` and
 `debug-token` in `~/.config/repo-tracker/`, and passes the token to curl on stdin,
 so it doesn't show in the process list. Output goes to `./debug/`, which
 git ignores.
 
 ```sh
-export RT_URL=https://repos.example.lan   # both optional with the files above
-export RT_READ_TOKEN=…          # from a secret prompt, not chat
+export STRAY_URL=https://repos.example.lan   # both optional with the files above
+export STRAY_READ_TOKEN=…          # from a secret prompt, not chat
 
-scripts/rt-debug.sh repos             # every project
-scripts/rt-debug.sh repo <id|slug>    # one of them, in full
-scripts/rt-debug.sh checkouts unpushed=1 device=laptop
-scripts/rt-debug.sh attention
-scripts/rt-debug.sh activity since=7d
-scripts/rt-debug.sh status            # pretty-printed status
-scripts/rt-debug.sh export [repo-id]  # → debug/export-<ts>.json
-scripts/rt-debug.sh explain <repo-id>
-scripts/rt-debug.sh logs [since]      # LEVEL=warn LIMIT=200 to narrow
-scripts/rt-debug.sh pull-db           # → debug/rtd.db
-scripts/rt-debug.sh replay            # serve a copy on 127.0.0.1:18080
+scripts/stray-debug.sh repos             # every project
+scripts/stray-debug.sh repo <id|slug>    # one of them, in full
+scripts/stray-debug.sh checkouts unpushed=1 device=laptop
+scripts/stray-debug.sh attention
+scripts/stray-debug.sh activity since=7d
+scripts/stray-debug.sh status            # pretty-printed status
+scripts/stray-debug.sh export [repo-id]  # → debug/export-<ts>.json
+scripts/stray-debug.sh explain <repo-id>
+scripts/stray-debug.sh logs [since]      # LEVEL=warn LIMIT=200 to narrow
+scripts/stray-debug.sh pull-db           # → debug/rtd.db
+scripts/stray-debug.sh replay            # serve a copy on 127.0.0.1:18080
 ```
 
 ## Replay: check a branch against real data
 
 ```sh
-scripts/rt-debug.sh pull-db
+scripts/stray-debug.sh pull-db
 git switch my-feature-branch
-scripts/rt-debug.sh replay
+scripts/stray-debug.sh replay
 ```
 
 `replay` copies `debug/rtd.db` to `debug/replay/rtd.db`, builds this
-checkout's `rtd` and runs it with:
+checkout's `strayd` and runs it with:
 
-- `RT_DATA=./debug/replay`
-- `RT_LISTEN=127.0.0.1:18080`
-- `RT_OFFLINE=1`
-- `RT_ADMIN_PASSWORD=local`
+- `STRAY_DATA=./debug/replay`
+- `STRAY_LISTEN=127.0.0.1:18080`
+- `STRAY_OFFLINE=1`
+- `STRAY_ADMIN_PASSWORD=local`
 
 The branch's new migrations apply on top of the real data, which is the
 point: you see what the change does to the real state before it ships.
 Sign in at <http://127.0.0.1:18080> as `admin` with password `local`.
 
-`RT_OFFLINE=1` makes no forge API calls: no polls, syncs or compares, and
+`STRAY_OFFLINE=1` makes no forge API calls: no polls, syncs or compares, and
 pages use the cached forge data in the copy. It also sends no
 notifications and writes no daily backups. Forge tokens aren't in the copy
 anyway, so a sync couldn't authenticate.

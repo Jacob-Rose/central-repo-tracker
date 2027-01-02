@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
+	"github.com/Jacob-Rose/stray/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/update"
 )
 
 const maxBody = 8 << 20 // 8 MiB decompressed
@@ -276,14 +276,15 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		skew = now - req.SentAt
 	}
 	var prev int64
-	_ = s.DB.QueryRowContext(r.Context(), `SELECT last_seen FROM devices WHERE id = ?`, deviceID(r)).Scan(&prev)
+	var version string
+	_ = s.DB.QueryRowContext(r.Context(), `SELECT last_seen, agent_version FROM devices WHERE id = ?`, deviceID(r)).Scan(&prev, &version)
 	if _, err := s.DB.ExecContext(r.Context(), `UPDATE devices SET last_seen = ?, skew_s = ?, agent_version = ?, queue_depth = ? WHERE id = ?`,
 		now, skew, req.AgentVersion, req.QueueDepth, deviceID(r)); err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if now-prev > int64(StaleAfter/time.Second) {
-		s.Changed() // device came back from stale
+	if now-prev > int64(StaleAfter/time.Second) || version != req.AgentVersion {
+		s.Changed() // device came back from stale, or was updated
 	}
 	// The namespaces of the device's own user, not everyone's.
 	var owner int64

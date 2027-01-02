@@ -1,13 +1,15 @@
-# Install the latest rt (Stray agent) for this user on Windows.
-#   irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
+# Install the latest Stray agent for this user on Windows.
+#   irm https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.ps1 | iex
 # Installs to %LOCALAPPDATA%\Programs\rt and offers to add it to the user PATH.
-# The program is rt.exe, and stray.cmd runs it.
+# An older install, where the program is called rt.exe, is renamed.
 $ErrorActionPreference = 'Stop'
-$repo = if ($env:RT_UPDATE_REPO) { $env:RT_UPDATE_REPO } else { 'Jacob-Rose/central-repo-tracker' }
-$dir = if ($env:RT_INSTALL_DIR) { $env:RT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rt' }
+if (-not $env:STRAY_INSTALL_DIR) { $env:STRAY_INSTALL_DIR = $env:RT_INSTALL_DIR }   # the old names
+if (-not $env:STRAY_UPDATE_REPO) { $env:STRAY_UPDATE_REPO = $env:RT_UPDATE_REPO }
+$repo = if ($env:STRAY_UPDATE_REPO) { $env:STRAY_UPDATE_REPO } else { 'Jacob-Rose/stray' }
+$dir = if ($env:STRAY_INSTALL_DIR) { $env:STRAY_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rt' }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $asset = "rt_windows_$arch.zip"
-$base = "https://github.com/$repo/releases/latest/download"
+$base = if ($env:STRAY_DOWNLOAD_BASE) { $env:STRAY_DOWNLOAD_BASE } else { "https://github.com/$repo/releases/latest/download" }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rt-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
@@ -19,14 +21,20 @@ try {
   if (-not $want -or $want -ne $got) { throw "checksum mismatch for $asset; not installing" }
   Expand-Archive -Path "$tmp\$asset" -DestinationPath "$tmp\x" -Force
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $exe = Join-Path $dir 'rt.exe'
-  if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }   # a running rt.exe can be renamed, not overwritten
+  $old = Join-Path $dir 'rt.exe'
+  $exe = Join-Path $dir 'stray.exe'
+  if (Test-Path $old) { $exe = $old }
+  if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }   # a running program can be renamed, not overwritten
   Copy-Item "$tmp\x\rt.exe" $exe
-  $cmd = Join-Path $dir 'stray.cmd'   # the same text as in internal/update/command.go
-  if (-not (Test-Path $cmd)) { [IO.File]::WriteAllText($cmd, "@goto #_undefined_# 2>NUL || title %COMSPEC% & `"%~dp0rt.exe`" %*`r`n") }
+  if ($exe -eq $old) {
+    # Moves the background task and git hooks over, then deletes rt.exe.
+    & $old finish-rename
+    if ($LASTEXITCODE -eq 0) { $exe = Join-Path $dir 'stray.exe' }
+    else { Write-Host 'The program is still called rt.exe; both commands work.' }
+  }
   & $exe version
   # Offer (never force) to add $dir to the user PATH. Only typing `stray` in a
-  # terminal needs it: the background task and git hooks use rt.exe's full path.
+  # terminal needs it: the background task and git hooks use its full path.
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   if (($userPath -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $dir.TrimEnd('\')) {
     Write-Host ""
@@ -43,7 +51,7 @@ try {
     } else {
       Write-Host "Not changed. To add it later, run:"
       Write-Host "  [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';$dir', 'User')"
-      Write-Host "or use the full path: & '$cmd'"
+      Write-Host "or use the full path: & '$exe'"
     }
     Write-Host ""
   }

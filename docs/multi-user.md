@@ -221,7 +221,7 @@ moves to another project (its remote is changed) follows that project.
 Each user can turn it on under **Account → Two-factor sign-in**: scan a QR code
 with any authenticator app (TOTP, RFC 6238), and enter one code to confirm. From
 then on a sign-in takes the password and a code. Admins can make it
-**required for everyone** in Settings (or `RT_REQUIRE_TWO_FACTOR=1`): whoever
+**required for everyone** in Settings (or `STRAY_REQUIRE_TWO_FACTOR=1`): whoever
 doesn't have it, signed in or not, can open only the page to set it up.
 
 - **Ten recovery codes**, shown once when it is turned on, each work once in
@@ -245,7 +245,7 @@ What you sign in with; everything else refers to users by id, so a rename
 breaks nothing: sessions, devices and tokens keep working. Admins change their
 own on `/account` (with their password) and others' on the Users page. Members
 can't. The audit log keeps the old name. As in Gitea, the first admin can be
-named at setup: `RT_ADMIN_USER`, read together with `RT_ADMIN_PASSWORD`.
+named at setup: `STRAY_ADMIN_USER`, read together with `STRAY_ADMIN_PASSWORD`.
 
 The sign-in form comes filled in only while the sole account is still called
 `admin`: a chosen name isn't shown to someone who isn't signed in.
@@ -253,22 +253,22 @@ The sign-in form comes filled in only while the sole account is still called
 ### First start, and being locked out
 
 Migration `0012` creates user 1, `admin`, and gives it everything that
-exists. If it has no password, the server sets `RT_ADMIN_PASSWORD` (or the
-generated `data/admin-password`), and the name `RT_ADMIN_USER` if given.
+exists. If it has no password, the server sets `STRAY_ADMIN_PASSWORD` (or the
+generated `data/admin-password`), and the name `STRAY_ADMIN_USER` if given.
 **After that both are ignored**, so
 an old value can't undo a password change.
 
 ```sh
-docker exec <container> /rtd admin list-users
-docker exec <container> /rtd admin reset-password <username>   # prints a one-time link
-docker exec <container> /rtd admin reset-two-factor <username> # lost authenticator app
+docker exec <container> /strayd admin list-users
+docker exec <container> /strayd admin reset-password <username>   # prints a one-time link
+docker exec <container> /strayd admin reset-two-factor <username> # lost authenticator app
 ```
 
 ## Notifications, forges, tokens
 
 - **ntfy** settings are per user, on `/account`. A user gets items about
   their own copies and devices, and about repos in their space. Admins can
-  opt in to everyone's. `RT_NTFY_URL` and `RT_NOTIFY_MIN` set the first
+  opt in to everyone's. `STRAY_NTFY_URL` and `STRAY_NOTIFY_MIN` set the first
   admin's.
 - **Forge accounts** belong to whoever adds them. An admin can add one **for
   everyone**: every user then sees every repo it lists, private ones
@@ -286,7 +286,7 @@ docker exec <container> /rtd admin reset-two-factor <username> # lost authentica
 | What people see first | Their own work, admins too; "Show people in org" widens it |
 | Org-wide forge repos nobody has checked out | Members see them; that is what "for everyone" means |
 | Moving a device to another user | Admins only |
-| `RT_ADMIN_PASSWORD` | First start only |
+| `STRAY_ADMIN_PASSWORD` | First start only |
 | Renaming and archiving a shared repo | Admins only |
 
 ## Trying it on one machine

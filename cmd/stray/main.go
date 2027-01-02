@@ -1,5 +1,5 @@
-// rt is the Stray agent and CLI, installed on every machine. People type
-// `stray`, an alias next to it (see update.AddCommand); rt works too.
+// stray is the agent and CLI, installed on every machine. It used to be called
+// rt: see rename.go.
 package main
 
 import (
@@ -10,10 +10,11 @@ import (
 	"runtime"
 	"syscall"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/oldenv"
+	"github.com/Jacob-Rose/stray/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/update"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 const usage = `stray - find the work you forgot to push
@@ -43,6 +44,7 @@ Use:
 `
 
 func main() {
+	oldenv.Adopt()
 	args := os.Args[1:]
 	if len(args) == 0 {
 		fmt.Print(usage)
@@ -68,6 +70,8 @@ func main() {
 		err = cmdUpdate(ctx, args[1:])
 	case "uninstall":
 		err = cmdUninstall(ctx, args[1:]) // opens (and deletes) the store itself
+	case "finish-rename": // for the installers; `stray update` does it too
+		_, err = finishRename(ctx)
 	case "hook":
 		// Called by git; must be fast, silent and always succeed.
 		runHook(args[1:])

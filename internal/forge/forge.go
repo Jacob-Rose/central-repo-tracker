@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -127,7 +127,7 @@ func (c *client) get(ctx context.Context, path string, out any) (http.Header, er
 	}
 	req.Header.Set("Authorization", c.auth)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "repo-tracker/"+version.Version)
+	req.Header.Set("User-Agent", "stray/"+version.Version)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err

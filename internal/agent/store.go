@@ -16,7 +16,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // Store is the agent's local SQLite database. It holds configuration, the
@@ -69,9 +69,9 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 `
 
-// HomeDir is where the agent keeps its state. RT_HOME overrides it.
+// HomeDir is where the agent keeps its state. STRAY_HOME overrides it.
 func HomeDir() (string, error) {
-	if h := os.Getenv("RT_HOME"); h != "" {
+	if h := os.Getenv("STRAY_HOME"); h != "" {
 		return h, nil
 	}
 	switch runtime.GOOS {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 func settingsFor(t *testing.T, st *agent.Store) *settingsUI {

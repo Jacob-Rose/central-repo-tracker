@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
+	"github.com/Jacob-Rose/stray/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/update"
 )
 
 type uninstallEnv struct {
@@ -155,7 +155,7 @@ func TestUninstallStopsWhenServiceWont(t *testing.T) {
 	e.check(t, true, true)
 }
 
-// RT_HOME and the program's folder may hold other things.
+// STRAY_HOME and the program's folder may hold other things.
 func TestUninstallLeavesOtherFiles(t *testing.T) {
 	e := uninstallSetup(t)
 	other := filepath.Join(filepath.Dir(e.exe), "othertool")

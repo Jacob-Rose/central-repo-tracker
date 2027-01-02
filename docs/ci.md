@@ -5,17 +5,17 @@ appear on the dashboard even if it's not cloned on a tracked machine and not
 on a connected forge account.
 
 1. On the server: **Settings → Generate CI token**.
-2. In the repo (GitHub or Gitea/Forgejo): add secrets `RT_SERVER` (your server URL)
-   and `RT_TOKEN` (the token).
+2. In the repo (GitHub or Gitea/Forgejo): add secrets `STRAY_SERVER` (your server URL)
+   and `STRAY_TOKEN` (the token).
 3. Add a final step to the job you care about:
 
 ```yaml
       - name: Report to Stray
         if: always()
-        uses: Jacob-Rose/central-repo-tracker@main
+        uses: Jacob-Rose/stray@main
         with:
-          server: ${{ secrets.RT_SERVER }}
-          token: ${{ secrets.RT_TOKEN }}
+          server: ${{ secrets.STRAY_SERVER }}
+          token: ${{ secrets.STRAY_TOKEN }}
 ```
 
 `if: always()` makes sure failures get reported too. The step never fails the
@@ -24,9 +24,9 @@ build unless you set `fail-on-error: "true"`.
 Without the action, it's one request:
 
 ```sh
-curl -H "Authorization: Bearer $RT_TOKEN" -H 'Content-Type: application/json' \
+curl -H "Authorization: Bearer $STRAY_TOKEN" -H 'Content-Type: application/json' \
   -d '{"repository":"https://github.com/me/proj","branch":"main","sha":"abc123","workflow":"tests","status":"failure"}' \
-  "$RT_SERVER/v1/ci"
+  "$STRAY_SERVER/v1/ci"
 ```
 
 A failing run on a repo's default branch shows up under **Attention**.

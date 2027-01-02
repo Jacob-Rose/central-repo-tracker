@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/stray/internal/fixtures"
+	"github.com/Jacob-Rose/stray/internal/gitx"
 )
 
 func TestGraph(t *testing.T) {

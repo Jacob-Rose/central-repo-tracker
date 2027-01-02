@@ -20,7 +20,7 @@ import (
 // address in X-Forwarded-For is used instead, but only when the connection
 // comes from a trusted proxy: anyone can send the header.
 
-// ParseProxies reads a list of addresses and CIDR ranges (RT_TRUSTED_PROXIES).
+// ParseProxies reads a list of addresses and CIDR ranges (STRAY_TRUSTED_PROXIES).
 func ParseProxies(list string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, f := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' }) {

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
+	"github.com/Jacob-Rose/stray/internal/forge"
 )
 
 // Open issues of the tracked repos, read from the forges like pull requests
