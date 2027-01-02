@@ -169,7 +169,7 @@ CREATE TABLE compare_cache (
     PRIMARY KEY (forge_repo_id, base, head)
 );
 
--- CI results posted by the repo-tracker action (POST /v1/ci).
+-- CI results posted by the Stray action (POST /v1/ci).
 CREATE TABLE ci_status (
     id        INTEGER PRIMARY KEY,
     repo_id   INTEGER REFERENCES repos(id) ON DELETE CASCADE,

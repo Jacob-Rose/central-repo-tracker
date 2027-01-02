@@ -19,7 +19,7 @@ import (
 // it on for themselves; the require_two_factor setting makes everyone do so.
 
 const (
-	stepCookie    = "rt_login"       // names the sign-in waiting for its code
+	stepCookie    = "stray_login"    // names the sign-in waiting for its code
 	stepFor       = 10 * time.Minute // how long it waits
 	recoveryCodes = 10
 	twoFactorPath = "/account/two-factor"

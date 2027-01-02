@@ -19,7 +19,7 @@ func TestCleanPath(t *testing.T) {
 		".zshrc":        {"a\n\n# rt (repo-tracker)\n" + own + "b\n", "a\nb\n"},
 		".bashrc":       {"a\n" + own, "a\n" + own},                                                                                     // the user's own line
 		".profile":      {"# rt (repo-tracker)\nexport PATH=\"/opt/x:$PATH\"\n", "# rt (repo-tracker)\nexport PATH=\"/opt/x:$PATH\"\n"}, // another folder
-		".bash_profile": {"a\n\n# rt (repo-tracker)\nexport PATH=\"" + bin + ":$PATH\"\n", "a\n"},
+		".bash_profile": {"a\n\n# stray\nexport PATH=\"" + bin + ":$PATH\"\n", "a\n"},
 	} {
 		rc := filepath.Join(home, name)
 		if err := os.WriteFile(rc, []byte(c.in), 0o600); err != nil {

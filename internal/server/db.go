@@ -24,7 +24,10 @@ func OpenDB(dataDir string) (*sql.DB, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + filepath.Join(dataDir, "rtd.db") +
+	if err := adoptOldFiles(dataDir); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + filepath.Join(dataDir, dbFile) +
 		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)" +
 		"&_pragma=foreign_keys(1)&_pragma=cache_size(-8000)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)

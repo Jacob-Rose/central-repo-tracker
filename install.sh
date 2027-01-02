@@ -53,10 +53,9 @@ if [ $cmd = stray ] && [ -e "$DIR/stray" ] && ! "$DIR/stray" version 2>/dev/null
   exit 1
 fi
 mv -f "$tmp/$prog" "$DIR/$cmd.new" && chmod 755 "$DIR/$cmd.new" && mv -f "$DIR/$cmd.new" "$DIR/$cmd"
-if [ $cmd = rt ]; then
-  # Moves the service and git hooks over, then deletes rt.
-  if "$DIR/rt" finish-rename; then cmd=stray; else echo "The program is still called rt; both commands work." >&2; fi
-fi
+# Moves an install from before the name stray over: program, service, git hooks
+# and saved data. Otherwise it does nothing.
+if "$DIR/$cmd" finish-rename; then cmd=stray; else echo "Some of it still has its old name; stray update tries again." >&2; fi
 echo "Installed $("$DIR/$cmd" version | head -1) to $DIR/$cmd"
 
 # Offer (never force) to put $DIR on PATH in the user's shell startup file.
@@ -86,7 +85,7 @@ if [ "$on_path" = 0 ]; then
     case "$answer" in
       y|Y|yes|YES)
         mkdir -p "$(dirname "$rc")"
-        printf '\n# rt (repo-tracker)\n%s\n' "$line" >>"$rc"
+        printf '\n# stray\n%s\n' "$line" >>"$rc"
         echo "Added to $rc. Open a new terminal (or: source $rc) to use $cmd." ;;
       *)
         echo "Not changed. Add it yourself with:"

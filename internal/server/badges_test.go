@@ -32,7 +32,7 @@ func TestBadgeTooltips(t *testing.T) {
 		t.Errorf("names not sent: %q", got)
 	}
 	c.Snap.Counts = proto.Counts{Redacted: 1}
-	if got := title("1 hidden"); strings.Contains(got, "rt privacy") {
+	if got := title("1 hidden"); strings.Contains(got, "stray privacy") {
 		t.Errorf("only hidden files, which no level names: %q", got)
 	}
 }

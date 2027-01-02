@@ -2,7 +2,7 @@
 # Pull the newest Stray image and recreate the container if it changed.
 # DSM: Control Panel → Task Scheduler → Create → Scheduled Task → User-defined
 # script, user root, every 15 minutes:
-#   sh /volume1/docker/repo-tracker/nas-update.sh
+#   sh /volume1/docker/stray/nas-update.sh
 #
 # It finds the running Stray container and updates the compose
 # project it belongs to (whatever Container Manager named it and whatever

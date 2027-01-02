@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,7 +21,7 @@ import (
 
 var hookEvents = []string{"post-commit", "post-checkout", "post-merge", "post-rewrite", "reference-transaction"}
 
-const hookPrefix = "repo-tracker-"
+const hookPrefix = "stray-"
 
 func cmdHooks(ctx context.Context, args []string) error {
 	if len(args) != 1 {
@@ -75,8 +76,12 @@ func installHooks(ctx context.Context, exe string) error {
 // removeHooks takes the hooks out of the global git config. Having none, or no
 // git, is fine.
 func removeHooks(ctx context.Context) error {
+	return errors.Join(removeHooksNamed(ctx, hookPrefix), removeHooksNamed(ctx, oldHookPrefix))
+}
+
+func removeHooksNamed(ctx context.Context, prefix string) error {
 	for _, ev := range hookEvents {
-		name := "hook." + hookPrefix + ev
+		name := "hook." + prefix + ev
 		if out, err := gitx.Run(ctx, "", "config", "--global", "--get-regexp", "^"+strings.ReplaceAll(name, ".", `\.`)+`\.`); err != nil || len(out) == 0 {
 			continue
 		}
@@ -148,6 +153,7 @@ func cmdMark(ctx context.Context, args []string) error {
 	}
 	gitDir := strings.TrimSpace(string(out))
 	if len(args) == 1 && args[0] == "--clear" {
+		agent.ReadMarker(gitDir) // takes over one with the old name
 		err := os.Remove(gitDir + string(os.PathSeparator) + agent.MarkerFile)
 		if os.IsNotExist(err) {
 			err = nil

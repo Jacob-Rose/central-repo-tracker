@@ -60,10 +60,10 @@ func TestPruneMergedWorktrees(t *testing.T) {
 			echo new >"$wt/untracked"`, false},
 		// flag= runs it as the git hooks do.
 		{"hook, not opted in", landed + `flag=`, false},
-		{"hook, opted in", landed + `flag=; git config repo-tracker.pruneWorktrees true`, true},
-		{"hook, opted out", landed + `flag=; git config repo-tracker.pruneWorktrees false`, false},
-		{"hook, setting unreadable", landed + `flag=; git config repo-tracker.pruneWorktrees maybe`, false},
-		{"-n wins over the setting", landed + `flag=-n; git config repo-tracker.pruneWorktrees true`, false},
+		{"hook, opted in", landed + `flag=; git config stray.pruneWorktrees true`, true},
+		{"hook, opted out", landed + `flag=; git config stray.pruneWorktrees false`, false},
+		{"hook, setting unreadable", landed + `flag=; git config stray.pruneWorktrees maybe`, false},
+		{"-n wins over the setting", landed + `flag=-n; git config stray.pruneWorktrees true`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

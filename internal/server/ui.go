@@ -176,7 +176,7 @@ type dashData struct {
 }
 
 // sortCookie remembers the dashboard's order per browser.
-const sortCookie = "rt_sort"
+const sortCookie = "stray_sort"
 
 // dashSort is the order asked for (?sort=), else the one remembered, else
 // the default. Asking for one remembers it, and each visit renews that. A live

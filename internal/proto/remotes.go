@@ -100,7 +100,7 @@ func abText(ahead, behind int) (string, string) {
 
 // How far the current branch is pushed: base is where it left the default
 // branch (nil if unknown) and on the remotes that have it. Shared by the
-// server UI and the local `rt ui`, so each fact gets one badge in both.
+// server UI and the local `stray ui`, so each fact gets one badge in both.
 
 // hasOwnCommits reports whether a branch has anything to push.
 func hasOwnCommits(base *BranchBase) bool { return base == nil || base.Ahead > 0 }

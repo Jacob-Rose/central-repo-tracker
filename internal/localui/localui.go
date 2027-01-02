@@ -316,7 +316,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	return s.guard(addr, mux)
 }
 
-// guard: only this machine, only someone holding the token (from the URL rt
+// guard: only this machine, only someone holding the token (from the URL stray
 // opened; kept in a cookie), and only with a matching Host header so other
 // websites can't reach it through DNS rebinding.
 func (s *Server) guard(addr string, next http.Handler) http.Handler {
@@ -328,11 +328,11 @@ func (s *Server) guard(addr string, next http.Handler) http.Handler {
 			return
 		}
 		if t := r.URL.Query().Get("t"); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(s.Token)) == 1 {
-			http.SetCookie(w, &http.Cookie{Name: "rt_ui", Value: s.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: "stray_ui", Value: s.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		c, err := r.Cookie("rt_ui")
+		c, err := r.Cookie("stray_ui")
 		if err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.Token)) != 1 {
 			http.Error(w, "open the link stray ui printed (it carries an access token)", http.StatusUnauthorized)
 			return

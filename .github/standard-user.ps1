@@ -32,8 +32,8 @@ function As-User($command, $want, $says) {
   if (($p.ExitCode -eq 0) -ne $want) { throw "exit code $($p.ExitCode)" }
   if ($says -and $out -notmatch $says) { throw "didn't say '$says'" }
 }
-function Task { [bool](Get-ScheduledTask -TaskName repo-tracker -ErrorAction SilentlyContinue) }
-$old = 'schtasks /Create /F /TN repo-tracker /SC ONLOGON /RL LIMITED /TR notepad.exe'
+function Task { [bool](Get-ScheduledTask -TaskName stray -ErrorAction SilentlyContinue) }
+$old = 'schtasks /Create /F /TN stray /SC ONLOGON /RL LIMITED /TR notepad.exe'
 
 As-User $old $false   # what stray used to run; the reason for all this
 As-User "$work\stray.exe service install" $true 'Installed scheduled task'

@@ -352,10 +352,23 @@ func Locator(path string, r Root) string {
 	return "path:" + path
 }
 
-const volumeMarker = ".repo-tracker-volume"
+const volumeMarker = ".stray-volume"
 
 type volumeFile struct {
 	UUID string `json:"uuid"`
+}
+
+// readVolume returns the ID a drive was marked with, or "".
+func readVolume(mount string) string {
+	b, err := os.ReadFile(filepath.Join(mount, volumeMarker))
+	if os.IsNotExist(err) {
+		b, err = adoptVolumeMarker(mount)
+	}
+	var v volumeFile
+	if err != nil || json.Unmarshal(b, &v) != nil {
+		return ""
+	}
+	return v.UUID
 }
 
 // EnsureVolume returns (uuid, mountpoint) if path is on a removable-looking
@@ -367,11 +380,8 @@ func EnsureVolume(path string) (string, string) {
 		return "", ""
 	}
 	marker := filepath.Join(mp, volumeMarker)
-	if b, err := os.ReadFile(marker); err == nil {
-		var v volumeFile
-		if json.Unmarshal(b, &v) == nil && v.UUID != "" {
-			return v.UUID, mp
-		}
+	if id := readVolume(mp); id != "" {
+		return id, mp
 	}
 	buf := make([]byte, 16)
 	_, _ = rand.Read(buf)
@@ -402,9 +412,7 @@ func RemovableMount(path string) string {
 func RootMaybeOffline(r Root) bool {
 	if r.VolumeUUID != "" {
 		// Unless that very drive is plugged in: then the folder is gone.
-		var v volumeFile
-		b, err := os.ReadFile(filepath.Join(r.VolumeRoot, volumeMarker))
-		return err != nil || json.Unmarshal(b, &v) != nil || v.UUID != r.VolumeUUID
+		return readVolume(r.VolumeRoot) != r.VolumeUUID
 	}
 	p := filepath.Clean(r.Path)
 	switch runtime.GOOS {

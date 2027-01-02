@@ -14,7 +14,7 @@ import (
 
 // The Agent work view: every checkout a coding agent is (or was) working in,
 // bucketed by what you need to do about it, plus agent branches that only
-// exist on a forge (pushed from a cloud agent or a machine without rt).
+// exist on a forge (pushed from a cloud agent or a machine without Stray).
 
 type agentRow struct {
 	*Checkout

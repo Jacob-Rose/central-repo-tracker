@@ -74,22 +74,29 @@ func HomeDir() (string, error) {
 	if h := os.Getenv("STRAY_HOME"); h != "" {
 		return h, nil
 	}
+	if old := oldState(); old != "" {
+		return old, nil
+	}
+	return stateDir(stateFolder)
+}
+
+func stateDir(name string) (string, error) {
 	switch runtime.GOOS {
 	case "linux", "freebsd", "openbsd", "netbsd":
 		if x := os.Getenv("XDG_STATE_HOME"); x != "" {
-			return filepath.Join(x, "repo-tracker"), nil
+			return filepath.Join(x, name), nil
 		}
 		h, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(h, ".local", "state", "repo-tracker"), nil
+		return filepath.Join(h, ".local", "state", name), nil
 	default: // macOS: ~/Library/Application Support, Windows: %AppData%
 		d, err := os.UserConfigDir()
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(d, "repo-tracker"), nil
+		return filepath.Join(d, name), nil
 	}
 }
 

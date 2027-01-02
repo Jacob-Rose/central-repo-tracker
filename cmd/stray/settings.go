@@ -28,7 +28,7 @@ func cmdSettings(ctx context.Context, st *agent.Store, args []string) error {
 	}
 	in, out := int(os.Stdin.Fd()), int(os.Stdout.Fd())
 	if !term.IsTerminal(in) || !term.IsTerminal(out) {
-		return fmt.Errorf("rt settings needs a terminal; in scripts use stray config and stray privacy")
+		return fmt.Errorf("stray settings needs a terminal; in scripts use stray config and stray privacy")
 	}
 	items, err := loadSettings(st)
 	if err != nil {

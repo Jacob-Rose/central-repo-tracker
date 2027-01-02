@@ -24,7 +24,7 @@ type dualBoot struct {
 func newDualBoot(t *testing.T) *dualBoot {
 	h := newHarness(t)
 	drive, _ := filepath.EvalSymlinks(t.TempDir())
-	if err := os.WriteFile(filepath.Join(drive, ".repo-tracker-volume"), []byte(`{"uuid":"drive"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(drive, ".stray-volume"), []byte(`{"uuid":"drive"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(agent.SharedKeysForTest(drive))

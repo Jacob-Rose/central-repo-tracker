@@ -81,12 +81,12 @@ Tested and confirmed:
 | **plain file edit (no git command)** | **nothing** |
 
 How the agent uses them:
-- The hook command is a tiny static binary, `rt-hook <event>`. It drains stdin and sends
+- The hook command is a tiny static binary, `stray-hook <event>`. It drains stdin and sends
   one datagram `{event, git_dir, worktree, ppid chain}` to the agent's unix socket
   (named pipe on Windows) **without blocking**, then **always exits 0**. It costs about
   1 ms. If the agent isn't running, the datagram is dropped and git never notices.
 - **`reference-transaction` can abort git operations if a hook fails in the
-  `preparing`/`prepared` phase**, so `rt-hook` acts only on `committed` and must never
+  `preparing`/`prepared` phase**, so `stray-hook` acts only on `committed` and must never
   return non-zero. It also ignores `AUTO_MERGE` and `ORIG_HEAD` noise. Even so, one
   commit fires 8–10 hook invocations. Option: subscribe to only `post-index-change`,
   `post-commit`, `post-checkout`, `post-merge` and `post-rewrite`, plus
@@ -274,9 +274,9 @@ This runs on the agent, on the parsed structure, before anything else sees it.
   can still tell "the same file is dirty on two machines" without ever seeing the name.
 - The default is `paths`. It was `meta` once: an agent from then moves its `meta` roots
   to `paths` the first time it runs a newer version. Per-repo levels (`stray privacy`)
-  and `.repo-tracker.yml` are kept.
+  and `.stray.yml` are kept.
 - The level is resolved per checkout from: root config → repo config →
-  `.repo-tracker.yml`. The committed file can only *lower* the level.
+  `.stray.yml`. The committed file can only *lower* the level.
 
 ---
 
@@ -332,7 +332,7 @@ do so while some copy still has the branch's commits.
 - `checkout_key` is a random ID created the first time the agent sees a path and kept in
   the agent DB (path → key). It stays stable across restarts and never reveals the path.
 - On a removable volume the mapping is keyed by `(volume_uuid, path relative to volume
-  root)`, read from the `.repo-tracker-volume` marker. So the BRIDGE drive's checkouts
+  root)`, read from the `.stray-volume` marker. So the BRIDGE drive's checkouts
   keep the same keys when it comes back, wherever it's mounted.
 - One folder can be reported by several devices: both systems of a dual boot, or a drive
   that moves between computers. Snapshots of checkouts on a marked drive carry a
@@ -379,7 +379,7 @@ liveness. Most sweeps end here, at zero network cost.
 - At `paths`+ levels the agent also keeps a per-file `first_seen_dirty` locally, for a
   "this file has been modified for 3 weeks" view.
 
-### Agent DB (SQLite, `~/.local/state/repo-tracker/agent.db`, or the OS equivalent)
+### Agent DB (SQLite, `~/.local/state/stray/agent.db`, or the OS equivalent)
 ```
 checkouts(key PK, path, volume_uuid, kind, parent_key, last_hash, last_snapshot, dirty_since, status)
 file_ages(checkout_key, path, first_seen_dirty)          -- local only, never sent

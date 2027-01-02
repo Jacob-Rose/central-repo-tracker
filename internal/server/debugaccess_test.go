@@ -116,7 +116,7 @@ func newDebugFixture(t *testing.T) *debugFixture {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	f.token = regexp.MustCompile(`rtr_[0-9a-f]{64}`).FindString(string(body))
+	f.token = regexp.MustCompile(`stray_r_[0-9a-f]{64}`).FindString(string(body))
 	if f.token == "" || !strings.Contains(string(body), "It can't change anything.") {
 		t.Fatalf("token not shown once after create:\n%s", body)
 	}
@@ -302,7 +302,7 @@ func TestReadTokenRevokeAndExpiry(t *testing.T) {
 		t.Fatalf("expired token: %d", resp.StatusCode)
 	}
 	// Garbage, a device token, and nothing at all.
-	for _, bad := range []string{"rtr_nope", "nope", ""} {
+	for _, bad := range []string{"stray_r_nope", "rtr_nope", "nope", ""} {
 		resp, body := f.do(t, "GET", "/api/v1/export", bad)
 		if resp.StatusCode != 401 || !json.Valid(body) {
 			t.Fatalf("token %q on /api: %d %s", bad, resp.StatusCode, body)
@@ -363,7 +363,7 @@ func TestExportDBSanitized(t *testing.T) {
 	f := newDebugFixture(t)
 	resp, body := f.do(t, "GET", "/api/v1/export/db", f.token)
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/vnd.sqlite3" ||
-		!strings.Contains(resp.Header.Get("Content-Disposition"), "rtd-sanitized-") {
+		!strings.Contains(resp.Header.Get("Content-Disposition"), "stray-sanitized-") {
 		t.Fatalf("export/db: %d %v", resp.StatusCode, resp.Header)
 	}
 	for name, v := range f.secrets {
@@ -403,7 +403,7 @@ func TestExportDBSanitized(t *testing.T) {
 	}
 	// Replay: the copy migrates and serves on a fresh server.
 	data := filepath.Dir(path)
-	os.Rename(path, filepath.Join(data, "rtd.db"))
+	os.Rename(path, filepath.Join(data, dbFile))
 	rdb, err := OpenDB(data)
 	if err != nil {
 		t.Fatal(err)

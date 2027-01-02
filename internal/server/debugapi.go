@@ -100,10 +100,10 @@ func (s *Server) statusInternals(ctx context.Context, out map[string]any) error 
 	_ = s.DB.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&pageSize)
 	db["size_bytes"] = pages * pageSize
 	if s.DataDir != "" {
-		if fi, err := os.Stat(filepath.Join(s.DataDir, "rtd.db")); err == nil {
+		if fi, err := os.Stat(filepath.Join(s.DataDir, dbFile)); err == nil {
 			db["file_bytes"] = fi.Size()
 		}
-		if fi, err := os.Stat(filepath.Join(s.DataDir, "rtd.db-wal")); err == nil {
+		if fi, err := os.Stat(filepath.Join(s.DataDir, dbFile+"-wal")); err == nil {
 			db["wal_bytes"] = fi.Size()
 		}
 	}
@@ -567,7 +567,7 @@ func (s *Server) apiExportDB(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	fi, _ := f.Stat()
 	w.Header().Set("Content-Type", "application/vnd.sqlite3")
-	w.Header().Set("Content-Disposition", `attachment; filename="rtd-sanitized-`+time.Now().Format("2006-01-02")+`.db"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="stray-sanitized-`+time.Now().Format("2006-01-02")+`.db"`)
 	if fi != nil {
 		w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
 	}
@@ -584,7 +584,7 @@ func (s *Server) sanitizedCopy(ctx context.Context) (string, func(), error) {
 		return "", nil, err
 	}
 	cleanup := func() { _ = os.RemoveAll(dir) }
-	path := filepath.Join(dir, "rtd.db")
+	path := filepath.Join(dir, dbFile)
 	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
 		cleanup()
 		return "", nil, err

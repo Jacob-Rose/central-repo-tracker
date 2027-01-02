@@ -7,12 +7,16 @@ import (
 	"time"
 )
 
-// Read-only API tokens, owned by a user and seeing what that user sees: "rtr_" + 64 hex chars, stored as hashToken(token).
+// Read-only API tokens, owned by a user and seeing what that user sees: "stray_r_" + 64 hex chars, stored as hashToken(token).
 // A token can GET (or HEAD) everything the UI shows plus /api/v1/*; it can
 // never reach a POST route (refuseBearerWrites, and those routes only take a
 // session). See docs/debug-access.md.
 
-const readTokenPrefix = "rtr_"
+const readTokenPrefix = "stray_r_"
+
+func looksLikeReadToken(tok string) bool {
+	return strings.HasPrefix(tok, readTokenPrefix) || strings.HasPrefix(tok, oldReadTokenPrefix)
+}
 
 const readTokenKey ctxKey = 2
 
@@ -39,7 +43,7 @@ func safeMethod(m string) bool { return m == http.MethodGet || m == http.MethodH
 // token, whatever the route, before routing.
 func refuseBearerWrites(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if tok, ok := bearer(r); ok && strings.HasPrefix(tok, readTokenPrefix) && !safeMethod(r.Method) {
+		if tok, ok := bearer(r); ok && looksLikeReadToken(tok) && !safeMethod(r.Method) {
 			httpError(w, http.StatusForbidden, "read-only token")
 			return
 		}
@@ -50,7 +54,7 @@ func refuseBearerWrites(h http.Handler) http.Handler {
 // lookupReadToken checks the token on every request (no caching), by hash.
 // The request then sees what the token's owner sees.
 func (s *Server) lookupReadToken(ctx context.Context, tok string) (int64, *User) {
-	if !strings.HasPrefix(tok, readTokenPrefix) {
+	if !looksLikeReadToken(tok) {
 		return 0, nil
 	}
 	var id int64

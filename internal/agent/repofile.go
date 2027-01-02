@@ -10,7 +10,7 @@ import (
 	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
-// RepoFile is .repo-tracker.yml at a repo's root: settings that travel with
+// RepoFile is .stray.yml at a repo's root: settings that travel with
 // the repo. It can only make reporting more private, never less, so a cloned
 // repo can't opt your machine into sharing more than you chose.
 //
@@ -22,11 +22,14 @@ type RepoFile struct {
 	Name    string
 }
 
-const RepoFileName = ".repo-tracker.yml"
+const RepoFileName = ".stray.yml"
 
 // ReadRepoFile parses the tiny YAML subset above (flat key: value lines).
 func ReadRepoFile(dir string) *RepoFile {
 	b, err := os.ReadFile(filepath.Join(dir, RepoFileName))
+	if os.IsNotExist(err) {
+		b, err = os.ReadFile(filepath.Join(dir, oldRepoFileName))
+	}
 	if err != nil || len(b) > 64<<10 {
 		return nil
 	}

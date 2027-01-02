@@ -26,7 +26,7 @@ func (e *uninstallEnv) exists(p string) bool { _, err := os.Lstat(p); return err
 
 func (e *uninstallEnv) db() string { return filepath.Join(e.state, "agent.db") }
 
-// uninstallSetup is a machine with everything rt can leave behind.
+// uninstallSetup is a machine with everything stray can leave behind.
 func uninstallSetup(t *testing.T) *uninstallEnv {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -44,10 +44,10 @@ func uninstallSetup(t *testing.T) *uninstallEnv {
 	}
 	e := &uninstallEnv{gitConfig: filepath.Join(dir, "gitconfig")}
 	t.Setenv("GIT_CONFIG_GLOBAL", e.gitConfig)
-	put(e.gitConfig, "[user]\n\tname = me\n[hook \"repo-tracker-post-commit\"]\n\tevent = post-commit\n\tcommand = rt hook post-commit\n")
+	put(e.gitConfig, "[user]\n\tname = me\n[hook \"stray-post-commit\"]\n\tevent = post-commit\n\tcommand = stray hook post-commit\n[hook \"repo-tracker-post-merge\"]\n\tevent = post-merge\n\tcommand = rt hook post-merge\n")
 
 	e.state, e.userHome = filepath.Join(dir, "state"), dir
-	e.exe, e.log = filepath.Join(dir, "bin", "rt"), filepath.Join(dir, "logs", "rt.log")
+	e.exe, e.log = filepath.Join(dir, "bin", "rt"), filepath.Join(dir, "logs", "stray.log")
 	if runtime.GOOS == "windows" {
 		e.exe += ".exe"
 	}
@@ -55,7 +55,7 @@ func uninstallSetup(t *testing.T) *uninstallEnv {
 	update.AddCommand(e.exe)
 	e.command = update.Command(e.exe)
 	put(e.exe+".old", "x")
-	put(filepath.Join(dir, "bin", ".rt-update-123"), "")
+	put(filepath.Join(dir, "bin", ".stray-update-123"), "")
 	put(e.log, "x")
 
 	repo := filepath.Join(dir, "code", "repo")
@@ -95,7 +95,7 @@ func (e *uninstallEnv) check(t *testing.T, program, data bool) {
 		"command":    {e.exists(e.command), program},
 		".old":       {e.exists(e.exe + ".old"), program},
 		"log":        {e.exists(e.log), program},
-		"hooks":      {strings.Contains(string(cfg), "repo-tracker"), program},
+		"hooks":      {strings.Contains(string(cfg), "[hook "), program},
 		"index copy": {e.exists(filepath.Join(e.state, "index-copies")), program},
 		"signals":    {e.exists(filepath.Join(e.state, "signals")), program},
 		"database":   {e.exists(e.db()), data},
@@ -169,7 +169,7 @@ func TestUninstallLeavesOtherFiles(t *testing.T) {
 	}
 	e.check(t, false, false)
 	if !e.exists(e.foreign) || !e.exists(other) {
-		t.Error("deleted a file that isn't rt's")
+		t.Error("deleted a file that isn't stray's")
 	}
 	if e.cleaned {
 		t.Error("took a folder with other programs off PATH")
