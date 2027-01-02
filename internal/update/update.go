@@ -51,7 +51,14 @@ func repo() string {
 func Latest(ctx context.Context) (string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodHead, BaseURL+"/"+repo()+"/releases/latest", nil)
 	c := *httpClient
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	// Stop at the redirect to the release page. Any before it are GitHub's
+	// for a renamed repo.
+	c.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if strings.Contains(next.URL.Path, "/releases/tag/") || len(via) >= 10 {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
 	resp, err := c.Do(req)
 	if err != nil {
 		return "", err
