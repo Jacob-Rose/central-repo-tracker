@@ -9,7 +9,7 @@ import (
 )
 
 // What `stray uninstall` may delete from the state folder. Only files the agent
-// itself makes are named: RT_HOME can point at a folder that holds other
+// itself makes are named: STRAY_HOME can point at a folder that holds other
 // things, so the folder goes only when nothing else is left in it.
 
 const (

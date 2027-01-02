@@ -1,24 +1,24 @@
-// rtd is the Stray server.
+// strayd is the Stray server.
 //
 // Configuration (environment):
 //
-//	RT_DATA            data directory (default ./data; /data in the container)
-//	RT_LISTEN          listen address (default :8080)
-//	RT_ADMIN_USER      username of the first admin (default "admin"), and
-//	RT_ADMIN_PASSWORD  its first password (if unset, one is generated and
+//	STRAY_DATA            data directory (default ./data; /data in the container)
+//	STRAY_LISTEN          listen address (default :8080)
+//	STRAY_ADMIN_USER      username of the first admin (default "admin"), and
+//	STRAY_ADMIN_PASSWORD  its first password (if unset, one is generated and
 //	                   logged). Both are read only until it has a password.
-//	                   Locked out later: rtd admin reset-password <username>
+//	                   Locked out later: strayd admin reset-password <username>
 //	                   (or reset-two-factor, for a lost authenticator app)
-//	RT_SECRET_KEY      key for encrypting stored secrets (if unset, generated
-//	                   into $RT_DATA/secret.key)
-//	RT_TAILSCALE_SOCKET tailscaled's LocalAPI socket, to put the tailnet name
+//	STRAY_SECRET_KEY      key for encrypting stored secrets (if unset, generated
+//	                   into $STRAY_DATA/secret.key)
+//	STRAY_TAILSCALE_SOCKET tailscaled's LocalAPI socket, to put the tailnet name
 //	                   in enroll commands (default
 //	                   /var/run/tailscale/tailscaled.sock; unused if absent)
-//	RT_HOST_PORT       port published on the host, for that address
-//	RT_TRUSTED_PROXIES addresses or ranges, comma separated, of reverse proxies
+//	STRAY_HOST_PORT       port published on the host, for that address
+//	STRAY_TRUSTED_PROXIES addresses or ranges, comma separated, of reverse proxies
 //	                   whose X-Forwarded-For is believed. This machine and a
 //	                   container's host always are.
-//	RT_OFFLINE         1: no forge API calls, notifications or backups (for
+//	STRAY_OFFLINE         1: no forge API calls, notifications or backups (for
 //	                   replaying a sanitized copy locally; docs/debug-access.md)
 package main
 
@@ -39,18 +39,20 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Jacob-Rose/stray/internal/oldenv"
 	"github.com/Jacob-Rose/stray/internal/server"
 	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 func main() {
+	oldenv.Adopt()
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "version", "--version":
-			fmt.Println("rtd", version.String())
+			fmt.Println("strayd", version.String())
 			return
 		case "healthcheck": // for container HEALTHCHECK (no curl in the image)
-			addr := env("RT_LISTEN", ":8080")
+			addr := env("STRAY_LISTEN", ":8080")
 			if strings.HasPrefix(addr, ":") {
 				addr = "127.0.0.1" + addr
 			}
@@ -60,7 +62,7 @@ func main() {
 				os.Exit(1)
 			}
 			return
-		case "admin": // rtd admin list-users | reset-password | reset-two-factor <username>
+		case "admin": // strayd admin list-users | reset-password | reset-two-factor <username>
 			if err := adminCommand(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
@@ -79,7 +81,7 @@ func main() {
 
 func adminCommand(args []string) error {
 	ctx := context.Background()
-	db, err := server.OpenDB(env("RT_DATA", "data"))
+	db, err := server.OpenDB(env("STRAY_DATA", "data"))
 	if err != nil {
 		return err
 	}
@@ -98,8 +100,8 @@ func env(k, def string) string {
 }
 
 func run(log *slog.Logger, ring *server.LogRing) error {
-	dataDir := env("RT_DATA", "data")
-	listen := env("RT_LISTEN", ":8080")
+	dataDir := env("STRAY_DATA", "data")
+	listen := env("STRAY_LISTEN", ":8080")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -131,9 +133,9 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 		return err
 	}
 
-	proxies, err := server.ParseProxies(os.Getenv("RT_TRUSTED_PROXIES"))
+	proxies, err := server.ParseProxies(os.Getenv("STRAY_TRUSTED_PROXIES"))
 	if err != nil {
-		return fmt.Errorf("RT_TRUSTED_PROXIES: %w", err)
+		return fmt.Errorf("STRAY_TRUSTED_PROXIES: %w", err)
 	}
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		if gw := server.DefaultGateway(); gw.IsValid() {
@@ -142,12 +144,12 @@ func run(log *slog.Logger, ring *server.LogRing) error {
 	}
 	log.Info("trusted proxies", "ranges", proxies)
 
-	offline := os.Getenv("RT_OFFLINE") == "1"
+	offline := os.Getenv("STRAY_OFFLINE") == "1"
 	if offline {
 		log.Info("offline mode: no forge calls, notifications or backups")
 	}
 	s := &server.Server{DB: db, Log: log, SecretKey: key, DataDir: dataDir,
-		TailscaleSocket: env("RT_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("RT_HOST_PORT"), TrustedProxies: proxies,
+		TailscaleSocket: env("STRAY_TAILSCALE_SOCKET", server.DefaultTailscaleSocket), HostPort: os.Getenv("STRAY_HOST_PORT"), TrustedProxies: proxies,
 		Logs: ring, Offline: offline, EnvSettings: envKeys, StartedAt: time.Now()}
 	srv := &http.Server{
 		Addr:              listen,
@@ -203,7 +205,7 @@ func shutdown(srv *http.Server, s *server.Server) error {
 // accounts. After that the one in the database is the only one: the
 // variable is ignored, so it can't undo a password change.
 func firstPassword(ctx context.Context, db *sql.DB, dataDir string, log *slog.Logger, ring *server.LogRing) error {
-	pw := os.Getenv("RT_ADMIN_PASSWORD")
+	pw := os.Getenv("STRAY_ADMIN_PASSWORD")
 	if pw != "" {
 		ring.Redact(pw)
 	}
@@ -216,9 +218,9 @@ func firstPassword(ctx context.Context, db *sql.DB, dataDir string, log *slog.Lo
 			return err
 		}
 		ring.Redact(pw) // stdout keeps it; the logs API must not
-		log.Warn("RT_ADMIN_PASSWORD not set; using generated password from " + filepath.Join(dataDir, "admin-password") + ": " + pw)
+		log.Warn("STRAY_ADMIN_PASSWORD not set; using generated password from " + filepath.Join(dataDir, "admin-password") + ": " + pw)
 	}
-	name, err := server.SetInitialAdminPassword(ctx, db, os.Getenv("RT_ADMIN_USER"), pw)
+	name, err := server.SetInitialAdminPassword(ctx, db, os.Getenv("STRAY_ADMIN_USER"), pw)
 	if err != nil {
 		return err
 	}
@@ -246,7 +248,7 @@ func generatedPassword(dataDir string) (string, error) {
 }
 
 func secretKey(dataDir string) ([]byte, error) {
-	v := os.Getenv("RT_SECRET_KEY")
+	v := os.Getenv("STRAY_SECRET_KEY")
 	if v == "" {
 		var err error
 		v, err = readOrCreate(filepath.Join(dataDir, "secret.key"), func() string {

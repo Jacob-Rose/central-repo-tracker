@@ -1,6 +1,6 @@
 # Running the server on a Synology NAS
 
-The server (`rtd`) is a single static Go binary in a distroless image with
+The server (`strayd`) is a single static Go binary in a distroless image with
 SQLite in a `data/` folder next to the compose file. Idle, it uses ~15–25 MB of RAM and no CPU; the compose
 file caps its memory at 128 MB (no CPU cap: DSM kernels can't enforce one). DSM 7.2+ with **Container Manager**
 is assumed (x86_64 or ARM64 models).
@@ -34,9 +34,9 @@ Create `/volume1/docker/repo-tracker` and put two files from `deploy/` in it,
 `compose.nas.yml` and `nas-update.sh`, plus a `.env`:
 
 ```
-RT_IMAGE=ghcr.io/jacob-rose/repo-tracker:stable
-RT_ADMIN_USER=<your username>
-RT_ADMIN_PASSWORD=<a long password>
+STRAY_IMAGE=ghcr.io/jacob-rose/repo-tracker:stable
+STRAY_ADMIN_USER=<your username>
+STRAY_ADMIN_PASSWORD=<a long password>
 ```
 
 Container Manager → **Project** → **Create**, path
@@ -64,7 +64,7 @@ When nothing changed, the only cost is one small registry request. From
 a push to `stable` to running on the NAS takes the CI build time plus up to
 one interval.
 
-To pin a version instead of following `stable`, set `RT_IMAGE=…:1.2.3` (or
+To pin a version instead of following `stable`, set `STRAY_IMAGE=…:1.2.3` (or
 `:latest` for tagged releases only). `:main` runs unreleased work.
 
 ### Without a registry (build on the NAS)
@@ -87,7 +87,7 @@ the server, so the NAS never connects to your machines.
   `tailscaled.sock` line under `volumes:` in the compose file. Check the path
   over SSH first: `ls -l /var/packages/Tailscale/var/tailscaled.sock`. Two
   caveats: the socket gives the container full control of the NAS's
-  Tailscale (rtd only reads status, but `:ro` doesn't restrict a socket),
+  Tailscale (strayd only reads status, but `:ro` doesn't restrict a socket),
   and after the Tailscale package updates or restarts, restart the project
   so the mount picks up the new socket. Without it, or with Tailscale down,
   the page falls back to your browser's address. A **Public URL** set under
@@ -103,7 +103,7 @@ Tailscale for anything beyond your own LAN.
 
 ## 4. First login, enroll machines
 
-1. Open the UI, log in as `RT_ADMIN_USER` (`admin` if you left it out) with `RT_ADMIN_PASSWORD` (if you left it empty, the
+1. Open the UI, log in as `STRAY_ADMIN_USER` (`admin` if you left it out) with `STRAY_ADMIN_PASSWORD` (if you left it empty, the
    generated password is in the container log and in `data/admin-password`).
    Change either on the **Account** page. The variables are only read on the first
    start; if you get locked out later, see
@@ -141,20 +141,20 @@ folder without changing ownership over SSH.
 
 ## Optional settings via environment
 
-Any server setting can be pinned with an `RT_<SETTING>` variable, which
+Any server setting can be pinned with an `STRAY_<SETTING>` variable, which
 overrides the value from the UI at every start:
 
 | Variable | Purpose |
 |---|---|
-| `RT_NTFY_URL` | The first admin's ntfy topic for push notifications |
-| `RT_NOTIFY_MIN` | What the first admin is notified for: `alert` (default), `warn` or `info` |
-| `RT_PUBLIC_URL` | Server URL used in notification links |
-| `RT_WEBHOOK_SECRET` | Secret for `/hooks/github` and `/hooks/gitea` |
-| `RT_CI_TOKEN` | Token for `POST /v1/ci` (see [ci.md](ci.md)) |
-| `RT_REQUIRE_TWO_FACTOR` | `1`: everyone must use [two-factor sign-in](multi-user.md#two-factor-sign-in) |
-| `RT_FORGE_POLL_MINUTES` | Forge poll interval (default 15) |
+| `STRAY_NTFY_URL` | The first admin's ntfy topic for push notifications |
+| `STRAY_NOTIFY_MIN` | What the first admin is notified for: `alert` (default), `warn` or `info` |
+| `STRAY_PUBLIC_URL` | Server URL used in notification links |
+| `STRAY_WEBHOOK_SECRET` | Secret for `/hooks/github` and `/hooks/gitea` |
+| `STRAY_CI_TOKEN` | Token for `POST /v1/ci` (see [ci.md](ci.md)) |
+| `STRAY_REQUIRE_TWO_FACTOR` | `1`: everyone must use [two-factor sign-in](multi-user.md#two-factor-sign-in) |
+| `STRAY_FORGE_POLL_MINUTES` | Forge poll interval (default 15) |
 
-Not a setting but also read from the environment: `RT_TRUSTED_PROXIES`, the
+Not a setting but also read from the environment: `STRAY_TRUSTED_PROXIES`, the
 addresses or ranges (`172.18.0.0/16`, comma separated) of reverse proxies that
 tell the server who a visitor is. A proxy on the NAS itself (DSM's, or Tailscale
 Serve and Funnel) needs no entry; one in another container does. Without it,
@@ -168,4 +168,4 @@ Automatic with the scheduled task above. To update right away: Container
 Manager → Project → **Action → Build**, or Task Scheduler → **Run**.
 Check what's running at `http://<nas>:8080/version` (the commit).
 The schema is created on first start.
-To roll back, set `RT_IMAGE` to an older `:sha-<commit>` tag and run the script.
+To roll back, set `STRAY_IMAGE` to an older `:sha-<commit>` tag and run the script.

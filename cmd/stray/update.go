@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"time"
 
 	"github.com/Jacob-Rose/stray/internal/agent"
@@ -25,6 +26,9 @@ func cmdUpdate(ctx context.Context, args []string) error {
 	cur := version.Version
 	if !update.Newer(tag, cur) {
 		fmt.Printf("Stray %s is up to date (latest %s).\n", cur, tag)
+		if !check {
+			renameAfterUpdate(ctx)
+		}
 		return nil
 	}
 	if check {
@@ -39,12 +43,28 @@ func cmdUpdate(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("Updated Stray %s → %s (%s).\n", cur, tag, exe)
+	if renameAfterUpdate(ctx) {
+		return nil // which restarted the service
+	}
 	if restarted, hint, err := restartServiceIfRunning(); err != nil {
 		fmt.Printf("Couldn't restart the background service: %v\nRestart it by hand: %s\n", err, hint)
 	} else if restarted {
 		fmt.Println("Restarted the background service.")
 	}
 	return nil
+}
+
+func renameAfterUpdate(ctx context.Context) bool {
+	renamed, err := finishRename(ctx)
+	if err != nil {
+		fmt.Printf("Couldn't rename the program from rt to stray: %v\nBoth commands keep working.\n", err)
+	} else if renamed {
+		fmt.Println("The program is now called stray, and rt is gone.")
+		if runtime.GOOS == "darwin" {
+			fmt.Println("If you gave rt Full Disk Access, macOS needs you to give it to stray too.")
+		}
+	}
+	return renamed
 }
 
 var errRestart = errors.New("restart into updated binary")

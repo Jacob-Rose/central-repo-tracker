@@ -7,8 +7,8 @@ LDFLAGS := -s -w -X github.com/Jacob-Rose/stray/internal/version.Version=$(VERSI
 all: fmt vet test build
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/rt ./cmd/rt
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/rtd ./cmd/rtd
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/stray ./cmd/stray
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/strayd ./cmd/strayd
 
 test:
 	go test ./...
@@ -23,12 +23,12 @@ fmt:
 cross:
 	@for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
 		echo "build $$t"; \
-		GOOS=$${t%/*} GOARCH=$${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/rt || exit 1; \
-		GOOS=$${t%/*} GOARCH=$${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/rtd || exit 1; \
+		GOOS=$${t%/*} GOARCH=$${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/stray || exit 1; \
+		GOOS=$${t%/*} GOARCH=$${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/strayd || exit 1; \
 	done
 
 run-server: build
-	RT_DATA=./data RT_ADMIN_PASSWORD=dev ./bin/rtd
+	STRAY_DATA=./data STRAY_ADMIN_PASSWORD=dev ./bin/strayd
 
 docker:
 	docker build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t repo-tracker .

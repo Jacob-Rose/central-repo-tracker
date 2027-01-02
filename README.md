@@ -55,7 +55,7 @@ A small agent on each computer reports to a server you run, such as on a NAS.
 - **Agent (`stray`)** on each machine: an event-driven watcher (inotify /
   FSEvents-via-kqueue / ReadDirectoryChangesW through fsnotify) that runs
   `git status` only for the checkout that changed. Idle CPU is zero.
-- **Server (`rtd`)**: one small container with SQLite, built for a NAS
+- **Server (`strayd`)**: one small container with SQLite, built for a NAS
   (~20 MB RAM idle). Server-rendered UI with live updates, forge sync, open pull
   requests and issues from every forge, an
   attention inbox, ntfy push notifications, webhooks, and CI subscriptions.
@@ -66,10 +66,11 @@ A small agent on each computer reports to a server you run, such as on a NAS.
   HMAC-hashed.
   Run `stray preview` to see exactly what would be sent.
 
-Stray used to be called repo-tracker, and its command `rt`. `rt` still works: it
-is the program itself, and `stray` is an alias next to it, which an existing
-install gets with its next update. The server image, service, config folder and
-`.repo-tracker.yml` keep the old name, so nothing needs to be set up again.
+Stray used to be called repo-tracker, and its command `rt`. To finish the rename
+on a machine from then, run `stray update` once it has v0.5.2 or later: that moves
+the service and git hooks to `stray` and deletes `rt`. Nothing needs to be set up
+again. The server image, service, config folder and `.repo-tracker.yml` keep the
+old name, and environment variables from then (`RT_…`, now `STRAY_…`) still work.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 [Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·
@@ -81,7 +82,7 @@ Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 **Server** (Docker / Synology Container Manager, see [docs/synology.md](docs/synology.md)):
 
 ```sh
-RT_ADMIN_USER=you RT_ADMIN_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
+STRAY_ADMIN_USER=you STRAY_ADMIN_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
 For auto-deploy, CI publishes an image on every push and the NAS pulls
@@ -155,8 +156,8 @@ drops it. Moved a folder? `stray add` it in the new place.
 Desktop, Downloads and iCloud Drive until you approve them, so `stray sync`
 in Terminal can work while the service sees nothing. The daemon logs
 `can't read tracked folder` (in `~/Library/Logs/repo-tracker.log`) and
-`stray status` prints `no access:`. Approve the prompt, or add the `rt`
-binary under System Settings → Privacy & Security → Full Disk Access, then
+`stray status` prints `no access:`. Approve the prompt, or add the `stray`
+program under System Settings → Privacy & Security → Full Disk Access, then
 `launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent`. Until then,
 those repos keep their last state on the server; they're not reported
 deleted.
@@ -176,9 +177,9 @@ it can only lower privacy.
 
 | Path | What |
 |---|---|
-| `cmd/rt` | Agent + CLI, the `stray` command (Go, no cgo; Linux, macOS, Windows) |
-| `cmd/rtd` | Server |
-| `internal/proto` | Wire protocol (snapshot schema v1): the contract between `rt` and `rtd` |
+| `cmd/stray` | Agent + CLI, the `stray` command (Go, no cgo; Linux, macOS, Windows) |
+| `cmd/strayd` | Server |
+| `internal/proto` | Wire protocol (snapshot schema v1): the contract between `stray` and `strayd` |
 | `internal/gitx` | git plumbing: porcelain v2 status, refs, worktrees, remotes |
 | `internal/agent` | Discovery, collection, privacy filter, outbox, daemon, agent detection |
 | `internal/forge` | GitHub and Gitea/Forgejo API clients |
@@ -205,30 +206,36 @@ image), so a stray tag can't reach machines.
 ## Develop
 
 ```sh
-make            # fmt, vet, test, build → bin/rt, bin/rtd
+make            # fmt, vet, test, build → bin/stray, bin/strayd
 make cross      # every shipped OS/arch builds without cgo
-make run-server # rtd on :8080 with ./data, password "dev"
+make run-server # strayd on :8080 with ./data, password "dev"
 ```
 
 ### Updating the agent on Windows
 
-Until releases are signed, Windows Defender blocks the downloaded `rt.exe`, so
+Until releases are signed, Windows Defender blocks the downloaded program, so
 don't use `stray update` or `install.ps1` on a Windows development machine. Build
 it there and swap it in, from the repo folder in PowerShell:
 
 ```powershell
 $env:CGO_ENABLED = '0'
-$rt = "$env:LOCALAPPDATA\Programs\rt\rt.exe"
-& "C:\Program Files\Go\bin\go.exe" build -trimpath -ldflags "-s -w -X github.com/Jacob-Rose/stray/internal/version.Commit=$(git rev-parse --short HEAD)" -o bin\rt.exe ./cmd/rt
+$stray = "$env:LOCALAPPDATA\Programs\rt\stray.exe"
+& "C:\Program Files\Go\bin\go.exe" build -trimpath -ldflags "-s -w -X github.com/Jacob-Rose/stray/internal/version.Commit=$(git rev-parse --short HEAD)" -o bin\stray.exe ./cmd/stray
 if ($LASTEXITCODE) { throw 'build failed' }
 
-# A running rt.exe can't be overwritten.
+# A running program can't be overwritten.
 Stop-ScheduledTask -TaskName repo-tracker
-Get-Process rt -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process stray, rt -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 1
-Copy-Item bin\rt.exe $rt -Force
-Start-ScheduledTask -TaskName repo-tracker
-& $rt version
+$old = "$env:LOCALAPPDATA\Programs\rt\rt.exe"
+if (Test-Path $old) {                     # from when it was called rt: rename it
+  Copy-Item bin\stray.exe $old -Force
+  & $old finish-rename
+} else {
+  Copy-Item bin\stray.exe $stray -Force
+  Start-ScheduledTask -TaskName repo-tracker
+}
+& $stray version
 ```
 
 This leaves the version as `dev` on purpose: a build stamped with a release
@@ -239,7 +246,7 @@ pulling agent changes.
 the main checkout to read and answer, and moves to its own worktree and branch
 only once it changes something. `.claude/settings.json` enforces that: file
 edits in a checkout on `main` or `stable` are refused with a pointer to
-`t3_worktree_handoff` (`RT_ALLOW_MAIN_EDITS=1` lets them through). Run
+`t3_worktree_handoff` (`STRAY_ALLOW_MAIN_EDITS=1` lets them through). Run
 `make hooks` once per clone to be told which worktrees are left over: those
 whose branch has landed on main (squash merges too), and agent branches
 (`t3/*`, `claude/*`, `codex/*`) nobody committed on and nobody has touched for

@@ -4,8 +4,8 @@
 # that has main (or stable) checked out. Threads start in the main checkout
 # to read and answer; the first change moves them to their own worktree.
 #
-# Set RT_ALLOW_MAIN_EDITS=1 in the environment to allow it anyway.
-[ "${RT_ALLOW_MAIN_EDITS:-}" = 1 ] && exit 0
+# Set STRAY_ALLOW_MAIN_EDITS=1 in the environment to allow it anyway.
+[ "${STRAY_ALLOW_MAIN_EDITS:-${RT_ALLOW_MAIN_EDITS:-}}" = 1 ] && exit 0
 
 f=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
 [ -n "$f" ] || exit 0

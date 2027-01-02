@@ -1,5 +1,5 @@
-// Package proto defines the wire protocol between the agent (rt) and the server
-// (rtd). It is the contract between the two: change it only by adding optional
+// Package proto defines the wire protocol between the agent (stray) and the server
+// (strayd). It is the contract between the two: change it only by adding optional
 // fields, or by bumping SchemaVersion. See docs/sync-design.md.
 package proto
 

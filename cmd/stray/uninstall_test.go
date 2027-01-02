@@ -155,7 +155,7 @@ func TestUninstallStopsWhenServiceWont(t *testing.T) {
 	e.check(t, true, true)
 }
 
-// RT_HOME and the program's folder may hold other things.
+// STRAY_HOME and the program's folder may hold other things.
 func TestUninstallLeavesOtherFiles(t *testing.T) {
 	e := uninstallSetup(t)
 	other := filepath.Join(filepath.Dir(e.exe), "othertool")

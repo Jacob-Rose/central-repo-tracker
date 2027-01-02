@@ -101,7 +101,7 @@ func (g *GitHTTP) refs(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "git/2.0 repo-tracker/"+version.Version)
+	req.Header.Set("User-Agent", "git/2.0 stray/"+version.Version)
 	if g.c.token != "" {
 		user := g.user
 		if user == "" {

@@ -32,15 +32,8 @@ func cmdHooks(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		for _, ev := range hookEvents {
-			name := "hook." + hookPrefix + ev
-			if _, err := gitx.Run(ctx, "", "config", "--global", "--replace-all", name+".event", ev); err != nil {
-				return fmt.Errorf("git config: %w (config-based hooks need git 2.54 or newer)", err)
-			}
-			cmd := shellQuote(exe) + " hook " + ev
-			if _, err := gitx.Run(ctx, "", "config", "--global", "--replace-all", name+".command", cmd); err != nil {
-				return err
-			}
+		if err := installHooks(ctx, exe); err != nil {
+			return err
 		}
 		fmt.Println("Installed global git hooks (they never block git and always exit 0).")
 		if v, _ := gitx.Run(ctx, "", "version"); !hooksSupported(string(v)) {
@@ -63,6 +56,20 @@ func cmdHooks(ctx context.Context, args []string) error {
 		return nil
 	}
 	return fmt.Errorf("usage: stray hooks install|uninstall|status")
+}
+
+func installHooks(ctx context.Context, exe string) error {
+	for _, ev := range hookEvents {
+		name := "hook." + hookPrefix + ev
+		if _, err := gitx.Run(ctx, "", "config", "--global", "--replace-all", name+".event", ev); err != nil {
+			return fmt.Errorf("git config: %w (config-based hooks need git 2.54 or newer)", err)
+		}
+		cmd := shellQuote(exe) + " hook " + ev
+		if _, err := gitx.Run(ctx, "", "config", "--global", "--replace-all", name+".command", cmd); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // removeHooks takes the hooks out of the global git config. Having none, or no
@@ -111,7 +118,7 @@ func runHook(args []string) {
 			return
 		}
 	}
-	if os.Getenv("RT_HOOK_DISABLE") != "" {
+	if os.Getenv("STRAY_HOOK_DISABLE") != "" {
 		return
 	}
 	m := agent.DetectRuntime(os.Getenv)

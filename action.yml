@@ -27,23 +27,23 @@ runs:
   steps:
     - shell: bash
       env:
-        RT_SERVER: ${{ inputs.server }}
-        RT_TOKEN: ${{ inputs.token }}
-        RT_STATUS: ${{ inputs.status }}
-        RT_WORKFLOW: ${{ inputs.workflow }}
-        RT_FAIL: ${{ inputs.fail-on-error }}
-        RT_REPO: ${{ github.server_url }}/${{ github.repository }}
-        RT_BRANCH: ${{ github.head_ref || github.ref_name }}
-        RT_SHA: ${{ github.sha }}
-        RT_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        STRAY_SERVER: ${{ inputs.server }}
+        STRAY_TOKEN: ${{ inputs.token }}
+        STRAY_STATUS: ${{ inputs.status }}
+        STRAY_WORKFLOW: ${{ inputs.workflow }}
+        STRAY_FAIL: ${{ inputs.fail-on-error }}
+        STRAY_REPO: ${{ github.server_url }}/${{ github.repository }}
+        STRAY_BRANCH: ${{ github.head_ref || github.ref_name }}
+        STRAY_SHA: ${{ github.sha }}
+        STRAY_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
         esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; printf '%s' "$s"; }
         body=$(printf '{"repository":"%s","branch":"%s","sha":"%s","workflow":"%s","status":"%s","url":"%s"}' \
-          "$(esc "$RT_REPO")" "$(esc "$RT_BRANCH")" "$(esc "$RT_SHA")" "$(esc "$RT_WORKFLOW")" "$(esc "$RT_STATUS")" "$(esc "$RT_RUN")")
-        if curl -fsS --max-time 20 --retry 2 -H "Authorization: Bearer $RT_TOKEN" -H "Content-Type: application/json" \
-             -d "$body" "${RT_SERVER%/}/v1/ci" >/dev/null; then
-          echo "Reported $RT_STATUS to Stray."
+          "$(esc "$STRAY_REPO")" "$(esc "$STRAY_BRANCH")" "$(esc "$STRAY_SHA")" "$(esc "$STRAY_WORKFLOW")" "$(esc "$STRAY_STATUS")" "$(esc "$STRAY_RUN")")
+        if curl -fsS --max-time 20 --retry 2 -H "Authorization: Bearer $STRAY_TOKEN" -H "Content-Type: application/json" \
+             -d "$body" "${STRAY_SERVER%/}/v1/ci" >/dev/null; then
+          echo "Reported $STRAY_STATUS to Stray."
         else
-          echo "::warning::Could not reach Stray at $RT_SERVER"
-          [ "$RT_FAIL" = "true" ] && exit 1 || exit 0
+          echo "::warning::Could not reach Stray at $STRAY_SERVER"
+          [ "$STRAY_FAIL" = "true" ] && exit 1 || exit 0
         fi

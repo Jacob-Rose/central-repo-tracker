@@ -1,12 +1,12 @@
 #!/bin/sh
-# Install the latest rt (Stray agent) for this user. Linux and macOS.
+# Install the latest Stray agent for this user. Linux and macOS.
 #   curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.sh | sh
-# Installs to ~/.local/bin (override with RT_INSTALL_DIR). No sudo: the
+# Installs to ~/.local/bin (override with STRAY_INSTALL_DIR). No sudo: the
 # directory stays writable so `stray update` and the daemon can update it.
-# The program is `rt`, and `stray` is a link to it.
+# An older install, where the program is called rt, is renamed.
 set -eu
-REPO="${RT_UPDATE_REPO:-Jacob-Rose/stray}"
-DIR="${RT_INSTALL_DIR:-$HOME/.local/bin}"
+REPO="${STRAY_UPDATE_REPO:-${RT_UPDATE_REPO:-Jacob-Rose/stray}}"
+DIR="${STRAY_INSTALL_DIR:-${RT_INSTALL_DIR:-$HOME/.local/bin}}"
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in linux|darwin) ;; *) echo "unsupported OS: $os (on Windows use install.ps1)" >&2; exit 1 ;; esac
@@ -14,7 +14,7 @@ arch=$(uname -m)
 case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported CPU: $arch" >&2; exit 1 ;; esac
 
 asset="rt_${os}_${arch}.tar.gz"
-base="${RT_DOWNLOAD_BASE:-https://github.com/$REPO/releases/latest/download}"
+base="${STRAY_DOWNLOAD_BASE:-https://github.com/$REPO/releases/latest/download}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -32,14 +32,18 @@ fi
 
 tar -xzf "$tmp/$asset" -C "$tmp" rt
 mkdir -p "$DIR"
-mv -f "$tmp/rt" "$DIR/rt.new" && chmod 755 "$DIR/rt.new" && mv -f "$DIR/rt.new" "$DIR/rt"
 cmd=stray
-if [ ! -e "$DIR/stray" ] && [ ! -L "$DIR/stray" ]; then ln -s rt "$DIR/stray"
-elif [ "$(readlink "$DIR/stray" || true)" != rt ]; then
-  cmd=rt
-  echo "$DIR/stray is another program, so it was left alone: use rt instead of stray." >&2
+[ ! -f "$DIR/rt" ] || cmd=rt
+if [ $cmd = stray ] && [ -e "$DIR/stray" ] && ! "$DIR/stray" version 2>/dev/null | grep -q '^stray '; then
+  echo "$DIR/stray is another program; not installing over it (set STRAY_INSTALL_DIR to another folder)" >&2
+  exit 1
 fi
-echo "Installed $("$DIR/rt" version | head -1) to $DIR/$cmd"
+mv -f "$tmp/rt" "$DIR/$cmd.new" && chmod 755 "$DIR/$cmd.new" && mv -f "$DIR/$cmd.new" "$DIR/$cmd"
+if [ $cmd = rt ]; then
+  # Moves the service and git hooks over, then deletes rt.
+  if "$DIR/rt" finish-rename; then cmd=stray; else echo "The program is still called rt; both commands work." >&2; fi
+fi
+echo "Installed $("$DIR/$cmd" version | head -1) to $DIR/$cmd"
 
 # Offer (never force) to put $DIR on PATH in the user's shell startup file.
 # Reads the answer from the terminal, since stdin is this script under curl | sh.

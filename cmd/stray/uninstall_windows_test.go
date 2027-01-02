@@ -37,7 +37,7 @@ func TestDropUserPath(t *testing.T) {
 
 // A copy of this test binary stands in for the daemon.
 func TestStopOthersAndRemoveRunningExe(t *testing.T) {
-	if os.Getenv("RT_TEST_SLEEP") != "" {
+	if os.Getenv("STRAY_TEST_SLEEP") != "" {
 		time.Sleep(time.Minute)
 		return
 	}
@@ -54,7 +54,7 @@ func TestStopOthersAndRemoveRunningExe(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := exec.Command(exe, "-test.run=TestStopOthersAndRemoveRunningExe")
-		c.Env = append(os.Environ(), "RT_TEST_SLEEP=1")
+		c.Env = append(os.Environ(), "STRAY_TEST_SLEEP=1")
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
 		}

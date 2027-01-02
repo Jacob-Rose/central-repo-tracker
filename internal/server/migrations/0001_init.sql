@@ -124,7 +124,7 @@ CREATE TABLE forge_accounts (
     base_url   TEXT NOT NULL,
     host       TEXT NOT NULL,
     username   TEXT NOT NULL DEFAULT '',
-    token_enc  BLOB NOT NULL,          -- AES-GCM, key from RT_SECRET_KEY / secret.key
+    token_enc  BLOB NOT NULL,          -- AES-GCM, key from STRAY_SECRET_KEY / secret.key
     last_sync  INTEGER NOT NULL DEFAULT 0,
     last_error TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL

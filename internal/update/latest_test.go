@@ -26,12 +26,12 @@ func TestLatestFollowsRenamedRepo(t *testing.T) {
 	defer func() { BaseURL = old }()
 
 	for _, repo := range []string{"me/old", "me/new"} {
-		t.Setenv("RT_UPDATE_REPO", repo)
+		t.Setenv("STRAY_UPDATE_REPO", repo)
 		if tag, err := Latest(context.Background()); err != nil || tag != "v1.2.3" {
 			t.Errorf("%s: got %q, %v", repo, tag, err)
 		}
 	}
-	t.Setenv("RT_UPDATE_REPO", "me/empty")
+	t.Setenv("STRAY_UPDATE_REPO", "me/empty")
 	if _, err := Latest(context.Background()); !errors.Is(err, ErrNoRelease) {
 		t.Errorf("no release: got %v", err)
 	}

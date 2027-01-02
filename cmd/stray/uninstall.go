@@ -19,7 +19,7 @@ const uninstallUsage = "usage: stray uninstall [--purge | --keep-data] [-y] [--d
 // uninstaller holds where things are, so tests can point it elsewhere.
 type uninstaller struct {
 	exe      string // the binary, symlinks resolved
-	link     string // the rt on PATH, when it's a symlink to exe
+	link     string // the command on PATH, when it's a symlink to exe
 	state    string // agent.HomeDir
 	userHome string
 	log      string // the service's log file; "" when it logs to the journal
@@ -56,8 +56,8 @@ func cmdUninstall(ctx context.Context, args []string) error {
 		removeExe: removeExe,
 		cleanPath: func(dir string) (string, error) { return cleanPath(userHome, dir) },
 	}
-	if p, err := exec.LookPath("rt"); err == nil {
-		if r, err := filepath.EvalSymlinks(p); err == nil && r == exe && p != exe {
+	if p, err := exec.LookPath("stray"); err == nil {
+		if r, err := filepath.EvalSymlinks(p); err == nil && r == exe && p != exe && p != update.Command(exe) {
 			if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 				u.link = p
 			}
@@ -217,8 +217,8 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 	if server != "" {
 		fmt.Printf("The server still lists this machine: revoke it under Devices at %s if you're done with it.\n", server)
 	}
-	if p, err := exec.LookPath("rt"); err == nil {
-		fmt.Printf("Another rt is still at %s.\n", p)
+	if p, err := exec.LookPath("stray"); err == nil {
+		fmt.Printf("Another stray is still at %s.\n", p)
 	}
 	return nil
 }

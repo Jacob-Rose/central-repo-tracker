@@ -234,7 +234,7 @@ func setUserSetting(ctx context.Context, q execQuerier, uid int64, k, v string) 
 
 // --- first start ---
 
-// firstAdminSQL is the admin that RT_ADMIN_PASSWORD and settings pinned by
+// firstAdminSQL is the admin that STRAY_ADMIN_PASSWORD and settings pinned by
 // the environment apply to.
 const firstAdminSQL = `(SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY id LIMIT 1)`
 
@@ -258,7 +258,7 @@ func SetInitialAdminPassword(ctx context.Context, db *sql.DB, username, pw strin
 	}
 	username = strings.ToLower(strings.TrimSpace(username))
 	if username != "" && !usernameRE.MatchString(username) {
-		return "", fmt.Errorf("RT_ADMIN_USER %q: %s", username, usernameRule)
+		return "", fmt.Errorf("STRAY_ADMIN_USER %q: %s", username, usernameRule)
 	}
 	var name string
 	err := db.QueryRowContext(ctx, `UPDATE users SET password_hash = ?, must_change_password = 0, username = COALESCE(NULLIF(?, ''), username)
@@ -316,9 +316,9 @@ func (s *Server) userForLink(ctx context.Context, purpose, tok string) (*User, e
 	return u, err
 }
 
-// --- command line: rtd admin … ---
+// --- command line: strayd admin … ---
 
-// AdminCommand runs `rtd admin <args>` against the database, for an admin
+// AdminCommand runs `strayd admin <args>` against the database, for an admin
 // who is locked out. It needs shell access to the server.
 func AdminCommand(ctx context.Context, db *sql.DB, args []string, out interface{ Write([]byte) (int, error) }) error {
 	s := &Server{DB: db}
@@ -335,7 +335,7 @@ func AdminCommand(ctx context.Context, db *sql.DB, args []string, out interface{
 	case len(args) == 2 && args[0] == "reset-password":
 		var id int64
 		if err := db.QueryRowContext(ctx, `SELECT id FROM users WHERE username = ?`, args[1]).Scan(&id); err != nil {
-			return fmt.Errorf("no user %q (see: rtd admin list-users)", args[1])
+			return fmt.Errorf("no user %q (see: strayd admin list-users)", args[1])
 		}
 		// Break glass: a disabled account works again too.
 		if _, err := db.ExecContext(ctx, `UPDATE users SET disabled_at = NULL WHERE id = ?`, id); err != nil {
@@ -356,7 +356,7 @@ func AdminCommand(ctx context.Context, db *sql.DB, args []string, out interface{
 	case len(args) == 2 && args[0] == "reset-two-factor":
 		var id int64
 		if err := db.QueryRowContext(ctx, `SELECT id FROM users WHERE username = ?`, args[1]).Scan(&id); err != nil {
-			return fmt.Errorf("no user %q (see: rtd admin list-users)", args[1])
+			return fmt.Errorf("no user %q (see: strayd admin list-users)", args[1])
 		}
 		if err := s.inTx(ctx, func(tx *sql.Tx) error { return removeTwoFactor(ctx, tx, id) }); err != nil {
 			return err
@@ -366,7 +366,7 @@ func AdminCommand(ctx context.Context, db *sql.DB, args []string, out interface{
 		fmt.Fprintf(out, "%s signs in with only their password now.\n", args[1])
 		return nil
 	}
-	return errors.New("usage: rtd admin list-users | rtd admin reset-password <username> | rtd admin reset-two-factor <username>")
+	return errors.New("usage: strayd admin list-users | strayd admin reset-password <username> | strayd admin reset-two-factor <username>")
 }
 
 // --- audit log ---

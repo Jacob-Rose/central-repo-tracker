@@ -127,11 +127,18 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 	}
 
+	// Check in before the scan and the uploads, which can take minutes: after
+	// an update the server would go on showing the old version until then.
+	var wg sync.WaitGroup
+	if d.client != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); d.heartbeat(ctx) }()
+	}
+
 	if err := d.fullScan(ctx); err != nil {
 		return err
 	}
 
-	var wg sync.WaitGroup
 	for i := 0; i < max(1, Workers/2); i++ {
 		wg.Add(1)
 		go func() { defer wg.Done(); d.worker(ctx) }()
@@ -188,7 +195,7 @@ func (d *Daemon) reportDenied(dirs []string) {
 func AccessHint() string {
 	if runtime.GOOS == "darwin" {
 		return "macOS blocks background jobs from Documents, Desktop, Downloads and iCloud Drive: " +
-			"approve the prompt, or add the rt binary under System Settings > Privacy & Security > Full Disk Access, " +
+			"approve the prompt, or add the stray program under System Settings > Privacy & Security > Full Disk Access, " +
 			"then run: launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent"
 	}
 	return "check the folder's permissions for the user running Stray"
@@ -966,7 +973,7 @@ func treeWatchSupported() bool {
 // watchBudget is how many working-tree directory watches we allow ourselves:
 // a quarter of the user's inotify limit on Linux, leaving room for IDEs.
 func watchBudget() int {
-	if v := os.Getenv("RT_WATCH_BUDGET"); v != "" {
+	if v := os.Getenv("STRAY_WATCH_BUDGET"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			return n
 		}

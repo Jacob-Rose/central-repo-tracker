@@ -103,12 +103,12 @@ func setSetting(ctx context.Context, db *sql.DB, k, v string) error {
 }
 
 // SettingsFromEnv lets a deployment pin settings via environment variables
-// (RT_NTFY_URL, RT_WEBHOOK_SECRET, RT_CI_TOKEN, RT_PUBLIC_URL, …): any
-// RT_<KEY> matching a setting is written at startup, overriding the UI.
+// (STRAY_NTFY_URL, STRAY_WEBHOOK_SECRET, STRAY_CI_TOKEN, STRAY_PUBLIC_URL, …): any
+// STRAY_<KEY> matching a setting is written at startup, overriding the UI.
 func SettingsFromEnv(ctx context.Context, db *sql.DB, getenv func(string) string) ([]string, error) {
 	var set []string
 	for k := range settingDefaults {
-		if v := getenv("RT_" + strings.ToUpper(k)); v != "" {
+		if v := getenv("STRAY_" + strings.ToUpper(k)); v != "" {
 			if err := setSetting(ctx, db, k, v); err != nil {
 				return set, err
 			}
@@ -118,7 +118,7 @@ func SettingsFromEnv(ctx context.Context, db *sql.DB, getenv func(string) string
 	// Notification settings belong to a user: the environment's are the
 	// first admin's.
 	for k := range userSettingDefaults {
-		if v := getenv("RT_" + strings.ToUpper(k)); v != "" {
+		if v := getenv("STRAY_" + strings.ToUpper(k)); v != "" {
 			var id int64
 			if err := db.QueryRowContext(ctx, `SELECT COALESCE(`+firstAdminSQL+`, 0)`).Scan(&id); err != nil {
 				return set, err

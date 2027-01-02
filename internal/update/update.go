@@ -1,4 +1,4 @@
-// Package update replaces the rt binary with the latest GitHub release.
+// Package update replaces the program with the latest GitHub release.
 //
 // Releases are built by goreleaser (.goreleaser.yaml) with stable asset names
 // (rt_<os>_<arch>.tar.gz / .zip) and a checksums.txt; every download is
@@ -28,7 +28,7 @@ import (
 	"github.com/Jacob-Rose/stray/internal/version"
 )
 
-// Repo is where releases come from. Overridable for forks (RT_UPDATE_REPO).
+// Repo is where releases come from. Overridable for forks (STRAY_UPDATE_REPO).
 var Repo = "Jacob-Rose/stray"
 
 var BaseURL = "https://github.com"
@@ -38,7 +38,7 @@ var httpClient = &http.Client{Timeout: 2 * time.Minute}
 var ErrNoRelease = errors.New("no release published yet")
 
 func repo() string {
-	if r := os.Getenv("RT_UPDATE_REPO"); r != "" {
+	if r := os.Getenv("STRAY_UPDATE_REPO"); r != "" {
 		return r
 	}
 	return Repo
@@ -161,7 +161,7 @@ func Apply(ctx context.Context, tag, exe string) error {
 
 func get(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	req.Header.Set("User-Agent", "rt/"+version.Version)
+	req.Header.Set("User-Agent", "stray/"+version.Version)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -174,6 +174,8 @@ func get(ctx context.Context, url string, limit int64) ([]byte, error) {
 }
 
 func extract(archive []byte, name string) ([]byte, error) {
+	// The file in a release keeps its old name: agents from before the program
+	// was called stray look for it.
 	want := "rt"
 	if runtime.GOOS == "windows" {
 		want = "rt.exe"

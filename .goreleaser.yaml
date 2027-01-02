@@ -7,8 +7,10 @@ before:
     - go mod tidy
 
 builds:
+  # Agents from before the program was called stray look for rt in a release,
+  # so the downloads keep that name; whoever installs one names it stray.
   - id: rt
-    main: ./cmd/rt
+    main: ./cmd/stray
     binary: rt
     env: [CGO_ENABLED=0]
     goos: [linux, darwin, windows]
@@ -19,9 +21,21 @@ builds:
       - -X github.com/Jacob-Rose/stray/internal/version.Version={{.Version}}
       - -X github.com/Jacob-Rose/stray/internal/version.Commit={{.ShortCommit}}
       - -X github.com/Jacob-Rose/stray/internal/version.Date={{.Date}}
-  - id: rtd
-    main: ./cmd/rtd
-    binary: rtd
+  - id: stray # for the Linux packages
+    main: ./cmd/stray
+    binary: stray
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/Jacob-Rose/stray/internal/version.Version={{.Version}}
+      - -X github.com/Jacob-Rose/stray/internal/version.Commit={{.ShortCommit}}
+      - -X github.com/Jacob-Rose/stray/internal/version.Date={{.Date}}
+  - id: strayd
+    main: ./cmd/strayd
+    binary: strayd
     env: [CGO_ENABLED=0]
     goos: [linux]
     goarch: [amd64, arm64]
@@ -40,14 +54,14 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-  - id: rtd
-    ids: [rtd]
-    name_template: "rtd_{{ .Os }}_{{ .Arch }}"
+  - id: strayd
+    ids: [strayd]
+    name_template: "strayd_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
 
 nfpms:
-  - id: rt
-    ids: [rt]
+  - id: stray
+    ids: [stray]
     package_name: repo-tracker
     description: Tracks git repos and uncommitted work across your machines.
     homepage: https://github.com/Jacob-Rose/stray
@@ -57,9 +71,6 @@ nfpms:
     contents:
       - src: LICENSE
         dst: /usr/share/licenses/repo-tracker/LICENSE
-      - src: /usr/bin/rt
-        dst: /usr/bin/stray
-        type: symlink
 
 checksum:
   name_template: checksums.txt

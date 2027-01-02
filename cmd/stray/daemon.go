@@ -12,7 +12,7 @@ import (
 )
 
 // cmdDaemon runs the watcher in the foreground (stray service installs it as a
-// user service). RT_LOG=debug for per-change logs.
+// user service). STRAY_LOG=debug for per-change logs.
 func cmdDaemon(ctx context.Context, st *agent.Store, args []string) error {
 	var out io.Writer = os.Stderr
 	if len(args) == 2 && args[0] == "--log" {
@@ -30,7 +30,7 @@ func cmdDaemon(ctx context.Context, st *agent.Store, args []string) error {
 		return fmt.Errorf("usage: stray daemon [--log file]")
 	}
 	level := slog.LevelInfo
-	if os.Getenv("RT_LOG") == "debug" {
+	if os.Getenv("STRAY_LOG") == "debug" {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level}))
