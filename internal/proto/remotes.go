@@ -97,3 +97,54 @@ func abText(ahead, behind int) (string, string) {
 		return fmt.Sprintf("↓%d", behind), "info"
 	}
 }
+
+// How far the current branch is pushed: base is where it left the default
+// branch (nil if unknown) and on the remotes that have it. Shared by the
+// server UI and the local `rt ui`, so each fact gets one badge in both.
+
+// hasOwnCommits reports whether a branch has anything to push.
+func hasOwnCommits(base *BranchBase) bool { return base == nil || base.Ahead > 0 }
+
+// LocalOnly reports whether the branch has commits and is on no remote.
+func (b Branch) LocalOnly() bool { return len(b.OnRemotes) == 0 && hasOwnCommits(b.Base) }
+
+// NeverPushed reports whether the current branch has commits of its own, no
+// upstream, and is on none of the remotes. hasRemote is whether there are any:
+// RepoHints lists only those with a host, not ones that are a folder.
+func NeverPushed(s *Snapshot, hasRemote bool, base *BranchBase, on []BranchRemote) bool {
+	return s.Upstream == nil && s.Head.Branch != "" && !s.Head.Detached && !s.Head.Unborn &&
+		hasRemote && len(on) == 0 && hasOwnCommits(base)
+}
+
+// PushedWithoutUpstream is the remote that has most of a current branch that
+// was pushed without setting an upstream, and the commits it lacks. It stands
+// in for the upstream. Empty if the branch has an upstream or is on no remote.
+func PushedWithoutUpstream(s *Snapshot, base *BranchBase, on []BranchRemote) (remote string, ahead int) {
+	if s.Upstream != nil || len(on) == 0 {
+		return "", 0
+	}
+	best := on[0]
+	for _, r := range on[1:] {
+		if r.Ahead < best.Ahead {
+			best = r
+		}
+	}
+	if !hasOwnCommits(base) {
+		return best.Remote, 0
+	}
+	return best.Remote, best.Ahead
+}
+
+// Lags reports whether this remote, not the upstream, needs a badge for
+// lacking the current branch or some of its commits. A branch on no remote is
+// already called never pushed (or its upstream gone).
+func (r RemoteStatus) Lags(s *Snapshot, base *BranchBase, on []BranchRemote) bool {
+	if r.Present == 0 || r.HeadClass != "warn" {
+		return false
+	}
+	if r.Head != "not pushed" {
+		return true
+	}
+	tracked := s.Upstream != nil && !s.Upstream.Gone
+	return hasOwnCommits(base) && (len(on) > 0 || tracked)
+}

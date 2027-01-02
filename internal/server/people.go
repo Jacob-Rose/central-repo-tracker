@@ -41,8 +41,10 @@ type PersonRow struct {
 	Badges                      []Badge
 	LastAct                     int64
 
-	uid    int64
-	unique bool // has work that exists only there
+	uid       int64
+	unique    bool                 // has work that exists only there
+	onRemotes []proto.BranchRemote // that have the current branch
+	hasRemote bool
 }
 
 // PlayBranch is a branch someone has checked out or hasn't pushed.
@@ -254,7 +256,7 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		}
 		checkedOut[branchOf{c.main, c.Branch}] = true
 		at[c].readRepo(at[c.main])
-		c.snap, c.Base = at[c].Snap, at[c].Base
+		c.snap, c.Base, c.onRemotes, c.hasRemote = at[c].Snap, at[c].Base, at[c].OnRemotes, at[c].hasRemote
 	}
 
 	for _, c := range all {
@@ -263,7 +265,7 @@ func (s *Server) sharedCopies(ctx context.Context, repoID int64) ([]*copyRow, er
 		c.Head = shortOID(sn.Head.OID)
 		var elsewhere []string
 		for _, b := range c.refs {
-			if !checkedOut[branchOf{c, b.Name}] && unpushed(b, len(sn.RepoHints.Remotes) > 0) {
+			if !checkedOut[branchOf{c, b.Name}] && unpushed(b, c.hasRemote) {
 				elsewhere = append(elsewhere, b.Name)
 			}
 		}
@@ -452,6 +454,7 @@ func (p *PersonRow) badges(s *proto.Snapshot, status string, dirtySince int64, e
 		p.unique = true
 	}
 	u := s.Upstream
+	pushed, ahead := proto.PushedWithoutUpstream(s, p.Base, p.onRemotes)
 	switch {
 	case u != nil && u.Gone:
 		add("warn", "upstream gone", u.GoneText(p.Base))
@@ -459,7 +462,10 @@ func (p *PersonRow) badges(s *proto.Snapshot, status string, dirtySince int64, e
 	case u != nil && u.Ahead > 0:
 		add("warn", fmt.Sprintf("↑%d unpushed", u.Ahead), "commits not pushed to "+u.Ref)
 		p.unique = true
-	case neverPushed(s, p.Base):
+	case ahead > 0:
+		add("warn", fmt.Sprintf("↑%d unpushed", ahead), "commits not pushed to "+pushed)
+		p.unique = true
+	case proto.NeverPushed(s, p.hasRemote, p.Base, p.onRemotes):
 		add("warn", "branch never pushed", "")
 		p.unique = true
 	}

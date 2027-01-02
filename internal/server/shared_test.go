@@ -314,7 +314,7 @@ func TestSharedRepoRefreshesOtherSystemsWorktree(t *testing.T) {
 		}
 		for _, r := range rows {
 			if r.Worktree && (r.snap.Head.OID != wt.Snap.Head.OID || upAhead(&r.snap) != upAhead(&wt.Snap) ||
-				neverPushed(&r.snap, r.Base) != neverPushed(&wt.Snap, wt.Base)) {
+				proto.NeverPushed(&r.snap, r.hasRemote, r.Base, r.onRemotes) != proto.NeverPushed(&wt.Snap, wt.hasRemote, wt.Base, wt.OnRemotes)) {
 				t.Errorf("people sees %+v, its owner %+v", r.snap, wt.Snap)
 			}
 		}
@@ -329,13 +329,13 @@ func TestSharedRepoRefreshesOtherSystemsWorktree(t *testing.T) {
 	}
 
 	b.boot(b.windows)
-	if wt := worktree(); neverPushed(&wt.Snap, wt.Base) || flagged() || len(wt.LocalOnlyBranches()) != 0 {
+	if wt := worktree(); proto.NeverPushed(&wt.Snap, wt.hasRemote, wt.Base, wt.OnRemotes) || flagged() || len(wt.LocalOnlyBranches()) != 0 {
 		t.Error("a branch with no commits of its own is flagged as never pushed")
 	}
 
 	fixtures.Git(t, side, "commit", "-q", "--allow-empty", "-m", "side work")
 	b.boot(b.windows)
-	if wt := worktree(); !neverPushed(&wt.Snap, wt.Base) || !flagged() {
+	if wt := worktree(); !proto.NeverPushed(&wt.Snap, wt.hasRemote, wt.Base, wt.OnRemotes) || !flagged() {
 		t.Error("a branch with unpushed commits isn't flagged")
 	}
 

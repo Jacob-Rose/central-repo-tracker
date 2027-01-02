@@ -84,9 +84,10 @@ type item struct {
 	Remotes                   []proto.RemoteStatus
 	FetchedAt                 int64
 	LocalOnly                 []string
-	Base                      *proto.BranchBase // of the current branch; nil if unknown
-	Problems                  []badge           // what needs doing, worst first
-	Severity                  int               // 0 clean … 3 alert
+	Base                      *proto.BranchBase    // of the current branch; nil if unknown
+	OnRemotes                 []proto.BranchRemote // that have the current branch
+	Problems                  []badge              // what needs doing, worst first
+	Severity                  int                  // 0 clean … 3 alert
 	Children                  []*item
 }
 
@@ -144,12 +145,13 @@ func (s *Server) load(ctx context.Context, fresh bool) (*view, error) {
 			it.FetchedAt = rr.FetchedAt
 			for _, b := range rr.Branches {
 				if b.Name == r.Snapshot.Head.Branch {
-					it.Base = b.Base
+					it.Base, it.OnRemotes = b.Base, b.OnRemotes
 				}
 			}
 			if r.Snapshot.Kind == proto.KindMain {
 				for _, b := range rr.Branches {
-					if len(b.OnRemotes) == 0 {
+					// The current branch has badges of its own.
+					if b.LocalOnly() && (b.Name != r.Snapshot.Head.Branch || len(rr.Remotes) == 0) {
 						it.LocalOnly = append(it.LocalOnly, b.Name)
 					}
 				}
@@ -238,7 +240,9 @@ func (it *item) evaluate() {
 		}
 		it.add(2, "warn", "● "+strings.Join(p, ", "), title)
 	}
+	pushed, ahead := proto.PushedWithoutUpstream(s, it.Base, it.OnRemotes)
 	if u := s.Upstream; u != nil {
+		pushed = u.Remote
 		switch {
 		case u.Gone:
 			it.add(2, "warn", "upstream gone", u.GoneText(it.Base))
@@ -248,14 +252,16 @@ func (it *item) evaluate() {
 		if u.Behind > 0 {
 			it.add(1, "info", fmt.Sprintf("↓%d to pull", u.Behind), "from "+u.Ref+" (as of the last fetch)")
 		}
-	} else if !s.Head.Detached && !s.Head.Unborn && len(it.Remotes) > 0 {
-		it.add(2, "warn", "no upstream", "branch "+s.Head.Branch+" isn't tracking any remote")
+	} else if ahead > 0 {
+		it.add(2, "warn", fmt.Sprintf("↑%d unpushed", ahead), "to "+pushed)
+	} else if proto.NeverPushed(s, len(it.Remotes) > 0, it.Base, it.OnRemotes) {
+		it.add(2, "warn", "branch never pushed", "branch "+s.Head.Branch+" is on no remote")
 	}
 	for _, r := range it.Remotes {
-		if s.Upstream != nil && s.Upstream.Remote == r.Name {
+		if pushed == r.Name {
 			continue
 		}
-		if r.Present > 0 && r.HeadClass == "warn" {
+		if r.Lags(s, it.Base, it.OnRemotes) {
 			it.add(1, "info", r.Head+" "+r.Name, "current branch vs "+r.Name)
 		}
 	}

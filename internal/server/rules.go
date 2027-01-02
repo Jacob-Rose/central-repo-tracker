@@ -209,7 +209,10 @@ func (rc *ruleCtx) checkoutRules(c *Checkout) []Item {
 	if ahead > 0 && idleFor > 24*time.Hour {
 		add("unpushed", "warn", fmt.Sprintf("%d unpushed commit%s on %s: %s", ahead, plural(ahead, "", "s"), s.Head.Branch, where), "", "git push")
 	}
-	if neverPushed(s, c.Base) && c.MergedPR == 0 && idleFor > 24*time.Hour {
+	if to, n := proto.PushedWithoutUpstream(s, c.Base, c.OnRemotes); n > 0 && c.MergedPR == 0 && idleFor > 24*time.Hour {
+		add("unpushed", "warn", fmt.Sprintf("%d unpushed commit%s on %s: %s", n, plural(n, "", "s"), s.Head.Branch, where), "", "git push -u "+to+" "+s.Head.Branch)
+	}
+	if proto.NeverPushed(s, c.hasRemote, c.Base, c.OnRemotes) && c.MergedPR == 0 && idleFor > 24*time.Hour {
 		add("never_pushed", "warn", "Branch "+s.Head.Branch+" was never pushed: "+where, "", "git push -u origin "+s.Head.Branch)
 	}
 	if s.Upstream != nil && s.Upstream.Gone && (dirty || ahead > 0) {
