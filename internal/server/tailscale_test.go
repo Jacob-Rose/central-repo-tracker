@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func fakeTailscaled(t *testing.T, body string) string {
@@ -43,6 +44,46 @@ func TestTailscaleHost(t *testing.T) {
 	}
 	if got := (&tailscale{socket: filepath.Join(t.TempDir(), "missing")}).Host(ctx); got != "" {
 		t.Errorf("missing socket: got %q", got)
+	}
+}
+
+// Each lookup makes its own client, so a connection it kept alive would stay
+// open for as long as the server runs.
+func TestTailscaleLookupClosesConnection(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(t.TempDir(), "ts.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lookups = 3
+	closed := make(chan struct{}, lookups)
+	srv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"BackendState":"Running","Self":{"DNSName":"nas.tail1234.ts.net."}}`))
+		}),
+		ConnState: func(_ net.Conn, st http.ConnState) {
+			if st == http.StateClosed {
+				closed <- struct{}{}
+			}
+		},
+	}
+	go srv.Serve(l)
+	t.Cleanup(func() { srv.Close() })
+
+	ts := &tailscale{socket: sock}
+	for range lookups {
+		if _, err := ts.lookup(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	timeout := time.After(5 * time.Second)
+	for i := range lookups {
+		select {
+		case <-closed:
+		case <-timeout:
+			t.Fatalf("%d of %d connections closed", i, lookups)
+		}
 	}
 }
 

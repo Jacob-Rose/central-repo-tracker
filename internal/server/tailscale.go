@@ -60,6 +60,7 @@ func (t *tailscale) lookup(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	c := &http.Client{Transport: &http.Transport{
+		DisableKeepAlives: true, // this client is used once; don't leave its connection open
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", t.socket)
