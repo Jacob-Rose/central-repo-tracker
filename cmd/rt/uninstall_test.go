@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -47,6 +48,9 @@ func uninstallSetup(t *testing.T) *uninstallEnv {
 
 	e.state, e.userHome = filepath.Join(dir, "state"), dir
 	e.exe, e.log = filepath.Join(dir, "bin", "rt"), filepath.Join(dir, "logs", "rt.log")
+	if runtime.GOOS == "windows" {
+		e.exe += ".exe"
+	}
 	put(e.exe, "x")
 	update.AddCommand(e.exe)
 	e.command = update.Command(e.exe)
