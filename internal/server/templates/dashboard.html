@@ -30,26 +30,27 @@
 {{if .Repos}}
 <ul class="repos">
   {{range $r := .Repos}}
-  <li class="repo sev-{{.Severity.Class}}{{if not .Callouts}} quiet{{end}}">
+  <li class="repo cols sev-{{.Severity.Class}}{{if not .Callouts}} quiet{{end}}">
     <div class="repo-head">
       <a class="rn" href="/repos/{{.Slug}}">{{.Name}}</a>{{if and .Org $.User.Team}} <span class="tag" title="Everyone in the organization can open it">org</span>{{end}}
       {{range .Forge}}<span class="forge" title="{{.FullName}}{{if .Private}} (private){{end}}">{{.Host}}</span>{{end}}
       {{if and .Count (not .Callouts)}}<span class="clean-text small" title="Everything is committed and pushed, everywhere">✓ clean</span>{{end}}
-      <div class="where small muted">
-        <div>
-        {{- $mine := .Mine $.User.ID}}{{$theirs := .Theirs $.User.ID}}
-        {{- with $mine}}{{if .N}}<span title="{{.Names}}">{{.N}} personal computer{{if ne .N 1}}s{{end}}</span>{{end}}{{end}}
-        {{- if and $mine.N $theirs.N}}, {{end}}
-        {{- with $theirs}}{{if .N}}<span data-other title="{{.Names}}">{{.N}} organization computer{{if ne .N 1}}s{{end}}</span>{{end}}{{end}}
-        {{- if not (or $mine.N $theirs.N)}}{{if .Forge}}forge only{{else}}no copies to show{{end}}{{end -}}
-        </div>
-      {{- with $.Data.Sort}}
-      {{- if eq . "commit"}}{{with $r.LastCommit}}<div class="when">committed {{ago .}}</div>{{end}}
-      {{- else if eq . "active"}}{{with $r.LastActive}}<div class="when">active {{ago .}}</div>{{end}}
-      {{- else if eq . "added"}}{{with $r.CreatedAt}}<div class="when">added {{ago .}}</div>{{end}}{{end}}
-      {{- end}}
-      </div>
     </div>
+    <div class="where small muted">
+      <div>
+      {{- $mine := .Mine $.User.ID}}{{$theirs := .Theirs $.User.ID}}
+      {{- with $mine}}{{if .N}}<span title="{{.Names}}">{{.N}} personal computer{{if ne .N 1}}s{{end}}</span>{{end}}{{end}}
+      {{- if and $mine.N $theirs.N}}, {{end}}
+      {{- with $theirs}}{{if .N}}<span data-other title="{{.Names}}">{{.N}} organization computer{{if ne .N 1}}s{{end}}</span>{{end}}{{end}}
+      {{- if not (or $mine.N $theirs.N)}}{{if .Forge}}forge only{{else}}no copies to show{{end}}{{end -}}
+      </div>
+    {{- with $.Data.Sort}}
+    {{- if eq . "commit"}}{{with $r.LastCommit}}<div class="when">committed {{ago .}}</div>{{end}}
+    {{- else if eq . "active"}}{{with $r.LastActive}}<div class="when">active {{ago .}}</div>{{end}}
+    {{- else if eq . "added"}}{{with $r.CreatedAt}}<div class="when">added {{ago .}}</div>{{end}}{{end}}
+    {{- end}}
+    </div>
+    <div class="repo-body">
     {{with .Callouts}}
     <ul class="callouts">
       {{range .}}{{template "callout" .}}{{end}}
@@ -61,6 +62,7 @@
       {{with .MorePulls}}<li class="callout small"><a class="muted" href="/pulls">{{.}} {{if $r.Pulls}}more {{end}}open PR{{if ne . 1}}s{{end}}</a></li>{{end}}
     </ul>{{end}}
     {{if .Issues}}<div class="callouts small">{{template "issuecount" .}}</div>{{end}}
+    </div>
   </li>
   {{end}}
 </ul>
