@@ -108,16 +108,29 @@ func (s *Server) sessionUser(r *http.Request) *User {
 	return u
 }
 
-// mustChangeFirst sends a user with a temporary password to choose their
-// own before anything else. It reports whether it answered the request.
-func mustChangeFirst(w http.ResponseWriter, r *http.Request, u *User) bool {
-	if !u.MustChange || r.URL.Path == "/account" || r.URL.Path == "/account/password" {
+// mustSetUpFirst sends a user with a temporary password to choose their own
+// before anything else, and then one without two-factor sign-in to set it up
+// if the server requires it. It reports whether it answered the request.
+func (s *Server) mustSetUpFirst(w http.ResponseWriter, r *http.Request, u *User) bool {
+	to, why := "", ""
+	switch {
+	case u.MustChange:
+		if r.URL.Path == "/account" || r.URL.Path == "/account/password" {
+			return false
+		}
+		to, why = "/account", "choose a new password first"
+	case !u.TwoFactor && s.twoFactorRequired(r.Context()):
+		if r.URL.Path == twoFactorPath || strings.HasPrefix(r.URL.Path, twoFactorPath+"/") {
+			return false
+		}
+		to, why = twoFactorPath, "set up two-factor sign-in first"
+	default:
 		return false
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") || r.Header.Get("Accept") == "text/event-stream" {
-		httpError(w, http.StatusForbidden, "choose a new password first")
+		httpError(w, http.StatusForbidden, why)
 	} else {
-		http.Redirect(w, r, "/account", http.StatusSeeOther)
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	}
 	return true
 }
@@ -142,7 +155,7 @@ func (s *Server) requireLogin(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
-		if mustChangeFirst(w, r, u) {
+		if s.mustSetUpFirst(w, r, u) {
 			return
 		}
 		next(w, r.WithContext(viewAs(r, u)))

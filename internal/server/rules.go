@@ -22,6 +22,7 @@ var settingDefaults = map[string]string{
 	"public_url":          "",
 	"webhook_secret":      "",
 	"ci_token":            "",
+	"require_two_factor":  "", // 1: everyone must set up two-factor sign-in
 	"forge_poll_minutes":  "15",
 	"remote_sync_hours":   "12", // remotes may disagree this long before remotes_diverged
 }

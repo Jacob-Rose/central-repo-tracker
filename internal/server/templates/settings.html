@@ -6,7 +6,10 @@
 <form class="card narrow" method="post" action="/settings">
   {{range .Fields}}
   <label>{{.Label}}
-    <input name="{{.Key}}" type="{{if eq .Type "number"}}number{{else if eq .Type "url"}}url{{else}}text{{end}}" value="{{.Value}}" {{if eq .Type "number"}}min="1"{{end}} autocomplete="off">
+    {{if eq .Type "required"}}<select name="{{.Key}}">
+      <option value="">optional: each user decides</option>
+      <option value="1"{{if eq .Value "1"}} selected{{end}}>required for everyone</option>
+    </select>{{else}}<input name="{{.Key}}" type="{{if eq .Type "number"}}number{{else if eq .Type "url"}}url{{else}}text{{end}}" value="{{.Value}}" {{if eq .Type "number"}}min="1"{{end}} autocomplete="off">{{end}}
     {{if .Help}}<span class="small muted">{{.Help}}</span>{{end}}
   </label>
   {{end}}

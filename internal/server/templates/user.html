@@ -54,6 +54,14 @@
   <form class="inline" method="post" action="/admin/users/{{.For.ID}}/sessions/end"><button>Sign out everywhere</button></form>
 </div>
 <div class="card">
+  <h2>Two-factor sign-in</h2>
+  {{if .For.TwoFactor}}<form method="post" action="/admin/users/{{.For.ID}}/two-factor/reset" data-confirm="Turn off two-factor sign-in for {{.For.Label}}? Only do this if you're sure it is them asking.">
+    <p>On.</p>
+    <button>Reset</button>
+    <p class="small muted">For when they lost their app and recovery codes. They are signed out, and sign in with only their password.</p>
+  </form>{{else}}<p>Off. Only they can turn it on; <a href="/settings">Settings</a> can require it of everyone.</p>{{end}}
+</div>
+<div class="card">
   <h2>Role</h2>
   <form method="post" action="/admin/users/{{.For.ID}}/role" data-confirm="Change the role of {{.For.Label}}? They are signed out.">
     {{if eq .For.Role "admin"}}<input type="hidden" name="role" value="member"><button>Make a member</button>

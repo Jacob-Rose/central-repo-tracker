@@ -20,7 +20,7 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
 )
 
-// --- token encryption (AES-256-GCM) ---
+// --- encryption of stored secrets (AES-256-GCM) ---
 
 func (s *Server) aead() (cipher.AEAD, error) {
 	k := sha256.Sum256(s.SecretKey)
@@ -31,17 +31,27 @@ func (s *Server) aead() (cipher.AEAD, error) {
 	return cipher.NewGCM(b)
 }
 
-func (s *Server) seal(plain string) ([]byte, error) {
+// What a sealed value is for; it can't be opened as anything else.
+const (
+	sealForge = "forge-token"
+	sealTOTP  = "totp-secret"
+)
+
+func (s *Server) seal(plain string) ([]byte, error) { return s.sealFor(sealForge, plain) }
+
+func (s *Server) open(enc []byte) (string, error) { return s.openFor(sealForge, enc) }
+
+func (s *Server) sealFor(use, plain string) ([]byte, error) {
 	g, err := s.aead()
 	if err != nil {
 		return nil, err
 	}
 	nonce := make([]byte, g.NonceSize())
 	_, _ = rand.Read(nonce)
-	return g.Seal(nonce, nonce, []byte(plain), []byte("forge-token")), nil
+	return g.Seal(nonce, nonce, []byte(plain), []byte(use)), nil
 }
 
-func (s *Server) open(enc []byte) (string, error) {
+func (s *Server) openFor(use string, enc []byte) (string, error) {
 	g, err := s.aead()
 	if err != nil {
 		return "", err
@@ -49,9 +59,9 @@ func (s *Server) open(enc []byte) (string, error) {
 	if len(enc) < g.NonceSize() {
 		return "", errors.New("bad ciphertext")
 	}
-	p, err := g.Open(nil, enc[:g.NonceSize()], enc[g.NonceSize():], []byte("forge-token"))
+	p, err := g.Open(nil, enc[:g.NonceSize()], enc[g.NonceSize():], []byte(use))
 	if err != nil {
-		return "", errors.New("cannot decrypt forge token (was RT_SECRET_KEY / secret.key changed?)")
+		return "", errors.New("cannot decrypt the " + use + " (was RT_SECRET_KEY / secret.key changed?)")
 	}
 	return string(p), nil
 }

@@ -31,6 +31,7 @@ type User struct {
 	Pending     bool // hasn't used their setup or reset link yet
 	OrgView     bool // has "Show people in org" ticked
 	Team        bool // there are other users
+	TwoFactor   bool // signing in takes a code from their app too
 
 	// Personal limits what this request reads to the user's own work, for
 	// admins too (see viewAs).
@@ -64,12 +65,13 @@ var usernameRE = regexp.MustCompile(`^[a-z0-9._-]{2,32}$`)
 const usernameRule = "usernames are 2 to 32 characters: letters, digits, dot, dash and underscore"
 
 const userCols = `u.id, u.username, u.display_name, u.role, u.must_change_password, u.created_at,
-	u.last_login_at, COALESCE(u.disabled_at, 0), u.password_hash = '!', u.org_view, (SELECT COUNT(*) FROM users) > 1`
+	u.last_login_at, COALESCE(u.disabled_at, 0), u.password_hash = '!', u.org_view, (SELECT COUNT(*) FROM users) > 1,
+	EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at > 0)`
 
 func scanUser(sc interface{ Scan(...any) error }, extra ...any) (*User, error) {
 	u := &User{}
 	err := sc.Scan(append([]any{&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.MustChange, &u.CreatedAt,
-		&u.LastLoginAt, &u.DisabledAt, &u.Pending, &u.OrgView, &u.Team}, extra...)...)
+		&u.LastLoginAt, &u.DisabledAt, &u.Pending, &u.OrgView, &u.Team, &u.TwoFactor}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -294,6 +296,7 @@ func newUserLink(ctx context.Context, db *sql.DB, uid int64, purpose string, by 
 			[]any{hashToken(tok), uid, purpose, nullInt(by), time.Now().Add(ttl).Unix()}},
 		{`UPDATE users SET password_hash = '!' WHERE id = ?`, []any{uid}},
 		{`DELETE FROM sessions WHERE user_id = ?`, []any{uid}},
+		{`DELETE FROM login_steps WHERE user_id = ?`, []any{uid}},
 	} {
 		if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
 			return "", err
@@ -350,8 +353,20 @@ func AdminCommand(ctx context.Context, db *sql.DB, args []string, out interface{
 		}
 		fmt.Fprintf(out, "Open this once, within %d hours, to choose a new password for %s:\n%s%s\n", int(resetLinkFor.Hours()), args[1], base, path)
 		return nil
+	case len(args) == 2 && args[0] == "reset-two-factor":
+		var id int64
+		if err := db.QueryRowContext(ctx, `SELECT id FROM users WHERE username = ?`, args[1]).Scan(&id); err != nil {
+			return fmt.Errorf("no user %q (see: rtd admin list-users)", args[1])
+		}
+		if err := s.inTx(ctx, func(tx *sql.Tx) error { return removeTwoFactor(ctx, tx, id) }); err != nil {
+			return err
+		}
+		_, _ = db.ExecContext(ctx, `INSERT INTO audit_log (at, action, target, detail) VALUES (?, 'two-factor.reset', ?, 'from the command line')`,
+			time.Now().Unix(), args[1])
+		fmt.Fprintf(out, "%s signs in with only their password now.\n", args[1])
+		return nil
 	}
-	return errors.New("usage: rtd admin list-users | rtd admin reset-password <username>")
+	return errors.New("usage: rtd admin list-users | rtd admin reset-password <username> | rtd admin reset-two-factor <username>")
 }
 
 // --- audit log ---

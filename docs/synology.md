@@ -151,6 +151,7 @@ overrides the value from the UI at every start:
 | `RT_PUBLIC_URL` | Server URL used in notification links |
 | `RT_WEBHOOK_SECRET` | Secret for `/hooks/github` and `/hooks/gitea` |
 | `RT_CI_TOKEN` | Token for `POST /v1/ci` (see [ci.md](ci.md)) |
+| `RT_REQUIRE_TWO_FACTOR` | `1`: everyone must use [two-factor sign-in](multi-user.md#two-factor-sign-in) |
 | `RT_FORGE_POLL_MINUTES` | Forge poll interval (default 15) |
 
 Not a setting but also read from the environment: `RT_TRUSTED_PROXIES`, the

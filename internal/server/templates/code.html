@@ -1,0 +1,11 @@
+{{define "content"}}
+<form class="login card" method="post" action="/login/code">
+  <h1>Enter your code</h1>
+  {{with .Data.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  <label>Code from your authenticator app <input name="code" required autofocus autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="20">
+    <span class="small muted">No access to the app? Enter a recovery code. Without those either, an admin can reset it.</span></label>
+  <input type="hidden" name="next" value="{{.Data.Next}}">
+  <button class="primary">Sign in</button>
+  <p class="small"><a href="/login">Start over</a></p>
+</form>
+{{end}}

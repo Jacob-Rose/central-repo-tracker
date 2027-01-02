@@ -23,7 +23,8 @@ import (
 // writes to the database. See docs/debug-access.md.
 
 // exportDeny: tables never exported or included in the sanitized copy.
-var exportDeny = map[string]bool{"sessions": true, "enroll_codes": true, "api_tokens": true, "user_tokens": true, "user_settings": true}
+var exportDeny = map[string]bool{"sessions": true, "enroll_codes": true, "api_tokens": true, "user_tokens": true, "user_settings": true,
+	"user_totp": true, "user_recovery_codes": true, "login_steps": true}
 
 const debugWindow = 30 * 24 * time.Hour
 
