@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +41,7 @@ func stopOthers(exe string) error {
 }
 
 func stopIfRunning(pid uint32, exe string) error {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
 	if err != nil {
 		return nil // already gone, or another user's
 	}
@@ -59,13 +60,30 @@ func stopIfRunning(pid uint32, exe string) error {
 	if !ours {
 		return nil // some other program of that name
 	}
-	if err := windows.TerminateProcess(h, 1); err != nil {
+	if err := terminate(pid); errors.Is(err, fs.ErrPermission) {
+		// Started in an Administrator window.
+		if err := elevate("stop a daemon that runs as administrator", systemProgram("taskkill.exe"), "/F", "/PID", fmt.Sprint(pid)); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
 	if s, err := windows.WaitForSingleObject(h, 10_000); err != nil || s != windows.WAIT_OBJECT_0 {
 		return errors.New("still running after 10 seconds")
 	}
 	return nil
+}
+
+func terminate(pid uint32) error {
+	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil // just exited
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	return windows.TerminateProcess(h, 1)
 }
 
 // removeExe gets the running program out of its folder. Windows can't delete a

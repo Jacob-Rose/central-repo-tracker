@@ -145,6 +145,13 @@ touched. It leaves the `.repo-tracker-volume` file on removable drives, which
 your other machines use to recognise them, and the machine's entry on the
 server, which you can revoke under **Devices**.
 
+**Administrator rights:** none are needed, on any system: run the installer and
+`stray` as yourself, without sudo or an Administrator window. The exceptions are
+things an administrator made, like a Windows background task created in an
+Administrator window (older versions needed one) or a program in Program Files.
+Windows then asks for the rights for that one step; over SSH or in a script,
+where nobody can answer, the command stops and says what to do.
+
 **Several workspaces, deleted folders:** every clone and worktree is
 tracked on its own, even many of the same repo on one machine. Deleting one
 (or `git worktree remove`) reports just that one as deleted. A tracked folder

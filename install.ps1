@@ -7,6 +7,32 @@ if (-not $env:STRAY_INSTALL_DIR) { $env:STRAY_INSTALL_DIR = $env:RT_INSTALL_DIR 
 if (-not $env:STRAY_UPDATE_REPO) { $env:STRAY_UPDATE_REPO = $env:RT_UPDATE_REPO }
 $repo = if ($env:STRAY_UPDATE_REPO) { $env:STRAY_UPDATE_REPO } else { 'Jacob-Rose/stray' }
 $dir = if ($env:STRAY_INSTALL_DIR) { $env:STRAY_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rt' }
+# Nothing here needs an administrator, unless $dir is somewhere like Program
+# Files. Find that out before downloading or changing anything.
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+$admin = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+try {
+  [IO.Directory]::CreateDirectory($dir) | Out-Null
+  $probe = Join-Path $dir ('.rt-update-' + [guid]::NewGuid())
+  [IO.File]::WriteAllText($probe, '')
+  [IO.File]::Delete($probe)
+} catch {
+  $why = $_.Exception.GetBaseException()
+  if ($why -is [UnauthorizedAccessException] -and -not $admin) {
+    throw "Installing to $dir needs administrator rights. Open PowerShell with 'Run as administrator' and run this again, or set STRAY_INSTALL_DIR to a folder of your own. Nothing was changed."
+  }
+  throw "Can't write to ${dir}: $($why.Message) Nothing was changed."
+}
+if ($admin) {
+  # A standard user's "Run as administrator" is another account, with its own
+  # LOCALAPPDATA, PATH and scheduled tasks.
+  $session = (Get-Process -Id $PID).SessionId
+  $desktop = Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $session -and $_.UserName } | Select-Object -First 1
+  if ($desktop -and $desktop.UserName -ne $me.Name) {
+    Write-Warning "This window runs as $($me.Name), but $($desktop.UserName) is logged in. Stray is installed per user, so this installs it for $($me.Name). To install it for $($desktop.UserName), use a normal PowerShell window."
+  }
+}
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $asset = "rt_windows_$arch.zip"
 $base = if ($env:STRAY_DOWNLOAD_BASE) { $env:STRAY_DOWNLOAD_BASE } else { "https://github.com/$repo/releases/latest/download" }
@@ -20,12 +46,15 @@ try {
   $got = (Get-FileHash -Algorithm SHA256 "$tmp\$asset").Hash.ToLower()
   if (-not $want -or $want -ne $got) { throw "checksum mismatch for $asset; not installing" }
   Expand-Archive -Path "$tmp\$asset" -DestinationPath "$tmp\x" -Force
-  New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $old = Join-Path $dir 'rt.exe'
   $exe = Join-Path $dir 'stray.exe'
   if (Test-Path $old) { $exe = $old }
   if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }   # a running program can be renamed, not overwritten
-  Copy-Item "$tmp\x\rt.exe" $exe
+  try { Copy-Item "$tmp\x\rt.exe" $exe }
+  catch {
+    if (Test-Path "$exe.old") { Move-Item -Force "$exe.old" $exe }   # keep what worked
+    throw
+  }
   if ($exe -eq $old) {
     # Moves the background task and git hooks over, then deletes rt.exe.
     & $old finish-rename

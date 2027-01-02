@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -124,7 +125,14 @@ func assetName() string {
 // Apply downloads release tag, verifies it, and replaces the binary at exe.
 func Apply(ctx context.Context, tag, exe string) error {
 	dir := filepath.Dir(exe)
-	if err := writable(dir); err != nil {
+	if err := Writable(dir); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			how := "with sudo"
+			if runtime.GOOS == "windows" {
+				how = `in a terminal opened with "Run as administrator"`
+			}
+			return fmt.Errorf("can't replace %s: this user may not change files in %s; run stray update %s, or if a package manager installed Stray, update it there", exe, dir, how)
+		}
 		return fmt.Errorf("can't replace %s (%v); if a package manager installed Stray, update it there", exe, err)
 	}
 	base := BaseURL + "/" + repo() + "/releases/download/" + tag + "/"
@@ -213,7 +221,8 @@ func extract(archive []byte, name string) ([]byte, error) {
 	}
 }
 
-func writable(dir string) error {
+// Writable reports whether this user may change files in dir.
+func Writable(dir string) error {
 	f, err := os.CreateTemp(dir, ".rt-update-*")
 	if err != nil {
 		return err

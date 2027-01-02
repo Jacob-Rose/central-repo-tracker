@@ -54,7 +54,7 @@ func main() {
 	defer stop()
 
 	// Here, so that an agent updated from a version without it gets it too.
-	if args[0] != "hook" && args[0] != "uninstall" {
+	if args[0] != "hook" && args[0] != "uninstall" && args[0] != removeProgramCmd {
 		if exe, err := update.Executable(); err == nil {
 			update.AddCommand(exe)
 		}
@@ -70,6 +70,8 @@ func main() {
 		err = cmdUpdate(ctx, args[1:])
 	case "uninstall":
 		err = cmdUninstall(ctx, args[1:]) // opens (and deletes) the store itself
+	case removeProgramCmd: // uninstall runs this as administrator on Windows
+		err = removeProgramHere()
 	case "finish-rename": // for the installers; `stray update` does it too
 		_, err = finishRename(ctx)
 	case "hook":
