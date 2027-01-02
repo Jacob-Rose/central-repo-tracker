@@ -58,7 +58,7 @@ release:
 	git push --atomic origin HEAD:refs/heads/stable refs/tags/$(V) || { git tag -d $(V); exit 1; }
 
 # List agent worktrees once their work is on main, or remove them if this clone
-# has `git config repo-tracker.pruneWorktrees true`: installs hooks that
+# has `git config stray.pruneWorktrees true`: installs hooks that
 # run scripts/prune-merged-worktrees.sh whenever main moves (post-commit,
 # post-merge: commit, cherry-pick, merge, pull, when the checkout is on main)
 # and whenever a worktree is created (post-checkout), which also covers

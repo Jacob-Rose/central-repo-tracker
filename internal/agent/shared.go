@@ -20,16 +20,15 @@ func sharedKeyAt(mount, path string) string {
 	if mount == "" {
 		return ""
 	}
-	var v volumeFile
-	b, err := os.ReadFile(filepath.Join(mount, volumeMarker))
-	if err != nil || json.Unmarshal(b, &v) != nil || v.UUID == "" {
+	id := readVolume(mount)
+	if id == "" {
 		return ""
 	}
 	rel, err := filepath.Rel(realPath(mount), realPath(path))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(v.UUID + "\x00" + filepath.ToSlash(rel)))
+	sum := sha256.Sum256([]byte(id + "\x00" + filepath.ToSlash(rel)))
 	return hex.EncodeToString(sum[:16])
 }
 

@@ -34,7 +34,7 @@ func ParsePrivacyLevel(s string) (PrivacyLevel, error) {
 }
 
 // Lower applies an override that may only reduce the level. A committed
-// .repo-tracker.yml uses this: it can make a repo more private, never less.
+// .stray.yml uses this: it can make a repo more private, never less.
 func (p PrivacyLevel) Lower(override PrivacyLevel) PrivacyLevel {
 	return min(p, override)
 }

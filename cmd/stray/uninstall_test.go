@@ -44,7 +44,7 @@ func uninstallSetup(t *testing.T) *uninstallEnv {
 	}
 	e := &uninstallEnv{gitConfig: filepath.Join(dir, "gitconfig")}
 	t.Setenv("GIT_CONFIG_GLOBAL", e.gitConfig)
-	put(e.gitConfig, "[user]\n\tname = me\n[hook \"repo-tracker-post-commit\"]\n\tevent = post-commit\n\tcommand = rt hook post-commit\n")
+	put(e.gitConfig, "[user]\n\tname = me\n[hook \"stray-post-commit\"]\n\tevent = post-commit\n\tcommand = stray hook post-commit\n[hook \"repo-tracker-post-merge\"]\n\tevent = post-merge\n\tcommand = rt hook post-merge\n")
 
 	e.state, e.userHome = filepath.Join(dir, "state"), dir
 	e.exe, e.log = filepath.Join(dir, "bin", "rt"), filepath.Join(dir, "logs", "rt.log")
@@ -95,7 +95,7 @@ func (e *uninstallEnv) check(t *testing.T, program, data bool) {
 		"command":    {e.exists(e.command), program},
 		".old":       {e.exists(e.exe + ".old"), program},
 		"log":        {e.exists(e.log), program},
-		"hooks":      {strings.Contains(string(cfg), "repo-tracker"), program},
+		"hooks":      {strings.Contains(string(cfg), "[hook "), program},
 		"index copy": {e.exists(filepath.Join(e.state, "index-copies")), program},
 		"signals":    {e.exists(filepath.Join(e.state, "signals")), program},
 		"database":   {e.exists(e.db()), data},

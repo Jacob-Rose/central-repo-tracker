@@ -30,7 +30,7 @@ docker login ghcr.io -u Jacob-Rose         # password: a token with read:package
 
 ## 2. Set up the NAS (once)
 
-Create `/volume1/docker/repo-tracker` and put two files from `deploy/` in it,
+Create `/volume1/docker/stray` and put two files from `deploy/` in it,
 `compose.nas.yml` and `nas-update.sh`, plus a `.env`:
 
 ```
@@ -40,10 +40,10 @@ STRAY_ADMIN_PASSWORD=<a long password>
 ```
 
 Container Manager → **Project** → **Create**, path
-`/volume1/docker/repo-tracker`, source "Use existing docker-compose.yml",
+`/volume1/docker/stray`, source "Use existing docker-compose.yml",
 and pick `compose.nas.yml`. (Or over SSH: `docker compose -f compose.nas.yml up -d`.)
 
-**Update by hand:** Container Manager → Project → repo-tracker →
+**Update by hand:** Container Manager → Project → stray →
 **Action → Build** (or Stop, then Start). Thanks to `pull_policy: always` in
 the compose file, that pulls the newest image and recreates the container.
 No SSH needed.
@@ -52,7 +52,7 @@ No SSH needed.
 Task → *User-defined script*. User `root`, every 15 minutes, command:
 
 ```sh
-sh /volume1/docker/repo-tracker/nas-update.sh
+sh /volume1/docker/stray/nas-update.sh
 ```
 
 It finds the running Stray container and updates the project it belongs
@@ -128,15 +128,15 @@ stray service install      # runs the watcher at login
 ## Data and backups
 
 Everything lives in `data/` next to the compose file
-(`/volume1/docker/repo-tracker/data`, mounted at `/data` in the container):
-`repo-tracker.db` (+ `-wal`/`-shm`), `secret.key` (encrypts forge tokens),
+(`/volume1/docker/stray/data`, mounted at `/data` in the container):
+`rtd.db` (+ `-wal`/`-shm`), `secret.key` (encrypts forge tokens),
 `admin-password` if generated, and `backups/`. So backing up the
-`repo-tracker` folder (Hyper Backup, snapshots) backs up the data.
+`stray` folder (Hyper Backup, snapshots) backs up the data.
 
 The live database can be mid-write when a backup runs, so the server also
 writes a consistent copy once a day to `data/backups/rtd-YYYY-MM-DD.db` and
 keeps the last 7. To restore, stop the project, replace
-`data/repo-tracker.db` with a backup (delete the `-wal`/`-shm` files), and
+`data/rtd.db` with a backup (delete the `-wal`/`-shm` files), and
 start it again. **Keep `secret.key` with the database**: without it, stored
 forge tokens can't be decrypted (you'd just re-enter them).
 

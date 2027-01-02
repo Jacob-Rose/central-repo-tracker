@@ -66,11 +66,12 @@ A small agent on each computer reports to a server you run, such as on a NAS.
   HMAC-hashed.
   Run `stray preview` to see exactly what would be sent.
 
-Stray used to be called repo-tracker, and its command `rt`. To finish the rename
-on a machine from then, run `stray update` once it has v0.5.2 or later: that moves
-the service and git hooks to `stray` and deletes `rt`. Nothing needs to be set up
-again. The server image, service, config folder and `.repo-tracker.yml` keep the
-old name, and environment variables from then (`RT_…`, now `STRAY_…`) still work.
+Stray used to be called repo-tracker, and its command `rt`. To move a machine from
+then, run `stray update` once it has v0.5.4 or later: that renames the program,
+service, git hooks and saved data, and nothing needs to be set up again. Until
+it's done, everything keeps working under the old names, and so do environment
+variables from then (`RT_…`, now `STRAY_…`) and a repo's `.repo-tracker.yml` (now
+`.stray.yml`).
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 [Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·
@@ -141,7 +142,7 @@ The default is to keep it, so a later install carries on where it left off
 (`--purge` deletes and `--keep-data` keeps without asking; `-y` alone keeps).
 `--dry-run` only shows what would go. The PATH entry the installer added goes
 too, unless other programs are in that folder. Your repositories are never
-touched. It leaves the `.repo-tracker-volume` file on removable drives, which
+touched. It leaves the `.stray-volume` file on removable drives, which
 your other machines use to recognise them, and the machine's entry on the
 server, which you can revoke under **Devices**.
 
@@ -162,10 +163,10 @@ drops it. Moved a folder? `stray add` it in the new place.
 **macOS folder access:** macOS blocks background jobs from Documents,
 Desktop, Downloads and iCloud Drive until you approve them, so `stray sync`
 in Terminal can work while the service sees nothing. The daemon logs
-`can't read tracked folder` (in `~/Library/Logs/repo-tracker.log`) and
+`can't read tracked folder` (in `~/Library/Logs/stray.log`) and
 `stray status` prints `no access:`. Approve the prompt, or add the `stray`
 program under System Settings → Privacy & Security → Full Disk Access, then
-`launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent`. Until then,
+`launchctl kickstart -k gui/$(id -u)/dev.stray.agent`. Until then,
 those repos keep their last state on the server; they're not reported
 deleted.
 
@@ -177,7 +178,7 @@ Before the server has told the agent (or with no forge connected), a
 submodule counts as yours when it shares its superproject's host and owner.
 Third-party submodules stay a single dirty entry in their parent.
 
-A repo can carry its own `.repo-tracker.yml` (`privacy:`, `ignore:`, `name:`);
+A repo can carry its own `.stray.yml` (`privacy:`, `ignore:`, `name:`);
 it can only lower privacy.
 
 ## Layout
@@ -231,17 +232,12 @@ $stray = "$env:LOCALAPPDATA\Programs\rt\stray.exe"
 if ($LASTEXITCODE) { throw 'build failed' }
 
 # A running program can't be overwritten.
-Stop-ScheduledTask -TaskName repo-tracker
 Get-Process stray, rt -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 1
 $old = "$env:LOCALAPPDATA\Programs\rt\rt.exe"
-if (Test-Path $old) {                     # from when it was called rt: rename it
-  Copy-Item bin\stray.exe $old -Force
-  & $old finish-rename
-} else {
-  Copy-Item bin\stray.exe $stray -Force
-  Start-ScheduledTask -TaskName repo-tracker
-}
+$exe = if (Test-Path $old) { $old } else { $stray }   # from when it was called rt
+Copy-Item bin\stray.exe $exe -Force
+& $exe service install                                # also moves old names over
 & $stray version
 ```
 
@@ -260,7 +256,7 @@ whose branch has landed on main (squash merges too), and agent branches
 a day (a deleted chat). Worktrees with uncommitted changes, locked ones, and
 ones a running process is inside of never count. Nothing is removed unless you
 run `make prune-worktrees` (`N=1` only lists), or let the hooks do it in this
-clone with `git config repo-tracker.pruneWorktrees true`. Removing a worktree
+clone with `git config stray.pruneWorktrees true`. Removing a worktree
 also deletes its local branch and its git-ignored files (a local `.env`, build
 output).
 

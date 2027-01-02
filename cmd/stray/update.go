@@ -50,21 +50,25 @@ func cmdUpdate(ctx context.Context, args []string) error {
 		fmt.Println("The background service keeps running the old version until it restarts: log out and in, or run `stray service install` without sudo.")
 		return nil
 	}
-	if restarted, hint, err := restartServiceIfRunning(); err != nil {
+	if restarted, hint, err := restartService(); err != nil {
 		fmt.Printf("Couldn't restart the background service: %v\nRestart it by hand: %s\n", err, hint)
 	} else if restarted {
 		fmt.Println("Restarted the background service.")
+	} else if hint != "" {
+		fmt.Printf("The background service isn't running. To start it: %s\n", hint)
 	}
 	return nil
 }
 
 func renameAfterUpdate(ctx context.Context) bool {
+	exe, _ := update.Executable()
+	wasRt := update.NewName(exe) != ""
 	renamed, err := finishRename(ctx)
 	if err != nil {
-		fmt.Printf("Couldn't rename the program from rt to stray: %v\nBoth commands keep working.\n", err)
+		fmt.Printf("Couldn't move everything to the name stray: %v\nRun stray update again to retry.\n", err)
 	} else if renamed {
-		fmt.Println("The program is now called stray, and rt is gone.")
-		if runtime.GOOS == "darwin" {
+		fmt.Println("The program, its service and its saved data now all go by the name stray.")
+		if runtime.GOOS == "darwin" && wasRt {
 			fmt.Println("If you gave rt Full Disk Access, macOS needs you to give it to stray too.")
 		}
 	}

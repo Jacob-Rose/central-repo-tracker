@@ -17,7 +17,7 @@ can't change anything.
 4. Hand it to the agent through a **secret prompt** (a secret input, an
    environment variable or a file), **never by pasting it in chat**.
    To reuse it, keep it outside every checkout in
-   `~/.config/repo-tracker/debug-token` (`chmod 600`), with the server's
+   `~/.config/stray/debug-token` (`chmod 600`), with the server's
    address in `debug-url` next to it. `scripts/stray-debug.sh` reads both, from
    any worktree. Each machine needs its own copy.
 5. When the work is done, press **Revoke**. It stops working on the next
@@ -129,7 +129,7 @@ before the migration aren't recorded.
 
 `scripts/stray-debug.sh` wraps the endpoints. It reads `STRAY_URL` and
 `STRAY_READ_TOKEN` from the environment, or else from `debug-url` and
-`debug-token` in `~/.config/repo-tracker/`, and passes the token to curl on stdin,
+`debug-token` in `~/.config/stray/`, and passes the token to curl on stdin,
 so it doesn't show in the process list. Output goes to `./debug/`, which
 git ignores.
 

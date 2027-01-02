@@ -4,7 +4,7 @@
 #
 #   STRAY_URL=https://repos.example.lan STRAY_READ_TOKEN=rtr_… scripts/stray-debug.sh <command>
 #
-# Unset, they are read from ~/.config/repo-tracker/debug-url and debug-token
+# Unset, they are read from ~/.config/stray/debug-url and debug-token
 # (one line each), so every checkout on a machine shares them.
 #
 # Commands:
@@ -25,7 +25,8 @@ set -eu
 cd "$(git rev-parse --show-toplevel)"
 mkdir -p debug
 
-conf=${XDG_CONFIG_HOME:-$HOME/.config}/repo-tracker
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/stray
+[ -d "$conf" ] || conf=${conf%/stray}/repo-tracker # its old name
 
 need_server() {
 	STRAY_URL=${STRAY_URL:-${RT_URL:-}} STRAY_READ_TOKEN=${STRAY_READ_TOKEN:-${RT_READ_TOKEN:-}} # the old names

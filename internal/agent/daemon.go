@@ -196,7 +196,7 @@ func AccessHint() string {
 	if runtime.GOOS == "darwin" {
 		return "macOS blocks background jobs from Documents, Desktop, Downloads and iCloud Drive: " +
 			"approve the prompt, or add the stray program under System Settings > Privacy & Security > Full Disk Access, " +
-			"then run: launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent"
+			"then run: launchctl kickstart -k gui/$(id -u)/dev.stray.agent"
 	}
 	return "check the folder's permissions for the user running Stray"
 }

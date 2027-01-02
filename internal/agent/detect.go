@@ -17,7 +17,7 @@ import (
 // Agent attribution: which coding agent (if any) is working in a checkout.
 // Signals, strongest first:
 //
-//	marker         <gitdir>/repo-tracker.json, written by `stray mark` or by the
+//	marker         <gitdir>/stray.json, written by `stray mark` or by the
 //	               git hook when it saw an agent in its environment/ancestry
 //	path-pattern   e.g. …/.claude/worktrees/<name>
 //	branch-prefix  claude/…, codex/…, cursor/…
@@ -25,7 +25,7 @@ import (
 
 // MarkerFile lives in the per-worktree git dir, so it never shows up as an
 // untracked file and disappears with the worktree.
-const MarkerFile = "repo-tracker.json"
+const MarkerFile = "stray.json"
 
 const markerTTL = 3 * 24 * 3600
 
@@ -37,7 +37,11 @@ type Marker struct {
 }
 
 func ReadMarker(gitDir string) *Marker {
-	b, err := os.ReadFile(filepath.Join(gitDir, MarkerFile))
+	file := filepath.Join(gitDir, MarkerFile)
+	b, err := os.ReadFile(file)
+	if os.IsNotExist(err) && os.Rename(filepath.Join(gitDir, oldMarkerFile), file) == nil {
+		b, err = os.ReadFile(file)
+	}
 	if err != nil {
 		return nil
 	}
@@ -57,6 +61,7 @@ func WriteMarker(gitDir string, m Marker) error {
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
+	_ = os.Remove(filepath.Join(gitDir, oldMarkerFile))
 	return os.Rename(tmp, filepath.Join(gitDir, MarkerFile))
 }
 

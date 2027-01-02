@@ -13,7 +13,7 @@ import (
 )
 
 func TestDropUserPath(t *testing.T) {
-	const key = `Software\repo-tracker-test`
+	const key = `Software\stray-test`
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, key, registry.ALL_ACCESS)
 	if err != nil {
 		t.Fatal(err)

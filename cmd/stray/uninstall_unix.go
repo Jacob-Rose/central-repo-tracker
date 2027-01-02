@@ -14,7 +14,10 @@ func stopOthers(string) error { return nil }
 
 func removeExe(exe string) error { return removeFile(exe) }
 
-const pathComment = "# rt (repo-tracker)"
+const (
+	pathComment    = "# stray"
+	oldPathComment = "# rt (repo-tracker)"
+)
 
 // cleanPath takes out the lines install.sh added to a shell startup file to
 // put dir on PATH, and names the files it changed.
@@ -46,7 +49,7 @@ func dropPathLines(rc, userHome, dir string) (string, bool) {
 	var out []string
 	changed := false
 	for i := 0; i < len(lines); i++ {
-		if lines[i] == pathComment && i+1 < len(lines) && sameDir(pathLineDir(lines[i+1], userHome), dir) {
+		if (lines[i] == pathComment || lines[i] == oldPathComment) && i+1 < len(lines) && sameDir(pathLineDir(lines[i+1], userHome), dir) {
 			if n := len(out); n > 0 && out[n-1] == "" {
 				out = out[:n-1]
 			}

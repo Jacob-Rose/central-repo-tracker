@@ -102,7 +102,7 @@ on the server:
   respects depth limits.
 - **Removable drives matter here**: your repos live on `BRIDGE`. When a root disappears,
   mark its checkouts **"volume offline"**, not deleted. Better still, write a volume
-  marker file (`.repo-tracker-volume` holding a UUID) at the drive root. Then if the same
+  marker file (`.stray-volume` holding a UUID) at the drive root. Then if the same
   drive is plugged into a *different* computer, it shows up as the same checkouts on a
   roaming volume instead of duplicates.
 
@@ -181,7 +181,7 @@ These are best-effort heuristics, all configurable in a detectors file:
 3. **Commit trailers** on the worktree's unpushed commits, e.g.
    `Co-Authored-By: Claude …`.
 4. **An optional explicit marker**: a tiny hook (a Claude Code hook, git
-   `post-checkout`, or `stray mark`) writes `.git/worktrees/<name>/repo-tracker.json`
+   `post-checkout`, or `stray mark`) writes `.git/worktrees/<name>/stray.json`
    with `{tool, session_id}`. This is the most reliable source and costs nothing when
    it's absent.
 
@@ -230,11 +230,11 @@ same pipeline.
 ### The "Actions" idea
 You asked about subscribing a single project through Git Actions. That's worth doing,
 but as an **opt-in extra**, not the main mechanism:
-- Publish a small reusable action, `repo-tracker/report@v1`. Gitea Actions runs
+- Publish a small reusable action, `stray/report@v1`. Gitea Actions runs
   GitHub-style actions as well, so one action covers both forges. On push or on a
   schedule it POSTs repo metadata plus **CI status** to the server using a per-repo
   ingest token.
-- A committed `.repo-tracker.yml` in a repo can set per-project preferences: display
+- A committed `.stray.yml` in a repo can set per-project preferences: display
   name, tags, "alert me if dirty longer than X days," and the privacy level. The agent
   reads it locally and the server reads it through the API.
 - Why it isn't the primary mechanism: the GitHub App and the Gitea system webhook already
@@ -256,7 +256,7 @@ your machines.
 | `stats` | + per-file diffstat (+/− lines) | opt-in |
 | `content` | diffs, end-to-end encrypted | maybe much later, probably never |
 
-- Configure it per root and per repo, and override it from `.repo-tracker.yml`. A
+- Configure it per root and per repo, and override it from `.stray.yml`. A
   committed file can **lower** the level but never raise it.
 - Path hygiene: send repo paths relative to the root, with the home directory
   replaced by `~`. Optionally hash paths so only an alias is stored.
@@ -328,8 +328,8 @@ hooks, forge-side tagging of agent branches and PRs, Agent work view, the abando
 missing / safe-to-clean / sprawl rules.
 
 **Phase 5: Subscriptions and CI** ✅ done
-`repo-tracker/report` action (works on both GitHub and Gitea Actions),
-`.repo-tracker.yml`, CI status in the UI.
+`stray/report` action (works on both GitHub and Gitea Actions),
+`.stray.yml`, CI status in the UI.
 
 **Phase 6: Polish** partly done: `stray service` (systemd/launchd/Task Scheduler), Synology guide,
 release workflow (multi-arch image + goreleaser). Still open:

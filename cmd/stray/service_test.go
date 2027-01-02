@@ -8,7 +8,7 @@ import (
 )
 
 func TestServiceTemplates(t *testing.T) {
-	d := svcData{Exe: "/usr/bin/rt", Log: "/tmp/rt.log", Env: []string{"STRAY_HOME=/x"}, EnvKV: []struct{ K, V string }{{"STRAY_HOME", "/x"}}}
+	d := svcData{Exe: "/usr/bin/rt", Label: service.label, Log: "/tmp/rt.log", Env: []string{"STRAY_HOME=/x"}, EnvKV: []struct{ K, V string }{{"STRAY_HOME", "/x"}}}
 	dir := t.TempDir()
 	unit := filepath.Join(dir, "a", "rt.service")
 	if err := writeTemplate(unit, systemdUnit, d); err != nil {

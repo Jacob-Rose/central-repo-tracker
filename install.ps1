@@ -59,12 +59,11 @@ try {
     if (Test-Path "$exe.old") { Move-Item -Force "$exe.old" $exe }   # keep what worked
     throw
   }
-  if ($exe -eq $old) {
-    # Moves the background task and git hooks over, then deletes rt.exe.
-    & $old finish-rename
-    if ($LASTEXITCODE -eq 0) { $exe = Join-Path $dir 'stray.exe' }
-    else { Write-Host 'The program is still called rt.exe; both commands work.' }
-  }
+  # Moves an install from before the name stray over: program, background task,
+  # git hooks and saved data. Otherwise it does nothing.
+  & $exe finish-rename
+  if ($LASTEXITCODE -eq 0) { $exe = Join-Path $dir 'stray.exe' }
+  else { Write-Host 'Some of it still has its old name; stray update tries again.' }
   & $exe version
   # Offer (never force) to add $dir to the user PATH. Only typing `stray` in a
   # terminal needs it: the background task and git hooks use its full path.

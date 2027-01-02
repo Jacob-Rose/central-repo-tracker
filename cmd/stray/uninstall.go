@@ -55,7 +55,7 @@ func cmdUninstall(ctx context.Context, args []string) error {
 		return err
 	}
 	u := uninstaller{
-		exe: exe, state: state, userHome: userHome, log: serviceLog(userHome),
+		exe: exe, state: state, userHome: userHome, log: installedService(userHome).log(userHome),
 		stopService: func() error {
 			if err := uninstallService(); err != nil {
 				return err

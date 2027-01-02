@@ -11,8 +11,8 @@ import (
 func TestSlugify(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"repo-tracker":            "repo-tracker",
-		"Repo Tracker":            "repo-tracker",
+		"side-project":            "side-project",
+		"Side Project":            "side-project",
 		"  My  Project!! v2 ":     "my-project-v2",
 		"central_repo.tracker":    "central_repo.tracker",
 		"..":                      "repo",

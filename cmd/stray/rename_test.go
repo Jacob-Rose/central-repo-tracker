@@ -26,6 +26,7 @@ func renameSetup(t *testing.T) (r renamer, to string) {
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
 	r.moveService = func(string, string) error { return nil }
 	r.removeExe = os.Remove
+	r.pending = func() bool { return false }
 	return r, to
 }
 
@@ -33,8 +34,8 @@ func TestRename(t *testing.T) {
 	r, to := renameSetup(t)
 	ctx := context.Background()
 	update.AddCommand(r.exe)
-	if err := installHooks(ctx, r.exe); err != nil {
-		t.Fatal(err)
+	if out, err := exec.Command("git", "config", "--global", "hook."+oldHookPrefix+"post-commit.command", "rt").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 	moved := ""
 	r.moveService = func(from, to string) error {
@@ -88,30 +89,64 @@ func TestRenameKeepsRtWhenItFails(t *testing.T) {
 	}
 }
 
-func TestRepoint(t *testing.T) {
-	dir := t.TempDir()
-	d := svcData{Exe: "/h/bin/rt", Log: "/h/rt.log", Env: []string{"RT_HOME=/h/bin/rt"}, EnvKV: []struct{ K, V string }{{"RT_HOME", "/x"}}}
-	unit, plist := filepath.Join(dir, "u"), filepath.Join(dir, "p")
-	if err := errors.Join(writeTemplate(unit, systemdUnit, d), writeTemplate(plist, launchdPlist, d)); err != nil {
+// The program has its new name already, the rest doesn't.
+func TestRenameTheRest(t *testing.T) {
+	r, to := renameSetup(t)
+	ctx := context.Background()
+	r.exe = to
+	oldHook := "hook." + oldHookPrefix + "post-commit"
+	for _, kv := range [][2]string{{oldHook + ".event", "post-commit"}, {oldHook + ".command", "x"}} {
+		if out, err := exec.Command("git", "config", "--global", kv[0], kv[1]).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	r.pending = func() bool { return hooksInstalled(ctx, oldHookPrefix) }
+	calls := 0
+	r.moveService = func(from, got string) error {
+		if calls++; from != to || got != to {
+			t.Errorf("moved %s to %s", from, got)
+		}
+		return nil
+	}
+	for _, want := range []bool{true, false} { // the second time there's nothing to do
+		if ok, err := r.run(ctx); ok != want || err != nil {
+			t.Fatal(ok, err)
+		}
+	}
+	if calls != 1 || hooksInstalled(ctx, oldHookPrefix) || !hooksInstalled(ctx, hookPrefix) {
+		t.Errorf("%d moves; old hooks: %v, new hooks: %v", calls, hooksInstalled(ctx, oldHookPrefix), hooksInstalled(ctx, hookPrefix))
+	}
+}
+
+func TestRenamedService(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("has no service file")
+	}
+	home := t.TempDir()
+	// The home folder's own name must survive.
+	exe := "/src/repo-tracker/bin/rt"
+	d := svcData{Exe: exe, Label: oldService.label, Log: oldService.log(home),
+		Env: []string{"RT_HOME=" + exe}, EnvKV: []struct{ K, V string }{{"RT_HOME", "/src/repo-tracker"}}}
+	file, tmpl := oldService.systemdUnitPath(home), systemdUnit
+	want := []string{"ExecStart=/new/stray daemon\n", "RT_HOME=" + exe + "\n"}
+	if runtime.GOOS == "darwin" {
+		file, tmpl = oldService.launchdPlistPath(home), launchdPlist
+		want = []string{"<string>/new/stray</string><string>daemon</string>", "<string>" + service.label + "</string>",
+			"<string>" + service.log(home) + "</string>", "<string>/src/repo-tracker</string>"}
+	}
+	if err := writeTemplate(file, tmpl, d); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second time there's nothing to do
-		if err := repoint(unit, "ExecStart=", "/h/bin/rt", "/h/bin/stray", " daemon"); err != nil {
-			t.Fatal(err)
-		}
-		if err := repoint(plist, "<string>", "/h/bin/rt", "/h/bin/stray", "</string>"); err != nil {
-			t.Fatal(err)
-		}
+	s, err := renamedService(home, exe, "/new/stray")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for f, want := range map[string]string{unit: "ExecStart=/h/bin/stray daemon", plist: "<string>/h/bin/stray</string><string>daemon</string>"} {
-		if b, _ := os.ReadFile(f); !strings.Contains(string(b), want) {
-			t.Errorf("no %q in:\n%s", want, b)
+	for _, w := range want {
+		if !strings.Contains(s, w) {
+			t.Errorf("no %q in:\n%s", w, s)
 		}
 	}
-	if b, _ := os.ReadFile(unit); !strings.Contains(string(b), "RT_HOME=/h/bin/rt\n") {
-		t.Errorf("changed the environment:\n%s", b)
-	}
-	if err := repoint(unit, "ExecStart=", "/other/rt", "/other/stray", " daemon"); err == nil {
+	if _, err := renamedService(home, "/other/rt", "/new/stray"); err == nil {
 		t.Error("accepted a service that runs something else")
 	}
 }

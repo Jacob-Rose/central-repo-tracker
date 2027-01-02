@@ -58,12 +58,12 @@ func schtasks(args ...string) error {
 
 // taskExists also finds a task this user isn't allowed to see, which
 // schtasks /Query can't tell from one that isn't there.
-func taskExists() bool {
-	if schtasks("/Query", "/TN", serviceName) == nil {
+func taskExists(name string) bool {
+	if schtasks("/Query", "/TN", name) == nil {
 		return true
 	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
-		`SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\`+serviceName, registry.QUERY_VALUE)
+		`SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\`+name, registry.QUERY_VALUE)
 	if err == nil {
 		k.Close()
 	}
@@ -71,7 +71,7 @@ func taskExists() bool {
 }
 
 // createTask makes or replaces the logon task.
-func createTask(exe, log string) error {
+func createTask(name, exe, log string) error {
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err
@@ -85,12 +85,12 @@ func createTask(exe, log string) error {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	create := func() error { return schtasks("/Create", "/F", "/TN", serviceName, "/XML", f.Name()) }
+	create := func() error { return schtasks("/Create", "/F", "/TN", name, "/XML", f.Name()) }
 	err = create()
-	if errors.Is(err, fs.ErrPermission) && taskExists() {
+	if errors.Is(err, fs.ErrPermission) && taskExists(name) {
 		// Made by an administrator. Only removing it needs their rights, and
 		// the new one is this user's own.
-		if err := deleteTask(); err != nil {
+		if err := deleteTask(name); err != nil {
 			return err
 		}
 		err = create()
@@ -140,23 +140,23 @@ func taskXML(sid, exe, log string) []byte {
 
 // startTask starts the task now. One this user may not start is replaced by
 // one they may.
-func startTask(exe, log string) error {
-	err := schtasks("/Run", "/TN", serviceName)
+func startTask(name, exe, log string) error {
+	err := schtasks("/Run", "/TN", name)
 	if errors.Is(err, fs.ErrPermission) {
-		if err := createTask(exe, log); err != nil {
+		if err := createTask(name, exe, log); err != nil {
 			return err
 		}
-		err = schtasks("/Run", "/TN", serviceName)
+		err = schtasks("/Run", "/TN", name)
 	}
 	return err
 }
 
-func deleteTask() error {
-	args := []string{"/Delete", "/F", "/TN", serviceName}
+func deleteTask(name string) error {
+	args := []string{"/Delete", "/F", "/TN", name}
 	err := schtasks(args...)
 	if errors.Is(err, fs.ErrPermission) {
 		err = elevate("remove the background task an administrator created", systemProgram("schtasks.exe"), args...)
-		if err == nil && taskExists() {
+		if err == nil && taskExists(name) {
 			err = errors.New("the background task is still there")
 		}
 	}

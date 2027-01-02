@@ -20,14 +20,14 @@
 #   -n: only list them; -f: remove them (`make prune-worktrees`).
 #   Neither, as the git hooks from `make hooks` run it: only list them, unless
 #   this clone opted in with
-#     git config repo-tracker.pruneWorktrees true
+#     git config stray.pruneWorktrees true
 # Removing a worktree deletes its git-ignored files and its local branch too.
 set -u
 
 dry=1
 case "${1:-}" in
 -f) dry=0 ;;
-"") [ "$(git config --type=bool --get repo-tracker.pruneWorktrees 2>/dev/null)" = true ] && dry=0 ;;
+"") [ "$(git config --type=bool --get stray.pruneWorktrees 2>/dev/null)" = true ] && dry=0 ;;
 esac
 base=main
 stale_min=$(( ${STALE_HOURS:-24} * 60 ))

@@ -34,9 +34,9 @@ func removeProgram(exe string, files []string) error {
 
 var errWindowsOnly = errors.New("only on Windows")
 
-func schtasks(...string) error     { return errWindowsOnly }
-func taskExists() bool             { return false }
-func createTask(_, _ string) error { return errWindowsOnly }
-func startTask(_, _ string) error  { return errWindowsOnly }
-func deleteTask() error            { return errWindowsOnly }
-func removeProgramHere() error     { return errWindowsOnly }
+func schtasks(...string) error        { return errWindowsOnly }
+func taskExists(string) bool          { return false }
+func createTask(_, _, _ string) error { return errWindowsOnly }
+func startTask(_, _, _ string) error  { return errWindowsOnly }
+func deleteTask(string) error         { return errWindowsOnly }
+func removeProgramHere() error        { return errWindowsOnly }
