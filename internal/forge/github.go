@@ -34,9 +34,10 @@ type ghRepo struct {
 	OpenIssues    int    `json:"open_issues_count"`
 }
 
-// ListRepos returns repos the user owns or can access through orgs.
+// ListRepos returns repos the user owns, can access through orgs, or was
+// added to as a collaborator (the only way into another person's repo).
 func (g *GitHub) ListRepos(ctx context.Context) ([]Repo, error) {
-	next := "/user/repos?per_page=100&affiliation=owner,organization_member&sort=pushed"
+	next := "/user/repos?per_page=100&affiliation=owner,organization_member,collaborator&sort=pushed"
 	var out []Repo
 	for next != "" {
 		var page []ghRepo

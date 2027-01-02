@@ -110,7 +110,8 @@ Tailscale for anything beyond your own LAN.
    [multi-user.md](multi-user.md#first-start-and-being-locked-out).
    To add people: **Users**.
 2. **Forges** → add GitHub and/or Gitea tokens (read-only scopes;
-   a fine-grained GitHub token needs *Metadata*, *Contents*, *Pull requests* and *Issues*;
+   a fine-grained GitHub token needs *Metadata*, *Contents*, *Pull requests* and *Issues*,
+   and can't read other people's repos you collaborate on: those need a classic one with `repo`;
    a Gitea one *repository*, *issue*, *user* and *organization*).
 3. **Devices** → *New enrollment code*, then on each machine:
 

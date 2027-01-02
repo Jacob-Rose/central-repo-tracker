@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -59,9 +60,17 @@ func newFakeForge(t *testing.T) *fakeForge {
 			return
 		}
 		w.Header().Set("Link", fmt.Sprintf(`<%s/api/v3/user/repos?page=2>; rel="next"`, f.ts.URL))
-		j(w, []map[string]any{{"full_name": "me/proj", "html_url": "https://github.example/me/proj",
+		repos := []map[string]any{{"full_name": "me/proj", "html_url": "https://github.example/me/proj",
 			"ssh_url": "git@github.example:me/proj.git", "default_branch": "main",
-			"pushed_at": time.Now().UTC().Format(time.RFC3339), "private": true}})
+			"pushed_at": time.Now().UTC().Format(time.RFC3339), "private": true}}
+		// Another person's repos are listed only when asked for.
+		if slices.Contains(strings.Split(r.URL.Query().Get("affiliation"), ","), "collaborator") {
+			for _, n := range []string{"shared", "elsewhere"} {
+				repos = append(repos, map[string]any{"full_name": "Friend/" + n, "html_url": "https://github.example/Friend/" + n,
+					"default_branch": "main", "pushed_at": "2026-12-01T00:00:00Z", "private": true})
+			}
+		}
+		j(w, repos)
 	})
 	mux.HandleFunc("/api/v3/repos/me/proj/branches", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(w, r, "Bearer gh-token") {
@@ -72,6 +81,9 @@ func newFakeForge(t *testing.T) *fakeForge {
 			out = append(out, map[string]any{"name": n, "commit": map[string]string{"sha": sha}})
 		}
 		j(w, out)
+	})
+	mux.HandleFunc("/api/v3/repos/Friend/shared/branches", func(w http.ResponseWriter, r *http.Request) {
+		j(w, []map[string]any{{"name": "main", "commit": map[string]string{"sha": f.branches["main"]}}})
 	})
 	mux.HandleFunc("/api/v3/repos/me/forge-only/branches", func(w http.ResponseWriter, r *http.Request) { j(w, []any{}) })
 	mux.HandleFunc("/api/v3/repos/me/proj/compare/", func(w http.ResponseWriter, r *http.Request) {
@@ -317,6 +329,38 @@ func TestCompareWithEveryForge(t *testing.T) {
 			}
 			t.Fatalf("want origin then home, both compared")
 		}
+	}
+}
+
+// Another person's repo the user collaborates on is linked to its checkout.
+// One that isn't checked out stays out until the user opts its owner in.
+func TestForgeCollaboratorRepo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ff := newFakeForge(t)
+	ctx := context.Background()
+	d := h.device("laptop", proto.PrivacyMeta)
+	clone, _ := fixtures.WithUpstream(t, d.root, "shared")
+	ff.branches["main"] = fixtures.Git(t, clone, "rev-parse", "HEAD")
+	fixtures.Git(t, clone, "remote", "set-url", "origin", "git@github.example:Friend/shared.git")
+	d.sync(t)
+
+	gh := h.addForge(t, "github", ff.ts.URL, "gh-token")
+	h.srv.syncAccountLogged(ctx, gh)
+	var lastErr string
+	h.srv.DB.QueryRow(`SELECT last_error FROM forge_accounts WHERE id = ?`, gh).Scan(&lastErr)
+	if lastErr != "" {
+		t.Fatalf("sync error: %s", lastErr)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM forge_repos WHERE full_name = 'Friend/shared'
+		AND repo_id = (SELECT repo_id FROM checkouts WHERE name = 'shared')`); n != 1 {
+		t.Error("collaborator repo not linked to its checkout")
+	}
+	if n := h.count(`SELECT COUNT(*) FROM forge_repos WHERE full_name = 'Friend/elsewhere'`); n != 0 {
+		t.Error("collaborator repo nobody checked out is tracked without opting in")
+	}
+	if n := h.count(`SELECT repos FROM forge_account_owners WHERE owner = 'friend'`); n != 2 {
+		t.Errorf("owner to opt in lists %d repos, want 2", n)
 	}
 }
 

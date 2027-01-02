@@ -23,7 +23,7 @@
       <div class="small muted">{{with .Aliases}}also: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Host}}{{if and ($.User.Can "forges") (eq $a.Source "user")}} <form class="inline" method="post" action="/forges/{{$acc.ID}}/aliases/delete"><input type="hidden" name="host" value="{{$a.Host}}"><button class="link small" title="Remove this alias">×</button></form>{{end}}{{end}}{{end}}</div>
       {{if $edit}}{{with .Owners}}<details class="owners small"><summary>Also track repos of other owners</summary>
         <form method="post" action="/forges/{{$acc.ID}}/owners">
-          <p class="muted">Your own repos are always tracked, and so is any repo a device has checked out. Repos owned by orgs you only belong to are left out unless you pick them here.</p>
+          <p class="muted">Your own repos are always tracked, and so is any repo a device has checked out. Repos of orgs you only belong to, or of people who added you as a collaborator, are left out unless you pick them here.</p>
           <div class="owner-list">
           {{range .}}<label class="check"><input type="checkbox" name="owner" value="{{.Name}}"{{if .Include}} checked{{end}}><span class="name">{{.Name}}</span><span class="muted n">{{.Repos}} repo{{if ne .Repos 1}}s{{end}}</span></label>{{end}}
           </div>
@@ -55,7 +55,7 @@
   <input type="hidden" name="kind" value="github">
   <label>Personal access token
     <input name="token" type="password" required autocomplete="off">
-    <span class="small muted">Fine-grained token with read-only <em>Metadata</em>, <em>Contents</em>, <em>Pull requests</em> and <em>Issues</em> on all repositories (or a classic token with <code>repo</code>). Stored encrypted.</span>
+    <span class="small muted">Fine-grained token with read-only <em>Metadata</em>, <em>Contents</em>, <em>Pull requests</em> and <em>Issues</em> on all repositories (or a classic token with <code>repo</code>, which other people's repos you collaborate on need: fine-grained tokens can't read those). Stored encrypted.</span>
   </label>
   <label>GitHub Enterprise URL (optional)
     <input name="base_url" type="url" placeholder="https://github.com">
