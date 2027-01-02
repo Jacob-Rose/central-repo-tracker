@@ -34,19 +34,23 @@ sleep 5
 running "$rt" || fail "the daemon never started"
 
 echo "== the installer over it"
-asset="rt_$(go env GOOS)_$(go env GOARCH)"
-"$py" - "$rt" "$dir/release" "$asset" <<'PY'
+release() { # release <program> <name>: serve it under the name a release gives it
+  rm -f "$dir"/release/*
+  "$py" - "$1" "$dir/release" "$2" "_$(go env GOOS)_$(go env GOARCH)" <<'PY'
 import hashlib, os, sys, tarfile, zipfile
-rt, out, asset = sys.argv[1:]
-if rt.endswith(".exe"):
+exe, out, name, asset = sys.argv[1:]
+asset = name + asset
+if exe.endswith(".exe"):
     asset += ".zip"
-    with zipfile.ZipFile(os.path.join(out, asset), "w") as z: z.write(rt, "rt.exe")
+    with zipfile.ZipFile(os.path.join(out, asset), "w") as z: z.write(exe, name + ".exe")
 else:
     asset += ".tar.gz"
-    with tarfile.open(os.path.join(out, asset), "w:gz") as t: t.add(rt, "rt")
+    with tarfile.open(os.path.join(out, asset), "w:gz") as t: t.add(exe, name)
 with open(os.path.join(out, asset), "rb") as f: sum = hashlib.sha256(f.read()).hexdigest()
 with open(os.path.join(out, "checksums.txt"), "w", newline="\n") as f: f.write(f"{sum}  {asset}\n")
 PY
+}
+release "$rt" rt
 "$py" -m http.server 8765 --bind 127.0.0.1 --directory "$dir/release" >/dev/null 2>&1 &
 web=$!
 trap 'kill $web 2>/dev/null || true' EXIT
@@ -68,7 +72,8 @@ running "$stray" || fail "the daemon didn't come back as stray"
 ! running "$rt" || fail "a daemon still runs rt"
 "$stray" service status
 
-echo "== the installer again"
+echo "== the installer again, from a release that says stray"
+release "$stray" stray
 install
 sleep 2
 "$stray" version | grep "^stray " || fail "reinstall broke it"

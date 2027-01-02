@@ -1,8 +1,8 @@
 // Package update replaces the program with the latest GitHub release.
 //
 // Releases are built by goreleaser (.goreleaser.yaml) with stable asset names
-// (rt_<os>_<arch>.tar.gz / .zip) and a checksums.txt; every download is
-// verified against that file before anything is replaced.
+// (rt_<os>_<arch>.tar.gz / .zip, later stray_…) and a checksums.txt; every
+// download is verified against that file before anything is replaced.
 package update
 
 import (
@@ -114,12 +114,34 @@ func parse(v string) ([3]int, bool) {
 	return out, true
 }
 
-func assetName() string {
+// programs are the names a release may give the program, best first. Releases
+// still say rt, for agents that only look for that; once every agent accepts
+// both, they can change to stray.
+var programs = []string{"stray", "rt"}
+
+func assetName(program string) string {
 	ext := ".tar.gz"
 	if runtime.GOOS == "windows" {
 		ext = ".zip"
 	}
-	return fmt.Sprintf("rt_%s_%s%s", runtime.GOOS, runtime.GOARCH, ext)
+	return fmt.Sprintf("%s_%s_%s%s", program, runtime.GOOS, runtime.GOARCH, ext)
+}
+
+// pick finds the download for this system in a release's checksums.txt.
+func pick(sums []byte) (program, name, sum string) {
+	listed := map[string]string{}
+	sc := bufio.NewScanner(bytes.NewReader(sums))
+	for sc.Scan() {
+		if f := strings.Fields(sc.Text()); len(f) == 2 {
+			listed[f[1]] = f[0]
+		}
+	}
+	for _, p := range programs {
+		if s := listed[assetName(p)]; s != "" {
+			return p, assetName(p), s
+		}
+	}
+	return "", "", ""
 }
 
 // Apply downloads release tag, verifies it, and replaces the binary at exe.
@@ -140,15 +162,7 @@ func Apply(ctx context.Context, tag, exe string) error {
 	if err != nil {
 		return fmt.Errorf("checksums: %w", err)
 	}
-	name := assetName()
-	want := ""
-	sc := bufio.NewScanner(bytes.NewReader(sums))
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) == 2 && f[1] == name {
-			want = f[0]
-		}
-	}
+	program, name, want := pick(sums)
 	if want == "" {
 		return fmt.Errorf("release %s has no build for %s/%s", tag, runtime.GOOS, runtime.GOARCH)
 	}
@@ -160,7 +174,7 @@ func Apply(ctx context.Context, tag, exe string) error {
 	if hex.EncodeToString(sum[:]) != want {
 		return fmt.Errorf("checksum mismatch for %s: refusing to install", name)
 	}
-	bin, err := extract(archive, name)
+	bin, err := extract(archive, name, program)
 	if err != nil {
 		return err
 	}
@@ -181,12 +195,11 @@ func get(ctx context.Context, url string, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
 }
 
-func extract(archive []byte, name string) ([]byte, error) {
-	// The file in a release keeps its old name: agents from before the program
-	// was called stray look for it.
-	want := "rt"
+// extract returns the program from the archive called name.
+func extract(archive []byte, name, program string) ([]byte, error) {
+	want := program
 	if runtime.GOOS == "windows" {
-		want = "rt.exe"
+		want += ".exe"
 	}
 	if strings.HasSuffix(name, ".zip") {
 		zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
