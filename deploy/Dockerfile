@@ -1,4 +1,4 @@
-# Build from the repo root:  docker build -f deploy/Dockerfile -t repo-tracker .
+# Build from the repo root:  docker build -f deploy/Dockerfile -t stray .
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./

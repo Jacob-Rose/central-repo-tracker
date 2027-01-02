@@ -10,7 +10,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: repo-tracker:latest
+    image: stray:latest
     restart: unless-stopped
     # Data lives in ./data next to this file, so backing up this folder
     # (Hyper Backup, snapshots) backs up everything. Root inside the
