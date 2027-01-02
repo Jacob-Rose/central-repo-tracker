@@ -13,24 +13,28 @@ case "$os" in linux|darwin) ;; *) echo "unsupported OS: $os (on Windows use inst
 arch=$(uname -m)
 case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported CPU: $arch" >&2; exit 1 ;; esac
 
-asset="rt_${os}_${arch}.tar.gz"
 base="${STRAY_DOWNLOAD_BASE:-https://github.com/$REPO/releases/latest/download}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
+for prog in stray rt; do # releases have called the program either
+  asset="${prog}_${os}_${arch}.tar.gz"
+  want=$(awk -v f="$asset" '$2 == f {print $1}' "$tmp/checksums.txt")
+  [ -z "$want" ] || break
+done
+[ -n "$want" ] || { echo "the release has no build for $os/$arch" >&2; exit 1; }
 echo "Downloading ${asset}..."
 curl -fsSL -o "$tmp/$asset" "$base/$asset"
-curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
 
-want=$(awk -v f="$asset" '$2 == f {print $1}' "$tmp/checksums.txt")
 if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/$asset" | awk '{print $1}')
 else got=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}'); fi
-if [ -z "$want" ] || [ "$want" != "$got" ]; then
+if [ "$want" != "$got" ]; then
   echo "checksum mismatch for $asset; not installing" >&2
   exit 1
 fi
 
-tar -xzf "$tmp/$asset" -C "$tmp" rt
+tar -xzf "$tmp/$asset" -C "$tmp" $prog
 mkdir -p "$DIR"
 cmd=stray
 [ ! -f "$DIR/rt" ] || cmd=rt
@@ -38,7 +42,7 @@ if [ $cmd = stray ] && [ -e "$DIR/stray" ] && ! "$DIR/stray" version 2>/dev/null
   echo "$DIR/stray is another program; not installing over it (set STRAY_INSTALL_DIR to another folder)" >&2
   exit 1
 fi
-mv -f "$tmp/rt" "$DIR/$cmd.new" && chmod 755 "$DIR/$cmd.new" && mv -f "$DIR/$cmd.new" "$DIR/$cmd"
+mv -f "$tmp/$prog" "$DIR/$cmd.new" && chmod 755 "$DIR/$cmd.new" && mv -f "$DIR/$cmd.new" "$DIR/$cmd"
 if [ $cmd = rt ]; then
   # Moves the service and git hooks over, then deletes rt.
   if "$DIR/rt" finish-rename; then cmd=stray; else echo "The program is still called rt; both commands work." >&2; fi
