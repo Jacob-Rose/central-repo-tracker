@@ -40,11 +40,10 @@ mkdir -p "$tmp/old-old/data" # or Docker makes both folders, as root
 docker run -d --name $c --user 0:0 -v "$tmp/old-old/data:/data" -e STRAY_ADMIN_USER=someone \
   -e STRAY_ADMIN_PASSWORD=$password ghcr.io/jacob-rose/stray:0.5.3
 for _ in $(seq 30); do docker exec $c /strayd healthcheck && break; sleep 0.5; done
-docker kill $c
+docker kill $c && docker rm $c
 [ -s "$tmp/old-old/data/rtd.db-wal" ] || fail "this isn't an older server's data"
 try old old
 [ ! -e "$tmp/old-old/data/rtd.db" ] || fail "rtd.db is still there"
-docker rm $c
 
 password=a-long-demo-password
 try new old
