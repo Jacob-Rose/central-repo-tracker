@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -370,13 +369,6 @@ func (s *Server) audit(r *http.Request, actor int64, action, target, detail stri
 	_, _ = s.DB.ExecContext(ctx, `DELETE FROM audit_log WHERE id <= (SELECT MAX(id) FROM audit_log) - ?`, auditKeep)
 }
 
-func clientIP(r *http.Request) string {
-	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return h
-	}
-	return r.RemoteAddr
-}
-
 // --- login throttling ---
 
 // throttle slows down password guessing: after some free failures each
@@ -395,8 +387,8 @@ type failures struct {
 const (
 	throttleMax = 5 * time.Minute
 	// Free failures per username from one address, and per address in all.
-	// The second is higher: behind Docker or a reverse proxy every client
-	// can have the same address.
+	// The second is higher: an office shares one address, and so does everyone
+	// behind a proxy that isn't trusted (clientaddr.go).
 	freePerUser = 4
 	freePerIP   = 30
 )

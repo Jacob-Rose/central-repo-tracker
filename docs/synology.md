@@ -153,6 +153,14 @@ overrides the value from the UI at every start:
 | `RT_CI_TOKEN` | Token for `POST /v1/ci` (see [ci.md](ci.md)) |
 | `RT_FORGE_POLL_MINUTES` | Forge poll interval (default 15) |
 
+Not a setting but also read from the environment: `RT_TRUSTED_PROXIES`, the
+addresses or ranges (`172.18.0.0/16`, comma separated) of reverse proxies that
+tell the server who a visitor is. A proxy on the NAS itself (DSM's, or Tailscale
+Serve and Funnel) needs no entry; one in another container does. Without it,
+everyone behind that proxy shares one limit on wrong passwords, and the log of
+sign-ins shows the proxy's address. Devices on your own network can pretend to
+be another address if Docker hides theirs, which only gets them more guesses.
+
 ## Updating
 
 Automatic with the scheduled task above. To update right away: Container

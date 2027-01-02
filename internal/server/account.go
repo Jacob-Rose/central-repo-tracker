@@ -74,7 +74,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 // from a wrong password or a disabled account.
 func (s *Server) checkLogin(r *http.Request, name, pw string) (*User, time.Duration, error) {
 	ctx := r.Context()
-	ip := clientIP(r)
+	ip := throttleAddr(r)
 	if len(name) > 64 {
 		name = name[:64]
 	}
