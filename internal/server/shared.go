@@ -115,10 +115,11 @@ func (c *Checkout) takeRefs(g []*Checkout) {
 
 // readRepo completes a copy with what its repo's refs, held by its main
 // checkout (c itself unless a worktree), say of its current branch: where it
-// left the default branch and, if another device has read them since c was
+// left the default branch, which remotes have it and, if another device has read them since c was
 // reported, its tip and upstream.
 func (c *Checkout) readRepo(main *Checkout) {
 	s := &c.Snap
+	c.hasRemote = len(s.RepoHints.Remotes) > 0 || len(main.Remotes) > 0
 	if s.Head.Detached || s.Head.Branch == "" {
 		return
 	}
@@ -127,7 +128,7 @@ func (c *Checkout) readRepo(main *Checkout) {
 		return
 	}
 	b := main.Refs[i]
-	c.Base = b.Base
+	c.Base, c.OnRemotes = b.Base, b.OnRemotes
 	if main.refsFrom == c.DeviceID || main.RefsAt <= c.ObservedAt {
 		return
 	}

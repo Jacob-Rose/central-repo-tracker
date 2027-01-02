@@ -74,9 +74,11 @@ type Checkout struct {
 	Refs       []proto.Branch
 	Remotes    []proto.RemoteInfo // as this device sees them (main checkouts)
 	FetchedAt  int64
-	RefsAt     int64             // when Refs, Remotes and FetchedAt were read,
-	refsFrom   string            // and by which device (see mergeShared)
-	Base       *proto.BranchBase // of the current branch; nil if unknown (see readRepo)
+	RefsAt     int64                // when Refs, Remotes and FetchedAt were read,
+	refsFrom   string               // and by which device (see mergeShared)
+	Base       *proto.BranchBase    // of the current branch; nil if unknown (see readRepo)
+	OnRemotes  []proto.BranchRemote // the remotes that have the current branch (see readRepo)
+	hasRemote  bool                 // its repo has a remote (see readRepo)
 	// Forge compares the current branch with every connected forge that
 	// hosts one of its remotes, the tracked one first.
 	Forge []*ForgeCompare
@@ -147,7 +149,7 @@ func (c *Checkout) DeviceStale() bool {
 func (c *Checkout) LocalOnlyBranches() []string {
 	var out []string
 	for _, b := range c.Refs {
-		if (b.Upstream == "" || b.UpstreamGone) && (b.Base == nil || b.Base.Ahead > 0) {
+		if (b.Upstream == "" || b.UpstreamGone) && b.LocalOnly() {
 			out = append(out, b.Name)
 		}
 	}
@@ -199,7 +201,9 @@ func (c *Checkout) Badges() []Badge {
 		}
 		add(cls, text, c.filesTitle(title, s.DirtyText()))
 	}
+	pushed, ahead := proto.PushedWithoutUpstream(s, c.Base, c.OnRemotes)
 	if u := s.Upstream; u != nil {
+		pushed = u.Remote
 		if u.Ahead > 0 {
 			add("warn", fmt.Sprintf("↑%d unpushed", u.Ahead), "commits not pushed to "+u.Ref)
 		}
@@ -210,7 +214,9 @@ func (c *Checkout) Badges() []Badge {
 			}
 			add("warn", "upstream gone", title)
 		}
-	} else if neverPushed(s, c.Base) {
+	} else if ahead > 0 {
+		add("warn", fmt.Sprintf("↑%d unpushed", ahead), "commits not pushed to "+pushed)
+	} else if proto.NeverPushed(s, c.hasRemote, c.Base, c.OnRemotes) {
 		add("warn", "branch never pushed", "")
 	}
 	for _, f := range c.Forge {
@@ -218,17 +224,21 @@ func (c *Checkout) Badges() []Badge {
 			add("info", fmt.Sprintf("↓%d behind %s", f.LocalBehind, hostOf(f.Forge)), f.Forge+" has commits this machine lacks")
 		}
 	}
-	// Pushed to the upstream but not to another remote (e.g. a Gitea mirror).
-	// The upstream remote is already covered by the badges above.
+	// Pushed to one remote but not to another (e.g. a Gitea mirror). The
+	// upstream's, or what stands in for it, is covered by the badges above.
 	for _, rs := range c.RemoteStatuses() {
-		if s.Upstream != nil && (s.Upstream.Remote == rs.Name || rs.Key() == c.remoteKey[s.Upstream.Remote]) {
-			continue // the upstream, or another name for the same repository
+		if pushed != "" && (pushed == rs.Name || rs.Key() == c.remoteKey[pushed]) {
+			continue // that remote, or another name for the same repository
 		}
-		if rs.Present > 0 && rs.HeadClass == "warn" {
+		if rs.Lags(s, c.Base, c.OnRemotes) {
 			add("info", rs.Head+" "+rs.Name, rs.Title())
 		}
 	}
-	if lo := c.LocalOnlyBranches(); len(lo) > 0 {
+	lo := c.LocalOnlyBranches()
+	if c.hasRemote {
+		lo = localOnlyExcludingHead(c) // the badges above speak for the current one
+	}
+	if len(lo) > 0 {
 		add("info", fmt.Sprintf("%d local-only branch%s", len(lo), plural(len(lo), "", "es")), strings.Join(lo, ", "))
 	}
 	if s.Stash != nil {

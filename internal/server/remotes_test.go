@@ -67,6 +67,73 @@ func TestPerRemoteStatus(t *testing.T) {
 	}
 }
 
+// Each fact about how far the current branch is pushed gets one badge, and
+// others are told the same.
+func TestPushBadges(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ctx := context.Background()
+	d := h.device("laptop", proto.PrivacyMeta)
+	clone, _ := fixtures.WithUpstream(t, d.root, "proj")
+	mirror := filepath.Join(t.TempDir(), "mirror.git")
+	fixtures.Git(t, d.root, "init", "-q", "--bare", mirror)
+	fixtures.Git(t, clone, "remote", "add", "gitea", mirror)
+	fixtures.Git(t, clone, "push", "-q", "gitea", "main")
+	texts := func(bs []Badge) string {
+		var out []string
+		for _, b := range bs {
+			out = append(out, b.Text)
+		}
+		return strings.Join(out, ", ")
+	}
+	check := func(step, want, shared, rule string) {
+		t.Helper()
+		d.sync(t)
+		h.srv.DB.Exec(`UPDATE checkouts SET last_activity = 1`)
+		cos, err := h.srv.loadCheckouts(ctx, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cos {
+			if c.Name == "proj" && texts(c.Badges()) != want {
+				t.Errorf("%s: %q, want %q", step, texts(c.Badges()), want)
+			}
+		}
+		rows, err := h.srv.sharedCopies(withViewer(ctx, &User{ID: 1, Role: RoleAdmin}), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Name == "proj" && texts(r.Badges) != shared {
+				t.Errorf("%s: others see %q, want %q", step, texts(r.Badges), shared)
+			}
+		}
+		items, err := h.srv.evaluate(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, it := range items {
+			if it.Rule == "never_pushed" || it.Rule == "unpushed" {
+				got += it.Rule
+			}
+		}
+		if got != rule {
+			t.Errorf("%s: rule %q, want %q", step, got, rule)
+		}
+	}
+	fixtures.Git(t, clone, "switch", "-q", "-c", "feature")
+	check("no commits", "✓ clean", "nothing beyond main", "")
+	fixtures.Commit(t, clone, "README.md", "work")
+	check("on no remote", "branch never pushed", "branch never pushed", "never_pushed")
+	fixtures.Git(t, clone, "push", "-q", "origin", "feature")
+	check("pushed without -u", "not pushed gitea", "✓ in sync", "")
+	fixtures.Commit(t, clone, "README.md", "more")
+	check("then committed to", "↑1 unpushed, not pushed gitea", "↑1 unpushed", "unpushed")
+	fixtures.Git(t, clone, "branch", "spare")
+	check("another local branch", "↑1 unpushed, not pushed gitea, 1 local-only branch", "↑1 unpushed, 1 other branch unpushed", "unpushed")
+}
+
 // Two remotes no forge covers (bare repos here): the server compares them
 // from the device's remote-tracking refs, shows it on the repo page, and
 // raises remotes_diverged once they've disagreed past the grace period.

@@ -154,13 +154,6 @@ func diffSummary(a, b *proto.Snapshot) string {
 	return strings.Join(parts, "; ")
 }
 
-// neverPushed reports whether the current branch has commits and no upstream.
-// One with nothing beyond the default branch (base) has nothing to push.
-func neverPushed(s *proto.Snapshot, base *proto.BranchBase) bool {
-	return s.Upstream == nil && s.Head.Branch != "" && !s.Head.Detached && !s.Head.Unborn &&
-		len(s.RepoHints.Remotes) > 0 && (base == nil || base.Ahead > 0)
-}
-
 func upAhead(s *proto.Snapshot) int {
 	if s.Upstream == nil {
 		return 0
