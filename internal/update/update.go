@@ -1,7 +1,7 @@
 // Package update replaces the program with the latest GitHub release.
 //
 // Releases are built by goreleaser (.goreleaser.yaml) with stable asset names
-// (rt_<os>_<arch>.tar.gz / .zip, later stray_…) and a checksums.txt; every
+// (stray_<os>_<arch>.tar.gz / .zip; rt_… up to v0.5.3) and a checksums.txt; every
 // download is verified against that file before anything is replaced.
 package update
 
@@ -115,8 +115,7 @@ func parse(v string) ([3]int, bool) {
 }
 
 // programs are the names a release may give the program, best first. Releases
-// still say rt, for agents that only look for that; once every agent accepts
-// both, they can change to stray.
+// up to v0.5.3 say rt.
 var programs = []string{"stray", "rt"}
 
 func assetName(program string) string {

@@ -1,31 +1,17 @@
 # goreleaser v2: agent archives + deb/rpm/pkg.tar.zst, server binaries. Run by .github/workflows/release.yml on v* tags.
 version: 2
-project_name: repo-tracker
+project_name: stray
 
 before:
   hooks:
     - go mod tidy
 
 builds:
-  # Agents from before the program was called stray look for rt in a release,
-  # so the downloads keep that name; whoever installs one names it stray.
-  - id: rt
-    main: ./cmd/stray
-    binary: rt
-    env: [CGO_ENABLED=0]
-    goos: [linux, darwin, windows]
-    goarch: [amd64, arm64]
-    flags: [-trimpath]
-    ldflags:
-      - -s -w
-      - -X github.com/Jacob-Rose/stray/internal/version.Version={{.Version}}
-      - -X github.com/Jacob-Rose/stray/internal/version.Commit={{.ShortCommit}}
-      - -X github.com/Jacob-Rose/stray/internal/version.Date={{.Date}}
-  - id: stray # for the Linux packages
+  - id: stray
     main: ./cmd/stray
     binary: stray
     env: [CGO_ENABLED=0]
-    goos: [linux]
+    goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags:
@@ -47,9 +33,9 @@ builds:
       - -X github.com/Jacob-Rose/stray/internal/version.Date={{.Date}}
 
 archives:
-  - id: rt
-    ids: [rt]
-    name_template: "rt_{{ .Os }}_{{ .Arch }}"
+  - id: stray
+    ids: [stray]
+    name_template: "stray_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -62,7 +48,10 @@ archives:
 nfpms:
   - id: stray
     ids: [stray]
-    package_name: repo-tracker
+    package_name: stray
+    # What the package was called up to v0.5.3.
+    replaces: [repo-tracker]
+    conflicts: [repo-tracker]
     description: Tracks git repos and uncommitted work across your machines.
     homepage: https://github.com/Jacob-Rose/stray
     maintainer: Jacob-Rose (https://github.com/Jacob-Rose)
@@ -70,7 +59,7 @@ nfpms:
     license: GPL-3.0-only
     contents:
       - src: LICENSE
-        dst: /usr/share/licenses/repo-tracker/LICENSE
+        dst: /usr/share/licenses/stray/LICENSE
 
 checksum:
   name_template: checksums.txt
