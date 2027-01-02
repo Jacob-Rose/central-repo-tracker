@@ -2,7 +2,7 @@
 {{with .Data}}
 {{if .For}}
 <form class="login card" method="post">
-  <h1>{{if .Setup}}Welcome to repo-tracker{{else}}Choose a new password{{end}}</h1>
+  <h1>{{if .Setup}}Welcome to Stray{{else}}Choose a new password{{end}}</h1>
   {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
   <p>Your username is <strong>{{.For.Username}}</strong>.</p>
   <input type="hidden" name="username" value="{{.For.Username}}" autocomplete="username">

@@ -1,4 +1,4 @@
-# repo-tracker — game plan
+# Stray — game plan
 
 Goal: one place that knows about every repo you own, across every forge (GitHub,
 self-hosted Gitea/Forgejo, more later), and across every machine you work on, including

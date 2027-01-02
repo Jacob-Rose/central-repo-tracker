@@ -62,7 +62,7 @@ func matchTOTP(secret, code string, now time.Time) int64 {
 
 // totpURI is what the QR code says. host tells two servers apart in the app.
 func totpURI(secret, username, host string) string {
-	const issuer = "repo-tracker"
+	const issuer = "Stray"
 	return "otpauth://totp/" + url.PathEscape(issuer+":"+username+"@"+host) + "?" +
 		url.Values{"secret": {secret}, "issuer": {issuer}}.Encode()
 }

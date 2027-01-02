@@ -1,4 +1,4 @@
-# Install the latest rt (repo-tracker agent) for this user on Windows.
+# Install the latest rt (Stray agent) for this user on Windows.
 #   irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
 # Installs to %LOCALAPPDATA%\Programs\rt and offers to add it to the user PATH.
 $ErrorActionPreference = 'Stop'

@@ -23,7 +23,7 @@ var settingOrder = []struct{ key, label, help, typ string }{
 	{"remote_sync_hours", "Remotes may disagree for (hours)", "Before a repo whose remotes hold different commits (GitHub vs a Gitea copy) is flagged. Pull mirrors also get their own sync interval.", "number"},
 	{"public_url", "Public URL of this server", "Used for links in notifications, e.g. https://repos.example.lan", "url"},
 	{"webhook_secret", "Webhook secret", "Shared secret for GitHub/Gitea webhooks to /hooks/github and /hooks/gitea.", "text"},
-	{"ci_token", "CI token", "Bearer token the repo-tracker GitHub/Gitea action uses to post CI status.", "text"},
+	{"ci_token", "CI token", "Bearer token the Stray GitHub/Gitea action uses to post CI status.", "text"},
 }
 
 // settingsPage shows the server-wide settings (admins). A read token sees

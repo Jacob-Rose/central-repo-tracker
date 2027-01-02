@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · repo-tracker</title>
+<title>{{.Title}} · Stray</title>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <link rel="icon" type="image/svg+xml" href="{{asset "icon.svg"}}">
 <link rel="apple-touch-icon" href="{{asset "apple-touch-icon.png"}}">
@@ -12,7 +12,7 @@
 <body{{if .Authed}} data-live="1"{{end}}>
 {{if .Authed}}
 <header class="top">
-  <a class="brand" href="/"><img src="{{asset "icon.svg"}}" alt="" width="22" height="22">repo-tracker</a>
+  <a class="brand" href="/"><img src="{{asset "icon.svg"}}" alt="" width="22" height="22">Stray</a>
   <nav>
     <a href="/" {{if eq .Nav "dashboard"}}class="on"{{end}}>Repos</a>
     <a href="/attention" {{if eq .Nav "attention"}}class="on"{{end}}>Attention{{with .Alerts}} <span class="n warn" title="Open attention items">{{.}}</span>{{end}}</a>

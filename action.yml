@@ -1,11 +1,11 @@
-name: repo-tracker report
-description: Report this workflow's result to a repo-tracker server (works on GitHub Actions and Gitea/Forgejo Actions).
+name: Stray report
+description: Report this workflow's result to a Stray server (works on GitHub Actions and Gitea/Forgejo Actions).
 branding:
   icon: activity
   color: blue
 inputs:
   server:
-    description: Base URL of your repo-tracker server, e.g. https://repos.example.lan
+    description: Base URL of your Stray server, e.g. https://repos.example.lan
     required: true
   token:
     description: The CI token from the server's Settings page (store it as a secret).
@@ -42,8 +42,8 @@ runs:
           "$(esc "$RT_REPO")" "$(esc "$RT_BRANCH")" "$(esc "$RT_SHA")" "$(esc "$RT_WORKFLOW")" "$(esc "$RT_STATUS")" "$(esc "$RT_RUN")")
         if curl -fsS --max-time 20 --retry 2 -H "Authorization: Bearer $RT_TOKEN" -H "Content-Type: application/json" \
              -d "$body" "${RT_SERVER%/}/v1/ci" >/dev/null; then
-          echo "Reported $RT_STATUS to repo-tracker."
+          echo "Reported $RT_STATUS to Stray."
         else
-          echo "::warning::Could not reach repo-tracker at $RT_SERVER"
+          echo "::warning::Could not reach Stray at $RT_SERVER"
           [ "$RT_FAIL" = "true" ] && exit 1 || exit 0
         fi

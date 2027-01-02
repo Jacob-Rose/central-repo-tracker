@@ -1,4 +1,4 @@
-# repo-tracker server: one small container, data (SQLite) in ./data.
+# Stray server: one small container, data (SQLite) in ./data.
 #
 #   docker compose -f deploy/docker-compose.yml up -d --build
 #

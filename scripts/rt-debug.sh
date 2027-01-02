@@ -1,5 +1,5 @@
 #!/bin/sh
-# rt-debug.sh: read-only debugging of a live repo-tracker server, and replay
+# rt-debug.sh: read-only debugging of a live Stray server, and replay
 # of its (sanitized) data on a local build. See docs/debug-access.md.
 #
 #   RT_URL=https://repos.example.lan RT_READ_TOKEN=rtr_… scripts/rt-debug.sh <command>
