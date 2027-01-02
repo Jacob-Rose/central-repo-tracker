@@ -23,7 +23,7 @@ try {
   if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }   # a running rt.exe can be renamed, not overwritten
   Copy-Item "$tmp\x\rt.exe" $exe
   $cmd = Join-Path $dir 'stray.cmd'   # the same text as in internal/update/command.go
-  if (-not (Test-Path $cmd)) { [IO.File]::WriteAllText($cmd, "@`"%~dp0rt.exe`" %* && exit /b 0 || exit /b 1`r`n") }
+  if (-not (Test-Path $cmd)) { [IO.File]::WriteAllText($cmd, "@goto #_undefined_# 2>NUL || title %COMSPEC% & `"%~dp0rt.exe`" %*`r`n") }
   & $exe version
   # Offer (never force) to add $dir to the user PATH. Only typing `stray` in a
   # terminal needs it: the background task and git hooks use rt.exe's full path.

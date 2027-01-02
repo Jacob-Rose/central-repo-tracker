@@ -29,7 +29,7 @@ case "$(uname -s)" in
 MINGW*|MSYS*) tasklist | grep -i '^rt\.exe' ;;
 *) pgrep -f "$rt" ;;
 esac || { echo "the daemon never started" >&2; exit 1; }
-"$stray" uninstall -y --purge
+"$stray" uninstall -y --purge || { echo "stray uninstall reported a failure" >&2; exit 1; }
 
 fail() { echo "left behind: $1" >&2; exit 1; }
 [ ! -e "$rt" ] || fail "$rt"
