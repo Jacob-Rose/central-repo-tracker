@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A branch that forms an "r"; its unpushed tip sends out a signal. -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3b82f6"/><stop offset="1" stop-color="#1e40af"/></linearGradient></defs>
+  <rect width="64" height="64" rx="15" fill="url(#g)"/>
+  <path d="M19 17V48M19 42C19 33 25 29 36 29" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="19" cy="48" r="7.5" fill="#fff"/>
+  <circle cx="38" cy="29" r="7.5" fill="#fbbf24"/>
+  <path d="M38 13A16 16 0 0 1 54 29" fill="none" stroke="#fbbf24" stroke-width="5" stroke-linecap="round"/>
+</svg>

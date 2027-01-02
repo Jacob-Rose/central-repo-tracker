@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · repo-tracker</title>
 <link rel="stylesheet" href="{{asset "app.css"}}">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%233b82f6'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="{{asset "icon.svg"}}">
+<link rel="apple-touch-icon" href="{{asset "apple-touch-icon.png"}}">
 <script src="{{asset "app.js"}}" defer></script>
 </head>
 <body{{if .Authed}} data-live="1"{{end}}>
 {{if .Authed}}
 <header class="top">
-  <a class="brand" href="/">repo-tracker</a>
+  <a class="brand" href="/"><img src="{{asset "icon.svg"}}" alt="" width="22" height="22">repo-tracker</a>
   <nav>
     <a href="/" {{if eq .Nav "dashboard"}}class="on"{{end}}>Repos</a>
     <a href="/attention" {{if eq .Nav "attention"}}class="on"{{end}}>Attention{{with .Alerts}} <span class="n warn" title="Open attention items">{{.}}</span>{{end}}</a>

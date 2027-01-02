@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>rt · {{.V.Host}}</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <header class="top">
-  <span class="brand">rt</span>
+  <span class="brand"><img src="/icon.svg" alt="" width="22" height="22">rt</span>
   <span><strong>{{.V.Host}}</strong> <span class="muted small">v{{.V.Version}}</span></span>
   <span class="small muted grow">
     {{if .V.Server}}syncs to <a href="{{.V.Server}}" target="_blank" rel="noreferrer">{{.V.Server}}</a>{{if .V.Queue}} · {{.V.Queue}} change{{if gt .V.Queue 1}}s{{end}} waiting to upload{{end}}

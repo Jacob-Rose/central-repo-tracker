@@ -28,7 +28,7 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
 )
 
-//go:embed page.html app.css app.js
+//go:embed page.html app.css app.js icon.svg
 var assets embed.FS
 
 var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
@@ -286,7 +286,7 @@ func age(unix int64) string {
 
 func (s *Server) Handler(addr string) http.Handler {
 	mux := http.NewServeMux()
-	for name, ct := range map[string]string{"app.css": "text/css", "app.js": "text/javascript"} {
+	for name, ct := range map[string]string{"app.css": "text/css", "app.js": "text/javascript", "icon.svg": "image/svg+xml"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", ct)
 			b, _ := assets.ReadFile(name)
