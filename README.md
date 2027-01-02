@@ -1,3 +1,5 @@
+<img src="internal/server/static/icon.svg" alt="" width="96">
+
 # repo-tracker
 
 Tracks every repo you own across any number of hosts (GitHub, Gitea/Forgejo,
