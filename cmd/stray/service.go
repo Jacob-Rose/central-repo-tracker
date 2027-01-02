@@ -95,6 +95,11 @@ func cmdService(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: stray service install|uninstall|status")
 	}
+	if args[0] != "status" {
+		if err := notSudo(); err != nil {
+			return err
+		}
+	}
 	if args[0] == "uninstall" {
 		if err := uninstallService(); err != nil {
 			return err
@@ -155,8 +160,10 @@ func cmdService(ctx context.Context, args []string) error {
 			if err := createTask(d.Exe, d.Log); err != nil {
 				return err
 			}
-			_ = run("schtasks", "/Run", "/TN", serviceName)
 			fmt.Printf("Installed scheduled task %q (runs at logon).\nLogs: %s\n", serviceName, d.Log)
+			if err := startTask(d.Exe, d.Log); err != nil {
+				fmt.Printf("It couldn't be started now, and will start when you next log on: %v\n", err)
+			}
 			return nil
 		case "status":
 			out, _ := exec.Command("schtasks", "/Query", "/TN", serviceName, "/V", "/FO", "LIST").CombinedOutput()
@@ -164,7 +171,7 @@ func cmdService(ctx context.Context, args []string) error {
 			return nil
 		}
 	default:
-		return fmt.Errorf("rt service isn't supported on %s; run stray daemon from your init system", runtime.GOOS)
+		return fmt.Errorf("stray service isn't supported on %s; run stray daemon from your init system", runtime.GOOS)
 	}
 	return fmt.Errorf("usage: stray service install|uninstall|status")
 }
@@ -226,11 +233,11 @@ func uninstallService() error {
 		}
 		return removeFile(launchdPlistPath(home))
 	case "windows":
-		if exec.Command("schtasks", "/Query", "/TN", serviceName).Run() != nil {
-			return nil // not installed
+		if !taskExists() {
+			return nil
 		}
-		_ = run("schtasks", "/End", "/TN", serviceName)
-		return run("schtasks", "/Delete", "/F", "/TN", serviceName)
+		_ = schtasks("/End", "/TN", serviceName)
+		return deleteTask()
 	}
 	return nil
 }
@@ -250,13 +257,6 @@ func stopLaunchd() error {
 		time.Sleep(200 * time.Millisecond)
 	}
 	return nil
-}
-
-// createTask makes or replaces the Windows logon task. conhost --headless
-// (Windows 10 1809+) hides the window.
-func createTask(exe, log string) error {
-	tr := fmt.Sprintf(`conhost.exe --headless "%s" daemon --log "%s"`, exe, log)
-	return run("schtasks", "/Create", "/F", "/TN", serviceName, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", tr)
 }
 
 func writeTemplate(path string, t *template.Template, d svcData) error {
@@ -295,14 +295,20 @@ func restartServiceIfRunning() (restarted bool, hint string, err error) {
 		if qerr != nil || !strings.Contains(string(out), "Running") {
 			return false, hint, nil
 		}
-		_ = run("schtasks", "/End", "/TN", serviceName)
-		// That ends only conhost; the old daemon would go on beside the new one.
-		if exe, err := update.Executable(); err == nil {
-			if err := stopOthers(exe); err != nil {
-				return true, hint, err
-			}
+		exe, err := update.Executable()
+		if err != nil {
+			return true, hint, err
 		}
-		return true, hint, run("schtasks", "/Run", "/TN", serviceName)
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return true, hint, err
+		}
+		_ = schtasks("/End", "/TN", serviceName)
+		// That ends only conhost; the old daemon would go on beside the new one.
+		if err := stopOthers(exe); err != nil {
+			return true, hint, err
+		}
+		return true, hint, startTask(exe, serviceLog(home))
 	}
 	return false, "", nil
 }

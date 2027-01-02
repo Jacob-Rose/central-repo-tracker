@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 
 const uninstallUsage = "usage: stray uninstall [--purge | --keep-data] [-y] [--dry-run]"
 
+const removeProgramCmd = "remove-program"
+
 // uninstaller holds where things are, so tests can point it elsewhere.
 type uninstaller struct {
 	exe      string // the binary, symlinks resolved
@@ -26,13 +29,19 @@ type uninstaller struct {
 
 	stopService func() error // stops and removes the service
 	removeExe   func(string) error
-	cleanPath   func(dir string) (where string, err error)
+	// removeProgram deletes exe and files when that takes more rights than
+	// this user has, or says how to.
+	removeProgram func(exe string, files []string) error
+	cleanPath     func(dir string) (where string, err error)
 }
 
 // stray uninstall: remove the service, git hooks, temporary files and rt itself.
 // Saved data (tracked folders, settings, enrollment) goes only on a yes to a
 // question of its own, or with --purge.
 func cmdUninstall(ctx context.Context, args []string) error {
+	if err := notSudo(); err != nil {
+		return err
+	}
 	exe, err := update.Executable()
 	if err != nil {
 		return err
@@ -53,8 +62,9 @@ func cmdUninstall(ctx context.Context, args []string) error {
 			}
 			return stopOthers(exe)
 		},
-		removeExe: removeExe,
-		cleanPath: func(dir string) (string, error) { return cleanPath(userHome, dir) },
+		removeExe:     removeExe,
+		removeProgram: removeProgram,
+		cleanPath:     func(dir string) (string, error) { return cleanPath(userHome, dir) },
 	}
 	if p, err := exec.LookPath("stray"); err == nil {
 		if r, err := filepath.EvalSymlinks(p); err == nil && r == exe && p != exe && p != update.Command(exe) {
@@ -116,6 +126,9 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 	fmt.Printf("  the program %s\n", u.exe)
 	for _, f := range leftovers {
 		fmt.Printf("              %s\n", f)
+	}
+	if errors.Is(update.Writable(filepath.Dir(u.exe)), fs.ErrPermission) {
+		fmt.Println("  (deleting the program needs administrator rights: you'll be asked, or told how)")
 	}
 	fmt.Println("Your repositories, commits and files are not touched.")
 	data := fmt.Sprintf("%s: %d tracked %s, settings", u.state, roots, plural(roots, "folder", "folders"))
@@ -195,7 +208,11 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 		errs = append(errs, removeFile(f))
 	}
 	errs = append(errs, u.removeExe(u.exe))
-	if err := errors.Join(errs...); err != nil {
+	err := errors.Join(errs...)
+	if errors.Is(err, fs.ErrPermission) {
+		err = u.removeProgram(u.exe, leftovers)
+	}
+	if err != nil {
 		return fmt.Errorf("everything else is gone, but the program couldn't be deleted: %w", err)
 	}
 	fmt.Printf("Deleted %s.\n", u.exe)
@@ -203,7 +220,7 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 	// The installer may have put this folder on PATH. Other programs can live
 	// there too (~/.local/bin), so the entry goes only when the folder is empty.
 	dir := filepath.Dir(u.exe)
-	if ents, err := os.ReadDir(dir); err == nil && len(ents) == 0 {
+	if ents, err := os.ReadDir(dir); err == nil && len(ents) == 0 || os.IsNotExist(err) {
 		if where, err := u.cleanPath(dir); err != nil {
 			fmt.Printf("Couldn't take %s off your PATH: %v\n", dir, err)
 		} else if where != "" {
