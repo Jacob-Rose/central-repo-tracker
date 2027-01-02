@@ -1,6 +1,8 @@
 <img src="internal/server/static/icon.svg" alt="" width="96">
 
-# repo-tracker
+# Stray
+
+**Find the work you forgot to push, on every machine you own.**
 
 Tracks every repo you own across any number of hosts (GitHub, Gitea/Forgejo,
 GitLab, or any git server over HTTPS) and across
@@ -21,6 +23,10 @@ behind. So "did I forget to commit that on the other machine?" has an answer.
   folder to counts instead of names; secrets-looking paths are never sent; paths can be
   HMAC-hashed.
   Run `rt preview` to see exactly what would be sent.
+
+Stray used to be called repo-tracker. The commands are still `rt` and `rtd`, and
+the GitHub repo, image, service, config folder and `.repo-tracker.yml` keep the
+old name, so existing installs carry on without changes.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 [Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·

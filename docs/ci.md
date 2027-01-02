@@ -1,6 +1,6 @@
 # Subscribing a repo from CI
 
-Any repo can report its CI results to repo-tracker. This also makes the repo
+Any repo can report its CI results to Stray. This also makes the repo
 appear on the dashboard even if it's not cloned on a tracked machine and not
 on a connected forge account.
 
@@ -10,7 +10,7 @@ on a connected forge account.
 3. Add a final step to the job you care about:
 
 ```yaml
-      - name: Report to repo-tracker
+      - name: Report to Stray
         if: always()
         uses: Jacob-Rose/central-repo-tracker@main
         with:

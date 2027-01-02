@@ -1,4 +1,4 @@
-// rtd is the repo-tracker server.
+// rtd is the Stray server.
 //
 // Configuration (environment):
 //

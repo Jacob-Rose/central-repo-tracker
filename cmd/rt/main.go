@@ -1,4 +1,4 @@
-// rt is the repo-tracker agent and CLI, installed on every machine.
+// rt is the Stray agent and CLI, installed on every machine.
 package main
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
 )
 
-const usage = `rt - repo-tracker agent
+const usage = `rt - Stray agent
 
 Setup:
   rt add [path] [--privacy meta|paths|stats] [-y]    track this folder (or path): a repo or a folder of repos

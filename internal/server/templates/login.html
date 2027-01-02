@@ -1,6 +1,6 @@
 {{define "content"}}
 <form class="login card" method="post" action="/login">
-  <h1>repo-tracker</h1>
+  <h1>Stray</h1>
   {{with .Data.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
   <label>Username <input name="username" value="{{.Data.Username}}" required autocomplete="username" autocapitalize="none" spellcheck="false"{{if not .Data.Username}} autofocus{{end}}></label>
   <label>Password <input type="password" name="password" required autocomplete="current-password"{{if .Data.Username}} autofocus{{end}}></label>

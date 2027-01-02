@@ -18,7 +18,7 @@ import (
 const serviceName = "repo-tracker"
 
 var systemdUnit = template.Must(template.New("").Parse(`[Unit]
-Description=repo-tracker agent (watches your git checkouts)
+Description=Stray agent (watches your git checkouts)
 After=network-online.target
 
 [Service]

@@ -107,7 +107,7 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 	}
 	leftovers := u.leftovers()
 
-	fmt.Println("This removes repo-tracker from this machine:")
+	fmt.Println("This removes Stray from this machine:")
 	fmt.Println("  the background service and global git hooks, if installed")
 	fmt.Printf("  temporary files in %s\n", u.state)
 	if u.log != "" {
@@ -142,7 +142,7 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 
 	// Ask everything before changing anything.
 	if !yes {
-		ok, err := confirm("Uninstall repo-tracker?")
+		ok, err := confirm("Uninstall Stray?")
 		if err != nil {
 			return err
 		}

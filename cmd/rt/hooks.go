@@ -51,7 +51,7 @@ func cmdHooks(ctx context.Context, args []string) error {
 		if err := removeHooks(ctx); err != nil {
 			return err
 		}
-		fmt.Println("Removed repo-tracker git hooks.")
+		fmt.Println("Removed Stray git hooks.")
 		return nil
 	case "status":
 		out, _ := gitx.Run(ctx, "", "config", "--global", "--get-regexp", `^hook\.`+hookPrefix)
