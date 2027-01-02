@@ -11,9 +11,10 @@ import (
 // git hooks run it by path. So `stray` is a small alias beside it, which also
 // means an update never has to replace two files.
 
-// shim is stray.cmd: Windows needs extra rights to make a symlink. exit /b is
-// on the same line because `stray uninstall` deletes the file while it runs.
-const shim = "@\"%~dp0rt.exe\" %* & exit /b\r\n"
+// shim is stray.cmd: Windows needs extra rights to make a symlink. It's one
+// line because `stray uninstall` deletes the file while it runs. The codes are
+// spelled out (rt only uses these two) because a bare exit /b reports success.
+const shim = "@\"%~dp0rt.exe\" %* && exit /b 0 || exit /b 1\r\n"
 
 // commandPath is where the alias for exe goes, or "" when exe isn't named rt.
 func commandPath(exe string) string {
