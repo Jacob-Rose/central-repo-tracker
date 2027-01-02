@@ -12,11 +12,11 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
 )
 
-// rt update [--check]: install the latest release over this binary.
+// stray update [--check]: install the latest release over this binary.
 func cmdUpdate(ctx context.Context, args []string) error {
 	check := len(args) == 1 && args[0] == "--check"
 	if len(args) > 0 && !check {
-		return fmt.Errorf("usage: rt update [--check]")
+		return fmt.Errorf("usage: stray update [--check]")
 	}
 	tag, err := update.Latest(ctx)
 	if err != nil {
@@ -24,11 +24,11 @@ func cmdUpdate(ctx context.Context, args []string) error {
 	}
 	cur := version.Version
 	if !update.Newer(tag, cur) {
-		fmt.Printf("rt %s is up to date (latest %s).\n", cur, tag)
+		fmt.Printf("Stray %s is up to date (latest %s).\n", cur, tag)
 		return nil
 	}
 	if check {
-		fmt.Printf("Update available: %s → %s (run rt update)\n", cur, tag)
+		fmt.Printf("Update available: %s → %s (run stray update)\n", cur, tag)
 		return nil
 	}
 	exe, err := update.Executable()
@@ -38,7 +38,7 @@ func cmdUpdate(ctx context.Context, args []string) error {
 	if err := update.Apply(ctx, tag, exe); err != nil {
 		return err
 	}
-	fmt.Printf("Updated rt %s → %s (%s).\n", cur, tag, exe)
+	fmt.Printf("Updated Stray %s → %s (%s).\n", cur, tag, exe)
 	if restarted, hint, err := restartServiceIfRunning(); err != nil {
 		fmt.Printf("Couldn't restart the background service: %v\nRestart it by hand: %s\n", err, hint)
 	} else if restarted {
@@ -51,7 +51,7 @@ var errRestart = errors.New("restart into updated binary")
 
 // autoUpdate runs inside the daemon: shortly after start, then daily. On a
 // successful update it cancels the daemon so it can re-exec the new binary.
-// Off with: rt config auto_update off. Dev builds (go install) never update
+// Off with: stray config auto_update off. Dev builds (go install) never update
 // themselves.
 func autoUpdate(ctx context.Context, st *agent.Store, log *slog.Logger, restart func()) {
 	if !update.IsRelease(version.Version) {

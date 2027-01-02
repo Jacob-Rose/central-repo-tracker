@@ -52,7 +52,7 @@ commit subjects do go to your server; [you can limit that](#how-it-works).
 
 A small agent on each computer reports to a server you run, such as on a NAS.
 
-- **Agent (`rt`)** on each machine: an event-driven watcher (inotify /
+- **Agent (`stray`)** on each machine: an event-driven watcher (inotify /
   FSEvents-via-kqueue / ReadDirectoryChangesW through fsnotify) that runs
   `git status` only for the checkout that changed. Idle CPU is zero.
 - **Server (`rtd`)**: one small container with SQLite, built for a NAS
@@ -61,14 +61,15 @@ A small agent on each computer reports to a server you run, such as on a NAS.
   attention inbox, ntfy push notifications, webhooks, and CI subscriptions.
 - **Privacy first**: by default only metadata leaves a machine (branch names,
   ahead/behind, names of changed files, commit subjects), never file contents.
-  Line stats are opt-in per root or repo, and `rt settings` switches a
+  Line stats are opt-in per root or repo, and `stray settings` switches a
   folder to counts instead of names; secrets-looking paths are never sent; paths can be
   HMAC-hashed.
-  Run `rt preview` to see exactly what would be sent.
+  Run `stray preview` to see exactly what would be sent.
 
-Stray used to be called repo-tracker. The commands are still `rt` and `rtd`, and
-the GitHub repo, image, service, config folder and `.repo-tracker.yml` keep the
-old name, so existing installs carry on without changes.
+Stray used to be called repo-tracker, and its command `rt`. `rt` still works: it
+is the program itself, and `stray` is an alias next to it, which an existing
+install gets with its next update. The GitHub repo, image, service, config folder
+and `.repo-tracker.yml` keep the old name, so nothing needs to be set up again.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 [Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·
@@ -94,45 +95,45 @@ create an enrollment code under **Devices**.
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh
 # Windows (PowerShell): irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
-rt enroll http://<host>:8080 XXXX-XXXX
-cd ~/code && rt add               # track this folder (asks first); repeat for every folder with repos, removable drives too
-rt status                           # what's dirty / unpushed right now, locally
-rt service install                  # watcher at login (systemd --user / launchd / Task Scheduler)
-rt ui                               # this machine's repos in the browser (localhost only)
-rt hooks install                    # optional: tag commits made by coding agents (git ≥ 2.54)
+stray enroll http://<host>:8080 XXXX-XXXX
+cd ~/code && stray add     # track this folder (asks first); repeat for every folder with repos, removable drives too
+stray status               # what's dirty / unpushed right now, locally
+stray service install      # watcher at login (systemd --user / launchd / Task Scheduler)
+stray ui                   # this machine's repos in the browser (localhost only)
+stray hooks install        # optional: tag commits made by coding agents (git ≥ 2.54)
 ```
 
 ## Agent commands
 
 ```
-rt add [path] [--privacy meta|paths|stats] [-y]   track this folder (or path); asks first
-rt roots add <path> ...     the same      rt roots list | remove <path>
-rt ignore <path>            never report this repo/folder
-rt privacy <path> <level>   per-repo override
-rt settings                 change these in one screen: names or counts per folder, updates, …
-rt config [key [value]]     hide_paths, deny_extra, path_hash_key, auto_update
-rt status [--all]           every tracked checkout (scans now)
-rt ui [--port N]            the same in your browser: every remote's push status, changed files
-rt preview [<name>]         exactly what would be sent
-rt sync                     scan once, upload, exit
-rt daemon [--log file]      watcher + sync loop in the foreground
-rt service install|uninstall|status
-rt hooks install|uninstall|status
-rt mark <tool> | --clear    tag the current worktree as agent work
-rt update [--check]         install the latest release
-rt uninstall [--purge | --keep-data] [-y] [--dry-run]
+stray add [path] [--privacy meta|paths|stats] [-y]   track this folder (or path); asks first
+stray roots add <path> ...     the same      stray roots list | remove <path>
+stray ignore <path>            never report this repo/folder
+stray privacy <path> <level>   per-repo override
+stray settings                 change these in one screen: names or counts per folder, updates, …
+stray config [key [value]]     hide_paths, deny_extra, path_hash_key, auto_update
+stray status [--all]           every tracked checkout (scans now)
+stray ui [--port N]            the same in your browser: every remote's push status, changed files
+stray preview [<name>]         exactly what would be sent
+stray sync                     scan once, upload, exit
+stray daemon [--log file]      watcher + sync loop in the foreground
+stray service install|uninstall|status
+stray hooks install|uninstall|status
+stray mark <tool> | --clear    tag the current worktree as agent work
+stray update [--check]         install the latest release
+stray uninstall [--purge | --keep-data] [-y] [--dry-run]
 ```
 
 **Updates:** the daemon checks GitHub Releases daily (releases are only
 ever cut from the `stable` branch, see [Releasing](#releasing)) and installs a newer
-version itself (checksum-verified, then restarts in place). `rt update`
-does it now, `rt update --check` only looks, and `rt config auto_update off`
+version itself (checksum-verified, then restarts in place). `stray update`
+does it now, `stray update --check` only looks, and `stray config auto_update off`
 turns the automatic part off. Builds from `go install` are development
 builds and never update themselves. On Windows, see
 [Updating the agent on Windows](#updating-the-agent-on-windows) first.
 
-**Uninstalling:** `rt uninstall` stops and removes the background service, the
-global git hooks, temporary files, logs and `rt` itself, on Linux, macOS and
+**Uninstalling:** `stray uninstall` stops and removes the background service, the
+global git hooks, temporary files, logs and the program itself, on Linux, macOS and
 Windows. It then asks, separately, whether to delete the saved data: tracked
 folders, settings, the enrollment, and agent tags in your repos' git folders.
 The default is to keep it, so a later install carries on where it left off
@@ -146,15 +147,15 @@ server, which you can revoke under **Devices**.
 **Several workspaces, deleted folders:** every clone and worktree is
 tracked on its own, even many of the same repo on one machine. Deleting one
 (or `git worktree remove`) reports just that one as deleted. A tracked folder
-that no longer exists shows as `[missing]` in `rt roots list` (unless it may
-be an unplugged drive), its repos are reported deleted, and the next `rt add`
-drops it. Moved a folder? `rt add` it in the new place.
+that no longer exists shows as `[missing]` in `stray roots list` (unless it may
+be an unplugged drive), its repos are reported deleted, and the next `stray add`
+drops it. Moved a folder? `stray add` it in the new place.
 
 **macOS folder access:** macOS blocks background jobs from Documents,
-Desktop, Downloads and iCloud Drive until you approve them, so `rt sync`
+Desktop, Downloads and iCloud Drive until you approve them, so `stray sync`
 in Terminal can work while the service sees nothing. The daemon logs
 `can't read tracked folder` (in `~/Library/Logs/repo-tracker.log`) and
-`rt status` prints `no access:`. Approve the prompt, or add the `rt`
+`stray status` prints `no access:`. Approve the prompt, or add the `rt`
 binary under System Settings → Privacy & Security → Full Disk Access, then
 `launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent`. Until then,
 those repos keep their last state on the server; they're not reported
@@ -175,7 +176,7 @@ it can only lower privacy.
 
 | Path | What |
 |---|---|
-| `cmd/rt` | Agent + CLI (Go, no cgo; Linux, macOS, Windows) |
+| `cmd/rt` | Agent + CLI, the `stray` command (Go, no cgo; Linux, macOS, Windows) |
 | `cmd/rtd` | Server |
 | `internal/proto` | Wire protocol (snapshot schema v1): the contract between `rt` and `rtd` |
 | `internal/gitx` | git plumbing: porcelain v2 status, refs, worktrees, remotes |
@@ -192,7 +193,7 @@ Work lands on `main`. `stable` is what everything installed runs:
 | | `main` | `stable` |
 |---|---|---|
 | Server image | `:main` (try it) | `:stable` (the NAS), plus `:<version>` + `:latest` per tag |
-| Agent (`rt`) | nothing | a `v*` tag publishes the GitHub release that `rt update`, the daemon and the installers fetch |
+| Agent (`stray`) | nothing | a `v*` tag publishes the GitHub release that `stray update`, the daemon and the installers fetch |
 
 ```sh
 make release V=v1.2.3   # fast-forward stable to main, tag it, push both atomically
@@ -212,7 +213,7 @@ make run-server # rtd on :8080 with ./data, password "dev"
 ### Updating the agent on Windows
 
 Until releases are signed, Windows Defender blocks the downloaded `rt.exe`, so
-don't use `rt update` or `install.ps1` on a Windows development machine. Build
+don't use `stray update` or `install.ps1` on a Windows development machine. Build
 it there and swap it in, from the repo folder in PowerShell:
 
 ```powershell

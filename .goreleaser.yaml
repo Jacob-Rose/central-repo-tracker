@@ -57,6 +57,9 @@ nfpms:
     contents:
       - src: LICENSE
         dst: /usr/share/licenses/repo-tracker/LICENSE
+      - src: /usr/bin/rt
+        dst: /usr/bin/stray
+        type: symlink
 
 checksum:
   name_template: checksums.txt

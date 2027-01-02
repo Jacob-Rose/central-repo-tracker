@@ -13,7 +13,7 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/localui"
 )
 
-// rt ui [--port N] [--no-open]: this machine's repos in the browser.
+// stray ui [--port N] [--no-open]: this machine's repos in the browser.
 func cmdUI(ctx context.Context, st *agent.Store, args []string) error {
 	port, open := 7420, true
 	for i := 0; i < len(args); i++ {
@@ -30,7 +30,7 @@ func cmdUI(ctx context.Context, st *agent.Store, args []string) error {
 				i++
 			}
 		default:
-			return fmt.Errorf("usage: rt ui [--port N] [--no-open]")
+			return fmt.Errorf("usage: stray ui [--port N] [--no-open]")
 		}
 	}
 	ui, err := localui.New(st)
@@ -39,7 +39,7 @@ func cmdUI(ctx context.Context, st *agent.Store, args []string) error {
 	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
-		// Taken (another rt ui?): any free port will do.
+		// Taken (another stray ui?): any free port will do.
 		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
 			return err
 		}

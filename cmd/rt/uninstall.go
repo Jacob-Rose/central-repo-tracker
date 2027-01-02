@@ -14,7 +14,7 @@ import (
 	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
 )
 
-const uninstallUsage = "usage: rt uninstall [--purge | --keep-data] [-y] [--dry-run]"
+const uninstallUsage = "usage: stray uninstall [--purge | --keep-data] [-y] [--dry-run]"
 
 // uninstaller holds where things are, so tests can point it elsewhere.
 type uninstaller struct {
@@ -29,7 +29,7 @@ type uninstaller struct {
 	cleanPath   func(dir string) (where string, err error)
 }
 
-// rt uninstall: remove the service, git hooks, temporary files and rt itself.
+// stray uninstall: remove the service, git hooks, temporary files and rt itself.
 // Saved data (tracked folders, settings, enrollment) goes only on a yes to a
 // question of its own, or with --purge.
 func cmdUninstall(ctx context.Context, args []string) error {
@@ -151,7 +151,7 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 			return nil
 		}
 		if hasData && !purge && !keep {
-			if purge, err = confirm("Delete the saved data too? Keep it if you may install rt again."); err != nil {
+			if purge, err = confirm("Delete the saved data too? Keep it if you may install Stray again."); err != nil {
 				return err
 			}
 		}
@@ -187,7 +187,7 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 		step("Deleted the saved data.", errors.Join(append(errs, agent.RemoveData(u.state))...))
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("not everything could be removed; rt itself was kept so you can run rt uninstall again")
+		return fmt.Errorf("not everything could be removed; Stray itself was kept so you can run stray uninstall again")
 	}
 
 	var errs []error
@@ -224,9 +224,12 @@ func (u uninstaller) run(ctx context.Context, args []string) error {
 }
 
 // leftovers are files next to the binary from interrupted or Windows updates,
-// and the symlink rt was reached through.
+// the stray command, and the symlink rt was reached through.
 func (u uninstaller) leftovers() []string {
 	files := []string{u.exe + ".new", u.exe + ".old"}
+	if c := update.Command(u.exe); c != "" {
+		files = append(files, c)
+	}
 	if u.link != "" {
 		files = append(files, u.link)
 	}

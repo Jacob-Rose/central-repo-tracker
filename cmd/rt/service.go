@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// rt service: run `rt daemon` at login as the current user. No root, no
+// stray service: run `stray daemon` at login as the current user. No root, no
 // system service: the agent only needs to read your own repos.
 
 const serviceName = "repo-tracker"
@@ -91,7 +91,7 @@ func run(name string, args ...string) error {
 
 func cmdService(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: rt service install|uninstall|status")
+		return fmt.Errorf("usage: stray service install|uninstall|status")
 	}
 	if args[0] == "uninstall" {
 		if err := uninstallService(); err != nil {
@@ -164,9 +164,9 @@ func cmdService(ctx context.Context, args []string) error {
 			return nil
 		}
 	default:
-		return fmt.Errorf("rt service isn't supported on %s; run rt daemon from your init system", runtime.GOOS)
+		return fmt.Errorf("rt service isn't supported on %s; run stray daemon from your init system", runtime.GOOS)
 	}
-	return fmt.Errorf("usage: rt service install|uninstall|status")
+	return fmt.Errorf("usage: stray service install|uninstall|status")
 }
 
 func systemdUnitPath(home string) string {

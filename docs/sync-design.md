@@ -101,7 +101,7 @@ Limits, and why the `.git` watches stay:
   integrations) **don't run hooks**. Neither do edits made by hand inside `.git`.
 - A git version older than config-hook support would need a fallback, and the agent
   must not write into `.git/hooks`.
-- So hooks are an **optional fast path with attribution**, enabled by `rt hooks install`
+- So hooks are an **optional fast path with attribution**, enabled by `stray hooks install`
   (one include line in `~/.gitconfig`). The `.git` metadata watches (about 10 per repo)
   remain the safety net that catches everything.
 
@@ -273,7 +273,7 @@ This runs on the agent, on the parsed structure, before anything else sees it.
   server never gets** (distributed at enrollment, shown as a QR code or code). The server
   can still tell "the same file is dirty on two machines" without ever seeing the name.
 - The default is `paths`. It was `meta` once: an agent from then moves its `meta` roots
-  to `paths` the first time it runs a newer version. Per-repo levels (`rt privacy`)
+  to `paths` the first time it runs a newer version. Per-repo levels (`stray privacy`)
   and `.repo-tracker.yml` are kept.
 - The level is resolved per checkout from: root config → repo config →
   `.repo-tracker.yml`. The committed file can only *lower* the level.
@@ -355,8 +355,8 @@ do so while some copy still has the branch's commits.
   folder is missing is **offline** only if it may be on a disconnected drive (a marked
   volume whose marker isn't there, or under `/media`, `/run/media`, `/mnt`, `/Volumes`, a
   non-system drive letter); otherwise it was deleted or moved, and its checkouts are
-  tombstoned `deleted` (`rt add` drops such roots). Checkouts no root reaches any more
-  (`rt roots remove`) and ones whose privacy is turned `off` after being reported are
+  tombstoned `deleted` (`stray add` drops such roots). Checkouts no root reaches any more
+  (`stray roots remove`) and ones whose privacy is turned `off` after being reported are
   withdrawn the same way.
 - A linked worktree deleted with unfinished work is `landed` if the default branch has that
   work: every dirty file with exactly the content it last had, and every unpushed commit.
@@ -491,8 +491,8 @@ attention_items(id, rule, subject_id, severity, first_seen, last_seen, resolved_
 |---|---|---|
 | 1 | **Fixture harness.** A script that builds throwaway repos in every tricky state: clean, staged, unstaged, untracked, conflict, mid-rebase, detached, unborn branch, stash, linked worktree, locked/prunable worktree, submodule, renamed file, filename with spaces/newlines/unicode, huge untracked dir | `go test` creates them all in a temp dir |
 | 2 | **Collector + porcelain-v2 `-z` parser** | Golden tests pass against every fixture |
-| 3 | **`rt status`** (local only): discovery, worktree enumeration, table output | Useful on its own; run it on your machines for a week |
-| 4 | **Privacy filter + snapshot + hash + `rt preview`** | Snapshot tests for each level; the deny list is proven by tests |
+| 3 | **`stray status`** (local only): discovery, worktree enumeration, table output | Useful on its own; run it on your machines for a week |
+| 4 | **Privacy filter + snapshot + hash + `stray preview`** | Snapshot tests for each level; the deny list is proven by tests |
 | 5 | **Agent DB, `dirty_since`, outbox** | Coalescing and restart-survival tests |
 | 6 | **Server: enroll, ingest, reconcile, heartbeat** + docker-compose | Agent ↔ server round trip in CI |
 | 7 | **Convergence/chaos test.** Kill the server, mutate repos, drop/duplicate/reorder requests, wipe the agent DB, restart | Server state equals ground truth every time |

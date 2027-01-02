@@ -1,7 +1,7 @@
 # On a v* tag: agent binaries and packages via goreleaser (the image is built by image.yml).
 #
 # Releases come only from the stable branch: a tag whose commit isn't on
-# `stable` fails here and publishes nothing. Agents (`rt update`, the daemon,
+# `stable` fails here and publishes nothing. Agents (`stray update`, the daemon,
 # install.sh) follow GitHub's "latest release", so they only ever get builds
 # that went through stable. Cut one with `make release V=v1.2.3`.
 name: release

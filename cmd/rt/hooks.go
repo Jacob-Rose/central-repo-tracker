@@ -24,7 +24,7 @@ const hookPrefix = "repo-tracker-"
 
 func cmdHooks(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: rt hooks install|uninstall|status")
+		return fmt.Errorf("usage: stray hooks install|uninstall|status")
 	}
 	switch args[0] {
 	case "install":
@@ -62,7 +62,7 @@ func cmdHooks(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("usage: rt hooks install|uninstall|status")
+	return fmt.Errorf("usage: stray hooks install|uninstall|status")
 }
 
 // removeHooks takes the hooks out of the global git config. Having none, or no
@@ -152,7 +152,7 @@ func cmdMark(ctx context.Context, args []string) error {
 			fmt.Printf("%s (%s, %s)\n", m.Tool, m.Source, time.Unix(m.At, 0).Format(time.DateTime))
 			return nil
 		}
-		return fmt.Errorf("usage: rt mark <tool> [--session id] | rt mark --clear")
+		return fmt.Errorf("usage: stray mark <tool> [--session id] | stray mark --clear")
 	}
 	m := agent.Marker{Tool: args[0], Source: "mark"}
 	if len(args) == 3 && args[1] == "--session" {

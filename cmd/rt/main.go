@@ -1,4 +1,5 @@
-// rt is the Stray agent and CLI, installed on every machine.
+// rt is the Stray agent and CLI, installed on every machine. People type
+// `stray`, an alias next to it (see update.AddCommand); rt works too.
 package main
 
 import (
@@ -11,33 +12,34 @@ import (
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
 )
 
-const usage = `rt - Stray agent
+const usage = `stray - find the work you forgot to push
 
 Setup:
-  rt add [path] [--privacy meta|paths|stats] [-y]    track this folder (or path): a repo or a folder of repos
-  rt roots add <path> [...]           the same, path required
-  rt roots list | rt roots remove <path>
-  rt ignore <path>                    never report this repo/folder (privacy off)
-  rt privacy <path> <level>           per-repo privacy override
-  rt settings                         change these in one screen: names or counts per folder, updates, …
-  rt config [key [value]]             show/set: hide_paths, deny_extra, path_hash_key, auto_update
-  rt enroll <server-url> <code>       connect this device to a server
+  stray add [path] [--privacy meta|paths|stats] [-y]    track this folder (or path): a repo or a folder of repos
+  stray roots add <path> [...]           the same, path required
+  stray roots list | stray roots remove <path>
+  stray ignore <path>                    never report this repo/folder (privacy off)
+  stray privacy <path> <level>           per-repo privacy override
+  stray settings                         change these in one screen: names or counts per folder, updates, …
+  stray config [key [value]]             show/set: hide_paths, deny_extra, path_hash_key, auto_update
+  stray enroll <server-url> <code>       connect this device to a server
 
 Use:
-  rt status [--all]                   every tracked checkout (scans now)
-  rt ui [--port N] [--no-open]        the same in your browser: per-remote push status, changed files
-  rt preview [<name>]                 exactly what would be sent to the server
-  rt sync                             scan once and upload, then exit
-  rt daemon [--log file]              run the watcher + sync loop (foreground)
-  rt service install|uninstall|status run the daemon at login (systemd/launchd/Task Scheduler)
-  rt hooks install|uninstall|status   global git hooks that tag agent work
-  rt mark <tool> [--session id] | rt mark --clear   tag this worktree as agent work
-  rt update [--check]                 install the latest release (the daemon does this daily)
-  rt uninstall [--purge] [--dry-run]  remove rt, its service and hooks; asks before deleting saved data
-  rt version
+  stray status [--all]                   every tracked checkout (scans now)
+  stray ui [--port N] [--no-open]        the same in your browser: per-remote push status, changed files
+  stray preview [<name>]                 exactly what would be sent to the server
+  stray sync                             scan once and upload, then exit
+  stray daemon [--log file]              run the watcher + sync loop (foreground)
+  stray service install|uninstall|status run the daemon at login (systemd/launchd/Task Scheduler)
+  stray hooks install|uninstall|status   global git hooks that tag agent work
+  stray mark <tool> [--session id] | stray mark --clear   tag this worktree as agent work
+  stray update [--check]                 install the latest release (the daemon does this daily)
+  stray uninstall [--purge] [--dry-run]  remove Stray, its service and hooks; asks before deleting saved data
+  stray version
 `
 
 func main() {
@@ -49,10 +51,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Here, so that an agent updated from a version without it gets it too.
+	if args[0] != "hook" && args[0] != "uninstall" {
+		if exe, err := update.Executable(); err == nil {
+			update.AddCommand(exe)
+		}
+	}
+
 	var err error
 	switch args[0] {
 	case "version", "--version", "-v":
-		fmt.Printf("rt %s\nschema v%d, %s/%s\n", version.String(), proto.SchemaVersion, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("stray %s\nschema v%d, %s/%s\n", version.String(), proto.SchemaVersion, runtime.GOOS, runtime.GOARCH)
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	case "update":
@@ -66,7 +75,7 @@ func main() {
 		err = withStore(func(st *agent.Store) error { return dispatch(ctx, st, args) })
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "rt:", err)
+		fmt.Fprintln(os.Stderr, "stray:", err)
 		os.Exit(1)
 	}
 }
@@ -92,7 +101,7 @@ func dispatch(ctx context.Context, st *agent.Store, args []string) error {
 		return cmdRoots(ctx, st, args[1:])
 	case "ignore":
 		if len(args) != 2 {
-			return fmt.Errorf("usage: rt ignore <path>")
+			return fmt.Errorf("usage: stray ignore <path>")
 		}
 		return cmdPrivacy(st, []string{args[1], "off"})
 	case "privacy":
@@ -120,5 +129,5 @@ func dispatch(ctx context.Context, st *agent.Store, args []string) error {
 	case "ui":
 		return cmdUI(ctx, st, args[1:])
 	}
-	return fmt.Errorf("unknown command %q (see rt help)", args[0])
+	return fmt.Errorf("unknown command %q (see stray help)", args[0])
 }

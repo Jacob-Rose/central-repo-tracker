@@ -6,7 +6,7 @@ import (
 )
 
 // RemoteStatus is one checkout's push state against one remote, computed
-// from RepoRefs. Shared by the server UI and the local `rt ui`.
+// from RepoRefs. Shared by the server UI and the local `stray ui`.
 type RemoteStatus struct {
 	Name string
 	URL  string // normalized host/owner/name

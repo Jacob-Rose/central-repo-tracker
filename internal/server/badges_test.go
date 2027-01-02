@@ -28,7 +28,7 @@ func TestBadgeTooltips(t *testing.T) {
 		t.Errorf("gone: %q", got)
 	}
 	c.Snap.Privacy, c.Snap.Files = proto.PrivacyMeta, nil
-	if got := title("1 modified"); !strings.Contains(got, "on desk: rt privacy . paths") {
+	if got := title("1 modified"); !strings.Contains(got, "on desk: stray privacy . paths") {
 		t.Errorf("names not sent: %q", got)
 	}
 	c.Snap.Counts = proto.Counts{Redacted: 1}

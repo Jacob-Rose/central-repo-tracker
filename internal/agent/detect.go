@@ -17,7 +17,7 @@ import (
 // Agent attribution: which coding agent (if any) is working in a checkout.
 // Signals, strongest first:
 //
-//	marker         <gitdir>/repo-tracker.json, written by `rt mark` or by the
+//	marker         <gitdir>/repo-tracker.json, written by `stray mark` or by the
 //	               git hook when it saw an agent in its environment/ancestry
 //	path-pattern   e.g. …/.claude/worktrees/<name>
 //	branch-prefix  claude/…, codex/…, cursor/…
@@ -150,7 +150,7 @@ func (c *Collector) detectAgent(ctx context.Context, f Found, key string, dirs g
 	}
 }
 
-// --- runtime detection (used by `rt hook` and `rt mark`) ---
+// --- runtime detection (used by `rt hook` and `stray mark`) ---
 
 // envAgents maps environment variables agents set for the commands they run.
 var envAgents = []struct{ env, tool, session string }{

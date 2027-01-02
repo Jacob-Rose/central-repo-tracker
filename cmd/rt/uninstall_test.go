@@ -11,11 +11,13 @@ import (
 
 	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
 	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
 )
 
 type uninstallEnv struct {
 	uninstaller
 	marker, foreign, gitConfig string
+	command                    string
 	cleaned                    bool
 }
 
@@ -46,6 +48,8 @@ func uninstallSetup(t *testing.T) *uninstallEnv {
 	e.state, e.userHome = filepath.Join(dir, "state"), dir
 	e.exe, e.log = filepath.Join(dir, "bin", "rt"), filepath.Join(dir, "logs", "rt.log")
 	put(e.exe, "x")
+	update.AddCommand(e.exe)
+	e.command = update.Command(e.exe)
 	put(e.exe+".old", "x")
 	put(filepath.Join(dir, "bin", ".rt-update-123"), "")
 	put(e.log, "x")
@@ -84,6 +88,7 @@ func (e *uninstallEnv) check(t *testing.T, program, data bool) {
 	cfg, _ := os.ReadFile(e.gitConfig)
 	for what, c := range map[string]struct{ got, want bool }{
 		"program":    {e.exists(e.exe), program},
+		"command":    {e.exists(e.command), program},
 		".old":       {e.exists(e.exe + ".old"), program},
 		"log":        {e.exists(e.log), program},
 		"hooks":      {strings.Contains(string(cfg), "repo-tracker"), program},

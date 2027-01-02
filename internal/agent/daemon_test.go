@@ -149,7 +149,7 @@ func drain(c chan struct{}) int {
 	}
 }
 
-// Config changes made while the daemon runs (`rt add`, `rt privacy`, `rt
+// Config changes made while the daemon runs (`stray add`, `stray privacy`, `stray
 // config`) take effect without a restart.
 func TestDaemonPicksUpConfigChanges(t *testing.T) {
 	e := setup(t, proto.PrivacyMeta)
@@ -166,7 +166,7 @@ func TestDaemonPicksUpConfigChanges(t *testing.T) {
 
 	waitFor(t, "initial scan", func() bool { return pendingFor(t, e.st, "first") != nil })
 
-	// A root added after startup (what `rt add` does) is scanned.
+	// A root added after startup (what `stray add` does) is scanned.
 	other := realPath(t.TempDir())
 	repo := fixtures.Clean(t, other, "added-later")
 	fixtures.Write(t, filepath.Join(repo, "notes.txt"), "x\n")
@@ -178,7 +178,7 @@ func TestDaemonPicksUpConfigChanges(t *testing.T) {
 		return s != nil && s.Counts.Untracked == 1 && len(s.Files) == 0
 	})
 
-	// A privacy override (`rt privacy <path> paths`) reaches the collector.
+	// A privacy override (`stray privacy <path> paths`) reaches the collector.
 	if err := e.st.SetOverride(repo, proto.PrivacyPaths); err != nil {
 		t.Fatal(err)
 	}

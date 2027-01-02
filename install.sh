@@ -2,7 +2,8 @@
 # Install the latest rt (Stray agent) for this user. Linux and macOS.
 #   curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh
 # Installs to ~/.local/bin (override with RT_INSTALL_DIR). No sudo: the
-# directory stays writable so `rt update` and the daemon can update rt.
+# directory stays writable so `stray update` and the daemon can update it.
+# The program is `rt`, and `stray` is a link to it.
 set -eu
 REPO="${RT_UPDATE_REPO:-Jacob-Rose/central-repo-tracker}"
 DIR="${RT_INSTALL_DIR:-$HOME/.local/bin}"
@@ -32,7 +33,13 @@ fi
 tar -xzf "$tmp/$asset" -C "$tmp" rt
 mkdir -p "$DIR"
 mv -f "$tmp/rt" "$DIR/rt.new" && chmod 755 "$DIR/rt.new" && mv -f "$DIR/rt.new" "$DIR/rt"
-echo "Installed $("$DIR/rt" version | head -1) to $DIR/rt"
+cmd=stray
+if [ ! -e "$DIR/stray" ] && [ ! -L "$DIR/stray" ]; then ln -s rt "$DIR/stray"
+elif [ "$(readlink "$DIR/stray" || true)" != rt ]; then
+  cmd=rt
+  echo "$DIR/stray is another program, so it was left alone: use rt instead of stray." >&2
+fi
+echo "Installed $("$DIR/rt" version | head -1) to $DIR/$cmd"
 
 # Offer (never force) to put $DIR on PATH in the user's shell startup file.
 # Reads the answer from the terminal, since stdin is this script under curl | sh.
@@ -48,7 +55,7 @@ on_path=0
 case ":$PATH:" in *":$DIR:"*) on_path=1 ;; esac
 if [ "$on_path" = 0 ]; then
   if [ -f "$rc" ] && grep -qF "$line" "$rc"; then
-    echo "$DIR is set up in $rc; open a new terminal to use rt."
+    echo "$DIR is set up in $rc; open a new terminal to use $cmd."
   else
     echo
     echo "$DIR is not on your PATH. To fix it, this line goes in $rc:"
@@ -62,7 +69,7 @@ if [ "$on_path" = 0 ]; then
       y|Y|yes|YES)
         mkdir -p "$(dirname "$rc")"
         printf '\n# rt (repo-tracker)\n%s\n' "$line" >>"$rc"
-        echo "Added to $rc. Open a new terminal (or: source $rc) to use rt." ;;
+        echo "Added to $rc. Open a new terminal (or: source $rc) to use $cmd." ;;
       *)
         echo "Not changed. Add it yourself with:"
         echo "  echo '$line' >> $rc" ;;
@@ -70,4 +77,4 @@ if [ "$on_path" = 0 ]; then
   fi
   echo
 fi
-echo "Next: rt enroll <server-url> <code>; cd <repos folder>; rt add; rt service install"
+echo "Next: $cmd enroll <server-url> <code>; cd <repos folder>; $cmd add; $cmd service install"

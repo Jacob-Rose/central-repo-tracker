@@ -30,7 +30,7 @@ services:
     volumes:
       - ./data:/data
       # Optional, Synology Tailscale package: lets the Devices page put this
-      # NAS's tailnet name in the `rt enroll` command. Note this gives the
+      # NAS's tailnet name in the `stray enroll` command. Note this gives the
       # container control of the NAS's Tailscale (rtd only reads its status).
       # - /var/packages/Tailscale/var/tailscaled.sock:/var/run/tailscale/tailscaled.sock:ro
     ports:

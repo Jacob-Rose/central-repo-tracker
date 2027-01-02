@@ -103,7 +103,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	if d.client == nil {
-		d.Log.Warn("not enrolled: tracking locally only (rt enroll <server> <code> to sync)")
+		d.Log.Warn("not enrolled: tracking locally only (stray enroll <server> <code> to sync)")
 	}
 	if d.w, err = fsnotify.NewBufferedWatcher(4096); err != nil {
 		return err
@@ -119,7 +119,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.wake = make(chan struct{}, 1)
 	d.budget = watchBudget()
 
-	// `rt add`, `rt ignore`, `rt config` … signal through this directory.
+	// `stray add`, `stray ignore`, `stray config` … signal through this directory.
 	d.signalDir = d.St.SignalDir()
 	if err := os.MkdirAll(d.signalDir, 0o700); err == nil {
 		if err := d.w.Add(d.signalDir); err != nil {
@@ -191,7 +191,7 @@ func AccessHint() string {
 			"approve the prompt, or add the rt binary under System Settings > Privacy & Security > Full Disk Access, " +
 			"then run: launchctl kickstart -k gui/$(id -u)/dev.repo-tracker.agent"
 	}
-	return "check the folder's permissions for the user running rt"
+	return "check the folder's permissions for the user running Stray"
 }
 
 // rewatch replaces every watch with ones for what a full scan discovered.
@@ -539,7 +539,7 @@ func (d *Daemon) handle(ctx context.Context, ev fsnotify.Event) {
 			d.mu.Lock()
 			d.reload = true
 			d.mu.Unlock()
-			d.rescanEverything() // debounced: `rt add` may change several things at once
+			d.rescanEverything() // debounced: `stray add` may change several things at once
 		}
 		return
 	}
@@ -917,7 +917,7 @@ func (d *Daemon) heartbeat(ctx context.Context) {
 	if _, err := d.client.Heartbeat(ctx, d.St, nil); err != nil {
 		var he *HTTPError
 		if errors.As(err, &he) && he.Status == 401 {
-			d.Log.Error("server rejected this device (revoked?). Re-enroll with rt enroll.")
+			d.Log.Error("server rejected this device (revoked?). Re-enroll with stray enroll.")
 		}
 	}
 }
