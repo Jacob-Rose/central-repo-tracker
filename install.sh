@@ -8,6 +8,17 @@ set -eu
 REPO="${STRAY_UPDATE_REPO:-${RT_UPDATE_REPO:-Jacob-Rose/stray}}"
 DIR="${STRAY_INSTALL_DIR:-${RT_INSTALL_DIR:-$HOME/.local/bin}}"
 
+# For one user, so sudo would install to (or leave root's files in) the wrong
+# home. It's fine for a shared folder named on purpose.
+if [ "$(id -u)" = 0 ] && [ "${SUDO_USER:-root}" != root ] && [ -z "${STRAY_INSTALL_DIR:-${RT_INSTALL_DIR:-}}" ]; then
+  echo "Stray installs for one user and needs no root: run this again without sudo" >&2
+  exit 1
+fi
+if ! mkdir -p "$DIR" 2>/dev/null || [ ! -w "$DIR" ]; then
+  echo "can't write to $DIR: set STRAY_INSTALL_DIR to a folder of yours, or fix its owner" >&2
+  exit 1
+fi
+
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in linux|darwin) ;; *) echo "unsupported OS: $os (on Windows use install.ps1)" >&2; exit 1 ;; esac
 arch=$(uname -m)
@@ -35,7 +46,6 @@ if [ "$want" != "$got" ]; then
 fi
 
 tar -xzf "$tmp/$asset" -C "$tmp" $prog
-mkdir -p "$DIR"
 cmd=stray
 [ ! -f "$DIR/rt" ] || cmd=rt
 if [ $cmd = stray ] && [ -e "$DIR/stray" ] && ! "$DIR/stray" version 2>/dev/null | grep -q '^stray '; then

@@ -26,6 +26,12 @@ func finishRename(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if update.NewName(exe) == "" {
+		return false, nil
+	}
+	if err := notSudo(); err != nil { // it would miss the user's service and hooks
+		return false, err
+	}
 	r := renamer{exe: exe, moveService: moveService, removeExe: func(p string) error {
 		if err := stopOthers(p); err != nil {
 			return err
@@ -142,17 +148,17 @@ func moveService(from, to string) error {
 		}
 		return run("launchctl", "bootstrap", fmt.Sprintf("gui/%d", os.Getuid()), plist)
 	case "windows":
-		if exec.Command("schtasks", "/Query", "/TN", serviceName).Run() != nil {
+		if !taskExists() {
 			return nil
 		}
 		if err := createTask(to, serviceLog(home)); err != nil {
 			return err
 		}
-		_ = run("schtasks", "/End", "/TN", serviceName)
+		_ = schtasks("/End", "/TN", serviceName)
 		if err := stopOthers(from); err != nil {
 			return err
 		}
-		return run("schtasks", "/Run", "/TN", serviceName)
+		return startTask(to, serviceLog(home))
 	}
 	return nil
 }

@@ -46,6 +46,10 @@ func cmdUpdate(ctx context.Context, args []string) error {
 	if renameAfterUpdate(ctx) {
 		return nil // which restarted the service
 	}
+	if notSudo() != nil {
+		fmt.Println("The background service keeps running the old version until it restarts: log out and in, or run `stray service install` without sudo.")
+		return nil
+	}
 	if restarted, hint, err := restartServiceIfRunning(); err != nil {
 		fmt.Printf("Couldn't restart the background service: %v\nRestart it by hand: %s\n", err, hint)
 	} else if restarted {

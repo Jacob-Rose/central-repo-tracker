@@ -185,3 +185,20 @@ func TestUninstallUsage(t *testing.T) {
 	}
 	e.check(t, true, true)
 }
+
+// A program in a folder this user may not change, like Program Files.
+func TestUninstallProgramNeedsAdmin(t *testing.T) {
+	e := uninstallSetup(t)
+	e.removeExe = func(p string) error { return &os.PathError{Op: "remove", Path: p, Err: os.ErrPermission} }
+	e.removeProgram = func(string, []string) error { return errors.New("declined") }
+	if err := e.run(context.Background(), []string{"-y"}); err == nil || !strings.Contains(err.Error(), "declined") {
+		t.Fatal(err)
+	}
+	e.removeProgram = func(exe string, _ []string) error { return os.RemoveAll(filepath.Dir(exe)) }
+	if err := e.run(context.Background(), []string{"-y"}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.cleaned {
+		t.Error("left the folder on PATH")
+	}
+}
