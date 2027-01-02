@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 var ErrNotFound = errors.New("not found")

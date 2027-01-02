@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 // GitHTTP is "any git server": one repository URL, read with git's smart

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // The People section of a repo page: everyone working on it, on which

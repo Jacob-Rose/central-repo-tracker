@@ -1,11 +1,11 @@
 #!/bin/sh
 # Install the latest rt (Stray agent) for this user. Linux and macOS.
-#   curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.sh | sh
 # Installs to ~/.local/bin (override with RT_INSTALL_DIR). No sudo: the
 # directory stays writable so `stray update` and the daemon can update it.
 # The program is `rt`, and `stray` is a link to it.
 set -eu
-REPO="${RT_UPDATE_REPO:-Jacob-Rose/central-repo-tracker}"
+REPO="${RT_UPDATE_REPO:-Jacob-Rose/stray}"
 DIR="${RT_INSTALL_DIR:-$HOME/.local/bin}"
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')

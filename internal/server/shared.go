@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // Shared copies: one folder on a drive that several devices use, e.g. both

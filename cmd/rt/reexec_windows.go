@@ -6,7 +6,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
+	"github.com/Jacob-Rose/stray/internal/update"
 )
 
 // reexec starts the updated binary and lets this process exit.

@@ -47,9 +47,9 @@
   <summary><h2>Install setup for a new machine</h2></summary>
   <p><strong>1. Install <code>stray</code></strong> (user-level, no sudo; installs to <code>~/.local/bin</code>)</p>
   <p class="muted small">Linux / macOS</p>
-  <pre class="copy">curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh</pre>
+  <pre class="copy">curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.sh | sh</pre>
   <p class="muted small">Windows (PowerShell)</p>
-  <pre class="copy">irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex</pre>
+  <pre class="copy">irm https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.ps1 | iex</pre>
   <p><strong>2. Enroll it with this server</strong>{{if not .Code}} <span class="muted small">(press Add a device above for the real command)</span>{{end}}</p>
   <pre class="copy">stray enroll {{.Server}} {{if .Code}}{{.Code}}{{else}}XXXX-XXXX{{end}}</pre>
   <p><strong>3. Track folders with repos</strong> <span class="muted small">(repeat per folder; removable drives too)</span></p>

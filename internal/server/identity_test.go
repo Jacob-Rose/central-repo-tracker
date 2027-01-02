@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/fixtures"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 func TestSameProjectAcrossHosts(t *testing.T) {

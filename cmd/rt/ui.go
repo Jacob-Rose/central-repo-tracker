@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/localui"
+	"github.com/Jacob-Rose/stray/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/localui"
 )
 
 // stray ui [--port N] [--no-open]: this machine's repos in the browser.

@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/stray/internal/forge"
+	"github.com/Jacob-Rose/stray/internal/gitx"
 )
 
 // --- encryption of stored secrets (AES-256-GCM) ---

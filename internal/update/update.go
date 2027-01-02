@@ -25,11 +25,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 // Repo is where releases come from. Overridable for forks (RT_UPDATE_REPO).
-var Repo = "Jacob-Rose/central-repo-tracker"
+var Repo = "Jacob-Rose/stray"
 
 var BaseURL = "https://github.com"
 

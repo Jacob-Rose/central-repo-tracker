@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
+	"github.com/Jacob-Rose/stray/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/update"
 )
 
 const uninstallUsage = "usage: stray uninstall [--purge | --keep-data] [-y] [--dry-run]"

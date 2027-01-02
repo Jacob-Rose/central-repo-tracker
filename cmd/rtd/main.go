@@ -39,8 +39,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/server"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/version"
+	"github.com/Jacob-Rose/stray/internal/server"
+	"github.com/Jacob-Rose/stray/internal/version"
 )
 
 func main() {

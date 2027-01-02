@@ -1,9 +1,9 @@
 # Install the latest rt (Stray agent) for this user on Windows.
-#   irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.ps1 | iex
 # Installs to %LOCALAPPDATA%\Programs\rt and offers to add it to the user PATH.
 # The program is rt.exe, and stray.cmd runs it.
 $ErrorActionPreference = 'Stop'
-$repo = if ($env:RT_UPDATE_REPO) { $env:RT_UPDATE_REPO } else { 'Jacob-Rose/central-repo-tracker' }
+$repo = if ($env:RT_UPDATE_REPO) { $env:RT_UPDATE_REPO } else { 'Jacob-Rose/stray' }
 $dir = if ($env:RT_INSTALL_DIR) { $env:RT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rt' }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $asset = "rt_windows_$arch.zip"

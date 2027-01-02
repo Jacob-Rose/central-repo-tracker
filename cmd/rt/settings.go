@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // stray settings: the settings of stray roots, privacy and config on one screen.

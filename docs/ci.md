@@ -12,7 +12,7 @@ on a connected forge account.
 ```yaml
       - name: Report to Stray
         if: always()
-        uses: Jacob-Rose/central-repo-tracker@main
+        uses: Jacob-Rose/stray@main
         with:
           server: ${{ secrets.RT_SERVER }}
           token: ${{ secrets.RT_TOKEN }}

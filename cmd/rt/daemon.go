@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/agent"
+	"github.com/Jacob-Rose/stray/internal/agent"
 )
 
 // cmdDaemon runs the watcher in the foreground (stray service installs it as a

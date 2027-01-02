@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/gitx"
+	"github.com/Jacob-Rose/stray/internal/gitx"
 )
 
 // What `stray uninstall` may delete from the state folder. Only files the agent

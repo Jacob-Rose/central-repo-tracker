@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
+	"github.com/Jacob-Rose/stray/internal/fixtures"
 )
 
 func TestMain(m *testing.M) {

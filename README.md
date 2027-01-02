@@ -68,8 +68,8 @@ A small agent on each computer reports to a server you run, such as on a NAS.
 
 Stray used to be called repo-tracker, and its command `rt`. `rt` still works: it
 is the program itself, and `stray` is an alias next to it, which an existing
-install gets with its next update. The GitHub repo, image, service, config folder
-and `.repo-tracker.yml` keep the old name, so nothing needs to be set up again.
+install gets with its next update. The server image, service, config folder and
+`.repo-tracker.yml` keep the old name, so nothing needs to be set up again.
 
 Docs: [PLAN.md](PLAN.md) · [sync design](docs/sync-design.md) ·
 [Synology setup](docs/synology.md) · [CI subscriptions](docs/ci.md) ·
@@ -93,8 +93,8 @@ create an enrollment code under **Devices**.
 **Each machine:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.sh | sh
-# Windows (PowerShell): irm https://raw.githubusercontent.com/Jacob-Rose/central-repo-tracker/main/install.ps1 | iex
+curl -fsSL https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.sh | sh
+# Windows (PowerShell): irm https://raw.githubusercontent.com/Jacob-Rose/stray/main/install.ps1 | iex
 stray enroll http://<host>:8080 XXXX-XXXX
 cd ~/code && stray add     # track this folder (asks first); repeat for every folder with repos, removable drives too
 stray status               # what's dirty / unpushed right now, locally
@@ -219,7 +219,7 @@ it there and swap it in, from the repo folder in PowerShell:
 ```powershell
 $env:CGO_ENABLED = '0'
 $rt = "$env:LOCALAPPDATA\Programs\rt\rt.exe"
-& "C:\Program Files\Go\bin\go.exe" build -trimpath -ldflags "-s -w -X github.com/Jacob-Rose/central-repo-tracker/internal/version.Commit=$(git rev-parse --short HEAD)" -o bin\rt.exe ./cmd/rt
+& "C:\Program Files\Go\bin\go.exe" build -trimpath -ldflags "-s -w -X github.com/Jacob-Rose/stray/internal/version.Commit=$(git rev-parse --short HEAD)" -o bin\rt.exe ./cmd/rt
 if ($LASTEXITCODE) { throw 'build failed' }
 
 # A running rt.exe can't be overwritten.

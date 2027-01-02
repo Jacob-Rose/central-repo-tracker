@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/fixtures"
-	"github.com/Jacob-Rose/central-repo-tracker/internal/proto"
+	"github.com/Jacob-Rose/stray/internal/fixtures"
+	"github.com/Jacob-Rose/stray/internal/proto"
 )
 
 // api GETs a JSON endpoint with a token into out and returns the status and body.

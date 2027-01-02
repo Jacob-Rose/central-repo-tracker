@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/forge"
+	"github.com/Jacob-Rose/stray/internal/forge"
 )
 
 // refreshMerges reads which commits a repo's merged pull requests landed as,

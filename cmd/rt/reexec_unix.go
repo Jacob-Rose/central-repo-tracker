@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/Jacob-Rose/central-repo-tracker/internal/update"
+	"github.com/Jacob-Rose/stray/internal/update"
 )
 
 // reexec replaces this process with the (updated) binary, keeping the PID,
